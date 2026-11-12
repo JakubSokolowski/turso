@@ -21,8 +21,7 @@ setup v_x_with_rows {
     INSERT INTO v VALUES (1), (NULL), (2);
 }
 
-@backend postgres
-setup auth_role_from_claims_on_postgres {
+setup auth_role_from_claims {
     CREATE SCHEMA auth;
     CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role'))::text $$;
 }
@@ -1131,8 +1130,7 @@ expect {
 expect @tursopg error {}
 
 # B-126: auth.role() reads the role claim
-@setup auth_role_from_claims_on_postgres
-@compat-gap "syntax:create-function"
+@setup auth_role_from_claims
 test auth-role-reads-the-role-claim {
     SELECT set_config('request.jwt.claims', '{"sub":"a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11","email":"a@b.co","role":"authenticated"}', false);
     SELECT auth.role();
@@ -1141,8 +1139,6 @@ expect {
     {"sub":"a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11","email":"a@b.co","role":"authenticated"}
     authenticated
 }
-@sqlstate 42883
-expect @tursopg error {}
 
 # B-128: jsonb || concatenates two objects
 # B-122 also uses ||. tursopg concatenates the text of the two values.

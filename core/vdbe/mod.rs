@@ -64,7 +64,7 @@ use crate::{
         metrics::{cursor_work, new_cursor_work_handle, CursorWorkHandle, StatementMetrics},
         vacuum::VacuumInPlaceOpContext,
     },
-    ValueRef, WalAutoActions,
+    ValueRef,
 };
 use smallvec::SmallVec;
 
@@ -3957,8 +3957,6 @@ impl Program {
                     // We disable auto-checkpoint and avoid pager.commit_tx() since
                     // the checkpoint logic can leave read locks held.
                     match attached_pager.commit_wal(
-                        WalAutoActions::empty(),
-                        connection.get_wal_autocheckpoint(),
                         connection.get_sync_mode_for_database(db_id)?,
                         connection.get_data_sync_retry(),
                     ) {

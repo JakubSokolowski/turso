@@ -846,4 +846,16 @@ theorem claim_read_slot_spec (s s' : CkSh) (mf nb : Std.U64) (res : Option wal_r
   · exact crs_spec_eq s s' mf nb res hWL hML heq h
   · exact crs_spec_ne s s' mf nb res hWL hML heq h
 
+/-- `claim_read_slot` asserts that the max frame fits in a read mark, so a mark
+that it moves to the max frame holds its value. -/
+theorem claim_read_slot_cast (s s' : CkSh) (mf nb : Std.U64) (res : Option wal_read.ReadSlot)
+    (h : wal_read.claim_read_slot slotsInst s mf nb = ok (res, s')) :
+    (UScalar.cast .U32 mf).val = mf.val := by
+  unfold wal_read.claim_read_slot at h
+  simp only [lift, bind_ok, massert] at h
+  split at h
+  case isFalse => simp at h
+  rename_i hle
+  rw [UScalar.le_equiv, U32.cast_U64_val_eq] at hle; simp [U32.rMax] at hle; scalar_tac
+
 end TursoProtocols.System.CkLoops

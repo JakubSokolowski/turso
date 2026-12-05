@@ -484,8 +484,8 @@ structure Guard (s : Sys) : Prop where
   ckw : s.ckW = true → s.ckptLock = true ∧ s.writer = none
   /-- `lock_restart` and `max_safe_frame` loop over exactly 5 read slots. -/
   len : s.slotW.length = 5 ∧ s.marks.length = 5
-  /-- This invariant covers the system without reader connections. -/
-  rd : s.rdrs = [] ∧ s.slotR.length = 5
+  /-- `claim_read_slot` and `lock_restart` loop over exactly 5 read slots. -/
+  rd : s.slotR.length = 5
 
 /-- The tail of the WAL that recovery can read: up to `L` the WAL holds the
 frames of `Q` and then `Y`, linked, where `B ++ P = B1 ++ Q`. Either `Q = P`,

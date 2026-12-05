@@ -14,6 +14,95 @@ theorem not_writer_of_job {sc z} {s : Sys} {B g P} {i : Nat} (hG : G sc z s B g 
   obtain ⟨-, tx, sp, c, b, h, -⟩ := hG.wtr i hw
   exact hj tx sp c b h
 
+/-- The checkpoint facts stay when the read marks change and keep each bound of
+`TgtLe`. -/
+theorem CkJ.tgt {s s' : Sys} {k j : Nat} {J : Job} (h : CkJ s k j J)
+    (hnb : s'.nbackfill = s.nbackfill) (hm : s'.maxFrame = s.maxFrame) (hc : s'.ckW = s.ckW)
+    (hT : ∀ x, TgtLe s x → TgtLe s' x) : CkJ s' k j J := by
+  cases J with
+  | wck c w ret =>
+    unfold CkJ at h ⊢; unfold WckInv at h ⊢
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8⟩ := h
+    refine ⟨a1, a2, a3, a4, a5, a6, a7, fun hp => ?_⟩
+    obtain ⟨b1, b2, b3, b4, b5, b6⟩ := a8 hp
+    refine ⟨b1, by rw [hnb]; exact b2, by rw [hnb]; exact b3, hT _ b4, ?_, ?_⟩
+    · simp only [mf, hm, hc]; exact b5
+    · simp only [hnb]; exact b6
+  | pck c ret => simp only [CkJ, PckInv, mf, hm, hc] at h ⊢; exact h
+  | idle => trivial
+  | core => trivial
+
+/-- `G` holds after `claim_read_slot` and a change of the reader connections:
+the claim changes only the read marks, which keep each bound of `TgtLe`, and the
+shared holders of the read slots. -/
+theorem G_crs {sc z} {s : Sys} {B g P} {res} {k : CkSh} (hG : G sc z s B g P)
+    (hk : CkLoops.CrsPost s.ck s.maxFrame (u64 s.nbackfill) res k)
+    (hmx : (UScalar.cast .U32 s.maxFrame).val = s.maxFrame.val)
+    (hR : k.slotR.length = s.slotR.length) (rd : List Rdr) :
+    G sc z { s.setCk k with rdrs := rd } B g P := by
+  obtain ⟨m, nb, wr, cl, cw, mk, sl, sr⟩ := k
+  obtain ⟨h1, h2, -, h4, h5, h6, h7, -⟩ := hk
+  simp only [Sys.ck] at h1 h2 h4 h5 h6 h7 hR
+  subst h1 h2 h4 h5 h6
+  have hML : mk.length = s.marks.length := by
+    rcases h7 with rfl | ⟨i, -, -, -, -, rfl⟩
+    · rfl
+    · exact List.length_set
+  have hT : ∀ x, TgtLe s x →
+      TgtLe { s.setCk ⟨s.maxFrame, s.nbackfill, wr, s.ckptLock, s.ckW, mk, s.slotW, sr⟩ with rdrs := rd } x := by
+    intro x ⟨hx1, hx2⟩
+    refine ⟨hx1, fun n a b => ?_⟩
+    show x ≤ (mk.getD n _).val
+    rcases h7 with rfl | ⟨i, -, -, -, -, rfl⟩
+    · exact hx2 n a b
+    · by_cases hni : n = i
+      · subst hni
+        rw [CkLoops.getD_set_eq _ _ _ _ (by rw [hG.guard.len.2]; omega), hmx]
+        exact hx1
+      · rw [CkLoops.getD_set_ne _ _ _ _ _ hni]; exact hx2 n a b
+  obtain ⟨k, j, d1, d2, d3, d4, d5, d6⟩ := hG.db
+  exact { hG with
+    db := ⟨k, j, d1, d2, hT j d3, d4, d5, fun n hn => (d6 n hn).tgt rfl rfl rfl hT⟩
+    wtr := fun w hw' => by
+      obtain ⟨a, tx, sp, c, b, h1, h2, h3⟩ := hG.wtr w hw'
+      exact ⟨a, tx, sp, c, b, h1, h2, h3.congr rfl rfl (sameF_refl _) id rfl id⟩
+    guard := hG.guard.congr rfl (fun _ => rfl) (fun _ => rfl) rfl rfl (fun _ => rfl) rfl hML hR }
+
+/-- A reader that starts a read transaction keeps `G`. -/
+theorem G_rbegin {sc z} {s : Sys} {B g P} (hG : G sc z s B g P) (r : Nat) :
+    G sc z (rbeginStep s r).2 B g P := by
+  unfold rbeginStep
+  cases e : wal_read.claim_read_slot slotsInst s.ck s.maxFrame (u64 s.nbackfill) with
+  | ret v =>
+    obtain ⟨res, k⟩ := v
+    have hk := CkLoops.claim_read_slot_spec _ _ _ _ _ hG.guard.len.1 hG.guard.len.2 e
+    have hmx := CkLoops.claim_read_slot_cast _ _ _ _ _ e
+    rcases res with _ | _ | i
+    · simp only [Result.match.ok]
+      have hR : k.slotR.length = s.slotR.length := by rw [hk.2.2.2.2.2.2.2]; rfl
+      exact G_crs hG hk hmx hR s.rdrs
+    · simp only [Result.match.ok]
+      have hR : k.slotR.length = s.slotR.length := by
+        rw [hk.2.2.2.2.2.2.2.2.2.2]; exact List.length_modify _ _ _
+      exact G_crs hG hk hmx hR _
+    · simp only [Result.match.ok]
+      have hR : k.slotR.length = s.slotR.length := by
+        rw [hk.2.2.2.2.2.2.2.2.2.2.1]; exact List.length_modify _ _ _
+      exact G_crs hG hk hmx hR _
+  | vis _ _ => simp only [Result.match.vis]; exact hG
+  | div => simp only [Result.match.div]; exact hG
+
+/-- A reader that ends its read transaction keeps `G`: the step changes only the
+shared holders of the read slots and the reader connections. -/
+theorem G_rend {sc z} {s : Sys} {B g P} (hG : G sc z s B g P) (r slot : Nat) :
+    G sc z (rendStep s r slot) B g P :=
+  { hG with
+    wtr := fun w hw' => by
+      obtain ⟨a, tx, sp, c, b, h1, h2, h3⟩ := hG.wtr w hw'
+      exact ⟨a, tx, sp, c, b, h1, h2, h3.congr rfl rfl (sameF_refl _) id rfl id⟩
+    guard := hG.guard.congr rfl (fun _ => rfl) (fun _ => rfl) rfl rfl (fun _ => rfl) rfl rfl
+      (hsr := List.length_modify _ _ _) }
+
 /-- Each step of the gated system keeps `G`. -/
 theorem step_keeps {sc : List (List Tx)} {z : List Nat} (hgd : GoodScripts sc) : StepKeepsG sc z := by
   intro s B g P x hg hG hx
@@ -21,7 +110,13 @@ theorem step_keeps {sc : List (List Tx)} {z : List Nat} (hgd : GoodScripts sc) :
   simp only [List.mem_append, List.mem_flatMap, List.mem_range] at hx
   rcases hx with (⟨i, hi, hx⟩ | ⟨j, hj, hx⟩) | hx
   rotate_right
-  · simp [rdrSuccs, hG.guard.rd.1] at hx
+  · simp only [rdrSuccs, List.mem_flatMap, List.mem_range] at hx
+    obtain ⟨r, -, hx⟩ := hx
+    split at hx
+    · split at hx
+      · simp at hx
+      · rw [List.mem_singleton] at hx; subst hx; exact ⟨B, g, P, G_rbegin hG r⟩
+    · rw [List.mem_singleton] at hx; subst hx; exact ⟨B, g, P, G_rend hG r _⟩
   swap
   · generalize hop : s.ops.getD j ⟨0, 0, none⟩ = op at hx
     simp only [gateOpts] at hx

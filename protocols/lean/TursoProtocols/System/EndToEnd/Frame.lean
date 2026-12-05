@@ -168,7 +168,7 @@ theorem Guard.congr {s s' : Sys} (h : Guard s) (hn : s'.conns.length = s.conns.l
     (hr : ∀ j, restartOf (s'.conn j).job = restartOf (s.conn j).job)
     (hl : s'.ckptLock = s.ckptLock) (hc : s'.ckW = s.ckW) (hwr : s.ckW = true → s'.writer = s.writer)
     (hsl : s'.slotW = s.slotW) (hml : s'.marks.length = s.marks.length := by rfl)
-    (hrd : s'.rdrs = s.rdrs := by rfl) (hsr : s'.slotR = s.slotR := by rfl) : Guard s' where
+    (hsr : s'.slotR.length = s.slotR.length := by rfl) : Guard s' where
   lock := by rw [hl, h.lock, hn]; simp only [hg]
   one := fun i hi i' hi' a b => h.one i (hn ▸ hi) i' (hn ▸ hi') (hg i ▸ a) (hg i' ▸ b)
   rst := fun i hi a => hg i ▸ h.rst i (hn ▸ hi) (hr i ▸ a)
@@ -180,7 +180,7 @@ theorem Guard.congr {s s' : Sys} (h : Guard s) (hn : s'.conns.length = s.conns.l
     · exact .inr fun i hi => hr i ▸ hn' i (hn ▸ hi)
   ckw := fun a => by rw [hl, hwr (hc ▸ a)]; exact h.ckw (hc ▸ a)
   len := by rw [hsl, hml]; exact h.len
-  rd := by rw [hrd, hsr]; exact h.rd
+  rd := by rw [hsr]; exact h.rd
 
 /-- `G` holds after a change of the parts of the state that it does not read. -/
 theorem G_frame {sc z} {s s' : Sys} {B g P} (hG : G sc z s B g P)

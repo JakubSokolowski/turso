@@ -137,7 +137,7 @@ theorem guard_endK {s : Sys} {i : Nat} {f : Conn → Conn} {k : CkSh} (h : Guard
     · subst hni; rw [conn_upd_self (s.setCk k) n f hi]; exact ⟨hfg, hfr⟩
     · rw [conn_upd_ne (s.setCk k) i n f hni]; exact ⟨hoth n hn hni, hro n hn hni⟩
   have hl := length_upd (s.setCk k) i f
-  refine ⟨?_, ?_, ?_, ?_, ?_, hlen, h.rd.1, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, hlen, ?_⟩
   · show k.ckptLock = true ↔ _
     rw [hl0]
     refine ⟨fun h => (nomatch h), fun ⟨n, hn', h⟩ => ?_⟩
@@ -156,7 +156,7 @@ theorem guard_endK {s : Sys} {i : Nat} {f : Conn → Conn} {k : CkSh} (h : Guard
       · subst hmi; exact hr
       · exact hro m hm hmi
   · intro h; exact absurd h (by show ¬ k.ckW = true; rw [hw0]; simp)
-  · show k.slotR.length = 5; rw [hrdk]; exact h.rd.2
+  · show k.slotR.length = 5; rw [hrdk]; exact h.rd
 
 theorem guard_end {s : Sys} {i : Nat} {f : Conn → Conn} (h : Guard s) (hi : i < s.conns.length)
     (hg : guardOf (s.conn i).job = true) (hr : restartOf (s.conn i).job = false)
@@ -756,7 +756,7 @@ theorem G_wck_determine_restart {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z 
     simp only [wckStep, e, Result.match.ok]
     exact G_ckEnd false hG hi hw hown hret (by rw [hj]; rfl) (by rw [hj]; rfl)
   by_cases hall : ∀ n, 1 ≤ n → n < 5 → s.slotW.getD n false = false ∧ s.slotR.getD n 0 = 0
-  · have hl := lock_restart_free_rd s.ck hW hM hG.guard.rd.2 hall
+  · have hl := lock_restart_free_rd s.ck hW hM hG.guard.rd hall
     have e : WalCkptCore.step_once walCkInst ⟨.DetermineResult, cfg, mn, mx, wm, true, false, res⟩ s.ck =
         ok (none, ⟨.Finalize, cfg, mn, mx, s.ck.maxFrame, true, true, res⟩, lockRestartSh s.ck) := by
       simp only [WalCkptCore.step_once, WalCkptCore.determine_result, walCkInst]
@@ -830,7 +830,7 @@ theorem G_wck_determine_restart {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z 
       cases e : s.slotW.getD n false
       · exact .inr fun h0 => h ⟨e, h0⟩
       · exact .inl rfl
-    have hl := lock_restart_held s.ck jj hW hM hG.guard.rd.2 hm1 hm5 hmb hfree
+    have hl := lock_restart_held s.ck jj hW hM hG.guard.rd hm1 hm5 hmb hfree
     obtain ⟨c', e⟩ : ∃ c', WalCkptCore.step_once walCkInst
         ⟨.DetermineResult, cfg, mn, mx, wm, true, false, res⟩ s.ck =
         ok (some (.Failed .Busy), c', releaseGuard { s.ck with marks := s.ck.marks.mapIdx fun i k =>

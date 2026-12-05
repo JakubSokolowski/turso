@@ -392,4 +392,74 @@ inductive wal_read.RetryAction where
 | Sleep : Std.U64 → wal_read.RetryAction
 | Busy : wal_read.RetryAction
 
+/-- [turso_protocols::wal_recovery::FrameVerdict]
+    Source: 'protocols/src/wal_recovery.rs', lines 25:0-32:1
+    Visibility: public -/
+structure wal_recovery.FrameVerdict where
+  checksum_ok : Bool
+  page : Std.U32
+  db_size : Std.U32
+
+/-- [turso_protocols::wal_recovery::FrameAction]
+    Source: 'protocols/src/wal_recovery.rs', lines 36:0-46:1
+    Visibility: public -/
+@[discriminant isize]
+inductive wal_recovery.FrameAction where
+| Pending : Std.U64 → wal_recovery.FrameAction
+| Commit : Std.U64 → wal_recovery.FrameAction
+| Stop : wal_recovery.FrameAction
+
+/-- [turso_protocols::wal_recovery::FrameScan]
+    Source: 'protocols/src/wal_recovery.rs', lines 50:0-55:1
+    Visibility: public -/
+structure wal_recovery.FrameScan where
+  next_frame : Std.U64
+  last_commit : Std.U64
+
+/-- [turso_protocols::wal_recovery::Phase]
+    Source: 'protocols/src/wal_recovery.rs', lines 107:0-114:1
+    Visibility: public -/
+@[discriminant isize]
+inductive wal_recovery.Phase where
+| Header : wal_recovery.Phase
+| Frames : wal_recovery.Phase
+| Done : wal_recovery.Phase
+
+/-- [turso_protocols::wal_recovery::RecoveryAction]
+    Source: 'protocols/src/wal_recovery.rs', lines 118:0-127:1
+    Visibility: public -/
+@[discriminant isize]
+inductive wal_recovery.RecoveryAction where
+| ReadHeader : wal_recovery.RecoveryAction
+| ReadChunk : Std.U64 → Std.U64 → wal_recovery.RecoveryAction
+| Finalize : wal_recovery.RecoveryAction
+| Done : wal_recovery.RecoveryAction
+
+/-- [turso_protocols::wal_recovery::Then]
+    Source: 'protocols/src/wal_recovery.rs', lines 131:0-136:1
+    Visibility: public -/
+@[discriminant isize]
+inductive wal_recovery.Then where
+| Continue : wal_recovery.Then
+| Finalize : wal_recovery.Then
+
+/-- [turso_protocols::wal_recovery::Recovered]
+    Source: 'protocols/src/wal_recovery.rs', lines 140:0-148:1
+    Visibility: public -/
+structure wal_recovery.Recovered where
+  max_frame : Std.U64
+  header_valid : Bool
+  frames_read : Std.U64
+
+/-- [turso_protocols::wal_recovery::RecoveryCore]
+    Source: 'protocols/src/wal_recovery.rs', lines 151:0-160:1
+    Visibility: public -/
+structure wal_recovery.RecoveryCore where
+  phase : wal_recovery.Phase
+  file_size : Std.U64
+  page_size : Std.U64
+  offset : Std.U64
+  header_valid : Bool
+  scan : wal_recovery.FrameScan
+
 end turso_protocols

@@ -5191,4 +5191,1023 @@ def wal_read.retry_action (retry : Std.U32) : Result wal_read.RetryAction := do
         let i2 ← i1 * 39#u64
         ok (wal_read.RetryAction.Sleep i2)
 
+/-- [turso_protocols::wal_recovery::WAL_HEADER_SIZE]
+    Source: 'protocols/src/wal_recovery.rs', lines 14:0-14:36
+    Visibility: public -/
+@[global_simps, irreducible]
+def wal_recovery.WAL_HEADER_SIZE : Std.U64 := 32#u64
+
+/-- [turso_protocols::wal_recovery::WAL_FRAME_HEADER_SIZE]
+    Source: 'protocols/src/wal_recovery.rs', lines 17:0-17:42
+    Visibility: public -/
+@[global_simps, irreducible]
+def wal_recovery.WAL_FRAME_HEADER_SIZE : Std.U64 := 24#u64
+
+/-- [turso_protocols::wal_recovery::CHUNK_BYTES]
+    Source: 'protocols/src/wal_recovery.rs', lines 21:0-21:46
+    Visibility: public -/
+@[global_simps, irreducible]
+def wal_recovery.CHUNK_BYTES : Result Std.U64 := do
+  let i ← 16#u64 * 1024#u64
+  i * 1024#u64
+
+/-- [turso_protocols::wal_recovery::{impl core::fmt::Debug for turso_protocols::wal_recovery::FrameVerdict}::fmt]:
+    Source: 'protocols/src/wal_recovery.rs', lines 24:9-24:14
+    Visibility: public -/
+def wal_recovery.FrameVerdict.Insts.CoreFmtDebug.fmt
+  (self : wal_recovery.FrameVerdict) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugBool self.checksum_ok
+  let dyn1 := Dyn.mk _ core.fmt.DebugU32 self.page
+  let dyn2 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU32) self.db_size
+  core.fmt.Formatter.debug_struct_field3_finish f (toStr
+    "FrameVerdict checksum_ok page db_size") dyn dyn1 dyn2
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::fmt::Debug for turso_protocols::wal_recovery::FrameVerdict}]
+    Source: 'protocols/src/wal_recovery.rs', lines 24:9-24:14 -/
+@[reducible]
+def wal_recovery.FrameVerdict.Insts.CoreFmtDebug : core.fmt.Debug
+  wal_recovery.FrameVerdict := {
+  fmt := wal_recovery.FrameVerdict.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::clone::Clone for turso_protocols::wal_recovery::FrameVerdict}::clone]:
+    Source: 'protocols/src/wal_recovery.rs', lines 24:16-24:21
+    Visibility: public -/
+def wal_recovery.FrameVerdict.Insts.CoreCloneClone.clone
+  (self : wal_recovery.FrameVerdict) : Result wal_recovery.FrameVerdict := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::clone::Clone for turso_protocols::wal_recovery::FrameVerdict}]
+    Source: 'protocols/src/wal_recovery.rs', lines 24:16-24:21 -/
+@[reducible]
+def wal_recovery.FrameVerdict.Insts.CoreCloneClone : core.clone.Clone
+  wal_recovery.FrameVerdict := {
+  clone := wal_recovery.FrameVerdict.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::marker::Copy for turso_protocols::wal_recovery::FrameVerdict}]
+    Source: 'protocols/src/wal_recovery.rs', lines 24:23-24:27 -/
+@[reducible]
+def wal_recovery.FrameVerdict.Insts.CoreMarkerCopy : core.marker.Copy
+  wal_recovery.FrameVerdict := {
+  cloneInst := wal_recovery.FrameVerdict.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::cmp::PartialEq<turso_protocols::wal_recovery::FrameVerdict> for turso_protocols::wal_recovery::FrameVerdict}::eq]:
+    Source: 'protocols/src/wal_recovery.rs', lines 24:29-24:38
+    Visibility: public -/
+def wal_recovery.FrameVerdict.Insts.CoreCmpPartialEqFrameVerdict.eq
+  (self : wal_recovery.FrameVerdict) (other : wal_recovery.FrameVerdict) :
+  Result Bool
+  := do
+  if self.checksum_ok = other.checksum_ok
+  then
+    if self.page = other.page
+    then ok (self.db_size = other.db_size)
+    else ok false
+  else ok false
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::cmp::PartialEq<turso_protocols::wal_recovery::FrameVerdict> for turso_protocols::wal_recovery::FrameVerdict}]
+    Source: 'protocols/src/wal_recovery.rs', lines 24:29-24:38 -/
+@[reducible]
+def wal_recovery.FrameVerdict.Insts.CoreCmpPartialEqFrameVerdict :
+  core.cmp.PartialEq wal_recovery.FrameVerdict wal_recovery.FrameVerdict := {
+  eq := wal_recovery.FrameVerdict.Insts.CoreCmpPartialEqFrameVerdict.eq
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::marker::StructuralPartialEq for turso_protocols::wal_recovery::FrameVerdict}]
+    Source: 'protocols/src/wal_recovery.rs', lines 24:29-24:38 -/
+@[reducible]
+def wal_recovery.FrameVerdict.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq wal_recovery.FrameVerdict := {
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::cmp::Eq for turso_protocols::wal_recovery::FrameVerdict}::assert_fields_are_eq]:
+    Source: 'protocols/src/wal_recovery.rs', lines 24:40-24:42
+    Visibility: public -/
+def wal_recovery.FrameVerdict.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : wal_recovery.FrameVerdict) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::cmp::Eq for turso_protocols::wal_recovery::FrameVerdict}]
+    Source: 'protocols/src/wal_recovery.rs', lines 24:40-24:42 -/
+@[reducible]
+def wal_recovery.FrameVerdict.Insts.CoreCmpEq : core.cmp.Eq
+  wal_recovery.FrameVerdict := {
+  partialEqInst := wal_recovery.FrameVerdict.Insts.CoreCmpPartialEqFrameVerdict
+  assert_fields_are_eq :=
+    wal_recovery.FrameVerdict.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::fmt::Debug for turso_protocols::wal_recovery::FrameAction}::fmt]:
+    Source: 'protocols/src/wal_recovery.rs', lines 35:9-35:14
+    Visibility: public -/
+def wal_recovery.FrameAction.Insts.CoreFmtDebug.fmt
+  (self : wal_recovery.FrameAction) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | wal_recovery.FrameAction.Pending __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Pending") __self_01
+  | wal_recovery.FrameAction.Commit __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Commit") __self_01
+  | wal_recovery.FrameAction.Stop =>
+    core.fmt.Formatter.write_str f (toStr "Stop")
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::fmt::Debug for turso_protocols::wal_recovery::FrameAction}]
+    Source: 'protocols/src/wal_recovery.rs', lines 35:9-35:14 -/
+@[reducible]
+def wal_recovery.FrameAction.Insts.CoreFmtDebug : core.fmt.Debug
+  wal_recovery.FrameAction := {
+  fmt := wal_recovery.FrameAction.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::clone::Clone for turso_protocols::wal_recovery::FrameAction}::clone]:
+    Source: 'protocols/src/wal_recovery.rs', lines 35:16-35:21
+    Visibility: public -/
+def wal_recovery.FrameAction.Insts.CoreCloneClone.clone
+  (self : wal_recovery.FrameAction) : Result wal_recovery.FrameAction := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::clone::Clone for turso_protocols::wal_recovery::FrameAction}]
+    Source: 'protocols/src/wal_recovery.rs', lines 35:16-35:21 -/
+@[reducible]
+def wal_recovery.FrameAction.Insts.CoreCloneClone : core.clone.Clone
+  wal_recovery.FrameAction := {
+  clone := wal_recovery.FrameAction.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::marker::Copy for turso_protocols::wal_recovery::FrameAction}]
+    Source: 'protocols/src/wal_recovery.rs', lines 35:23-35:27 -/
+@[reducible]
+def wal_recovery.FrameAction.Insts.CoreMarkerCopy : core.marker.Copy
+  wal_recovery.FrameAction := {
+  cloneInst := wal_recovery.FrameAction.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::cmp::PartialEq<turso_protocols::wal_recovery::FrameAction> for turso_protocols::wal_recovery::FrameAction}::eq]:
+    Source: 'protocols/src/wal_recovery.rs', lines 35:29-35:38
+    Visibility: public -/
+def wal_recovery.FrameAction.Insts.CoreCmpPartialEqFrameAction.eq
+  (self : wal_recovery.FrameAction) (other : wal_recovery.FrameAction) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | wal_recovery.FrameAction.Pending __self_0 =>
+      match other with
+      | wal_recovery.FrameAction.Pending __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU64.eq __self_0 __arg1_0)
+      | wal_recovery.FrameAction.Commit _ => ok true
+      | wal_recovery.FrameAction.Stop => ok true
+    | wal_recovery.FrameAction.Commit __self_0 =>
+      match other with
+      | wal_recovery.FrameAction.Pending _ => ok true
+      | wal_recovery.FrameAction.Commit __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU64.eq __self_0 __arg1_0)
+      | wal_recovery.FrameAction.Stop => ok true
+    | wal_recovery.FrameAction.Stop => ok true
+  else ok false
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::cmp::PartialEq<turso_protocols::wal_recovery::FrameAction> for turso_protocols::wal_recovery::FrameAction}]
+    Source: 'protocols/src/wal_recovery.rs', lines 35:29-35:38 -/
+@[reducible]
+def wal_recovery.FrameAction.Insts.CoreCmpPartialEqFrameAction :
+  core.cmp.PartialEq wal_recovery.FrameAction wal_recovery.FrameAction := {
+  eq := wal_recovery.FrameAction.Insts.CoreCmpPartialEqFrameAction.eq
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::marker::StructuralPartialEq for turso_protocols::wal_recovery::FrameAction}]
+    Source: 'protocols/src/wal_recovery.rs', lines 35:29-35:38 -/
+@[reducible]
+def wal_recovery.FrameAction.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq wal_recovery.FrameAction := {
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::cmp::Eq for turso_protocols::wal_recovery::FrameAction}::assert_fields_are_eq]:
+    Source: 'protocols/src/wal_recovery.rs', lines 35:40-35:42
+    Visibility: public -/
+def wal_recovery.FrameAction.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : wal_recovery.FrameAction) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::cmp::Eq for turso_protocols::wal_recovery::FrameAction}]
+    Source: 'protocols/src/wal_recovery.rs', lines 35:40-35:42 -/
+@[reducible]
+def wal_recovery.FrameAction.Insts.CoreCmpEq : core.cmp.Eq
+  wal_recovery.FrameAction := {
+  partialEqInst := wal_recovery.FrameAction.Insts.CoreCmpPartialEqFrameAction
+  assert_fields_are_eq :=
+    wal_recovery.FrameAction.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::fmt::Debug for turso_protocols::wal_recovery::FrameScan}::fmt]:
+    Source: 'protocols/src/wal_recovery.rs', lines 49:9-49:14
+    Visibility: public -/
+def wal_recovery.FrameScan.Insts.CoreFmtDebug.fmt
+  (self : wal_recovery.FrameScan) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugU64 self.next_frame
+  let dyn1 :=
+    Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) self.last_commit
+  core.fmt.Formatter.debug_struct_field2_finish f (toStr
+    "FrameScan next_frame last_commit") dyn dyn1
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::fmt::Debug for turso_protocols::wal_recovery::FrameScan}]
+    Source: 'protocols/src/wal_recovery.rs', lines 49:9-49:14 -/
+@[reducible]
+def wal_recovery.FrameScan.Insts.CoreFmtDebug : core.fmt.Debug
+  wal_recovery.FrameScan := {
+  fmt := wal_recovery.FrameScan.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::clone::Clone for turso_protocols::wal_recovery::FrameScan}::clone]:
+    Source: 'protocols/src/wal_recovery.rs', lines 49:16-49:21
+    Visibility: public -/
+def wal_recovery.FrameScan.Insts.CoreCloneClone.clone
+  (self : wal_recovery.FrameScan) : Result wal_recovery.FrameScan := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::clone::Clone for turso_protocols::wal_recovery::FrameScan}]
+    Source: 'protocols/src/wal_recovery.rs', lines 49:16-49:21 -/
+@[reducible]
+def wal_recovery.FrameScan.Insts.CoreCloneClone : core.clone.Clone
+  wal_recovery.FrameScan := {
+  clone := wal_recovery.FrameScan.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::marker::Copy for turso_protocols::wal_recovery::FrameScan}]
+    Source: 'protocols/src/wal_recovery.rs', lines 49:23-49:27 -/
+@[reducible]
+def wal_recovery.FrameScan.Insts.CoreMarkerCopy : core.marker.Copy
+  wal_recovery.FrameScan := {
+  cloneInst := wal_recovery.FrameScan.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::cmp::PartialEq<turso_protocols::wal_recovery::FrameScan> for turso_protocols::wal_recovery::FrameScan}::eq]:
+    Source: 'protocols/src/wal_recovery.rs', lines 49:29-49:38
+    Visibility: public -/
+def wal_recovery.FrameScan.Insts.CoreCmpPartialEqFrameScan.eq
+  (self : wal_recovery.FrameScan) (other : wal_recovery.FrameScan) :
+  Result Bool
+  := do
+  if self.next_frame = other.next_frame
+  then ok (self.last_commit = other.last_commit)
+  else ok false
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::cmp::PartialEq<turso_protocols::wal_recovery::FrameScan> for turso_protocols::wal_recovery::FrameScan}]
+    Source: 'protocols/src/wal_recovery.rs', lines 49:29-49:38 -/
+@[reducible]
+def wal_recovery.FrameScan.Insts.CoreCmpPartialEqFrameScan : core.cmp.PartialEq
+  wal_recovery.FrameScan wal_recovery.FrameScan := {
+  eq := wal_recovery.FrameScan.Insts.CoreCmpPartialEqFrameScan.eq
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::marker::StructuralPartialEq for turso_protocols::wal_recovery::FrameScan}]
+    Source: 'protocols/src/wal_recovery.rs', lines 49:29-49:38 -/
+@[reducible]
+def wal_recovery.FrameScan.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq wal_recovery.FrameScan := {
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::cmp::Eq for turso_protocols::wal_recovery::FrameScan}::assert_fields_are_eq]:
+    Source: 'protocols/src/wal_recovery.rs', lines 49:40-49:42
+    Visibility: public -/
+def wal_recovery.FrameScan.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : wal_recovery.FrameScan) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::cmp::Eq for turso_protocols::wal_recovery::FrameScan}]
+    Source: 'protocols/src/wal_recovery.rs', lines 49:40-49:42 -/
+@[reducible]
+def wal_recovery.FrameScan.Insts.CoreCmpEq : core.cmp.Eq wal_recovery.FrameScan
+  := {
+  partialEqInst := wal_recovery.FrameScan.Insts.CoreCmpPartialEqFrameScan
+  assert_fields_are_eq :=
+    wal_recovery.FrameScan.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::wal_recovery::{turso_protocols::wal_recovery::FrameScan}::new]:
+    Source: 'protocols/src/wal_recovery.rs', lines 58:4-63:5
+    Visibility: public -/
+def wal_recovery.FrameScan.new : Result wal_recovery.FrameScan := do
+  ok { next_frame := 1#u64, last_commit := 0#u64 }
+
+/-- [turso_protocols::wal_recovery::{turso_protocols::wal_recovery::FrameScan}::frame]:
+    Source: 'protocols/src/wal_recovery.rs', lines 66:4-79:5
+    Visibility: public -/
+def wal_recovery.FrameScan.frame
+  (self : wal_recovery.FrameScan) (v : wal_recovery.FrameVerdict) :
+  Result (wal_recovery.FrameAction × wal_recovery.FrameScan)
+  := do
+  if v.page = 0#u32
+  then ok (wal_recovery.FrameAction.Stop, self)
+  else
+    if v.checksum_ok
+    then
+      let i ← self.next_frame + 1#u64
+      if v.db_size > 0#u32
+      then
+        ok (wal_recovery.FrameAction.Commit self.next_frame,
+          { next_frame := i, last_commit := self.next_frame })
+      else
+        ok (wal_recovery.FrameAction.Pending self.next_frame,
+          { self with next_frame := i })
+    else ok (wal_recovery.FrameAction.Stop, self)
+
+/-- [turso_protocols::wal_recovery::{impl core::default::Default for turso_protocols::wal_recovery::FrameScan}::default]:
+    Source: 'protocols/src/wal_recovery.rs', lines 83:4-85:5
+    Visibility: public -/
+def wal_recovery.FrameScan.Insts.CoreDefaultDefault.default
+  : Result wal_recovery.FrameScan := do
+  wal_recovery.FrameScan.new
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::default::Default for turso_protocols::wal_recovery::FrameScan}]
+    Source: 'protocols/src/wal_recovery.rs', lines 82:0-86:1 -/
+@[reducible]
+def wal_recovery.FrameScan.Insts.CoreDefaultDefault : core.default.Default
+  wal_recovery.FrameScan := {
+  default := wal_recovery.FrameScan.Insts.CoreDefaultDefault.default
+}
+
+/-- [turso_protocols::wal_recovery::scan]: loop body 0:
+    Source: 'protocols/src/wal_recovery.rs', lines 97:4-102:5
+    Visibility: public -/
+@[rust_loop_body]
+def wal_recovery.scan_loop.body
+  (frames : Slice wal_recovery.FrameVerdict) (s : wal_recovery.FrameScan)
+  (i : Std.Usize) :
+  Result (ControlFlow (wal_recovery.FrameScan × Std.Usize)
+    wal_recovery.FrameScan)
+  := do
+  let i1 := Slice.len frames
+  if i < i1
+  then
+    let fv ← Slice.index_usize frames i
+    let (fa, s1) ← wal_recovery.FrameScan.frame s fv
+    match fa with
+    | wal_recovery.FrameAction.Pending _ =>
+      let i2 ← i + 1#usize
+      ok (cont (s1, i2))
+    | wal_recovery.FrameAction.Commit _ =>
+      let i2 ← i + 1#usize
+      ok (cont (s1, i2))
+    | wal_recovery.FrameAction.Stop => ok (done s1)
+  else ok (done s)
+
+/-- [turso_protocols::wal_recovery::scan]: loop 0:
+    Source: 'protocols/src/wal_recovery.rs', lines 97:4-102:5
+    Visibility: public -/
+@[rust_loop]
+def wal_recovery.scan_loop
+  (frames : Slice wal_recovery.FrameVerdict) (s : wal_recovery.FrameScan)
+  (i : Std.Usize) :
+  Result wal_recovery.FrameScan
+  := do
+  loop
+    (fun (s1, i1) => wal_recovery.scan_loop.body frames s1 i1)
+    (s, i)
+
+/-- [turso_protocols::wal_recovery::scan]:
+    Source: 'protocols/src/wal_recovery.rs', lines 94:0-104:1
+    Visibility: public -/
+def wal_recovery.scan
+  (frames : Slice wal_recovery.FrameVerdict) : Result Std.U64 := do
+  let s ← wal_recovery.FrameScan.new
+  let s1 ← wal_recovery.scan_loop frames s 0#usize
+  ok s1.last_commit
+
+/-- [turso_protocols::wal_recovery::{impl core::fmt::Debug for turso_protocols::wal_recovery::Phase}::fmt]:
+    Source: 'protocols/src/wal_recovery.rs', lines 106:9-106:14
+    Visibility: public -/
+def wal_recovery.Phase.Insts.CoreFmtDebug.fmt
+  (self : wal_recovery.Phase) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | wal_recovery.Phase.Header =>
+    core.fmt.Formatter.write_str f (toStr "Header")
+  | wal_recovery.Phase.Frames =>
+    core.fmt.Formatter.write_str f (toStr "Frames")
+  | wal_recovery.Phase.Done => core.fmt.Formatter.write_str f (toStr "Done")
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::fmt::Debug for turso_protocols::wal_recovery::Phase}]
+    Source: 'protocols/src/wal_recovery.rs', lines 106:9-106:14 -/
+@[reducible]
+def wal_recovery.Phase.Insts.CoreFmtDebug : core.fmt.Debug wal_recovery.Phase
+  := {
+  fmt := wal_recovery.Phase.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::clone::Clone for turso_protocols::wal_recovery::Phase}::clone]:
+    Source: 'protocols/src/wal_recovery.rs', lines 106:16-106:21
+    Visibility: public -/
+def wal_recovery.Phase.Insts.CoreCloneClone.clone
+  (self : wal_recovery.Phase) : Result wal_recovery.Phase := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::clone::Clone for turso_protocols::wal_recovery::Phase}]
+    Source: 'protocols/src/wal_recovery.rs', lines 106:16-106:21 -/
+@[reducible]
+def wal_recovery.Phase.Insts.CoreCloneClone : core.clone.Clone
+  wal_recovery.Phase := {
+  clone := wal_recovery.Phase.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::marker::Copy for turso_protocols::wal_recovery::Phase}]
+    Source: 'protocols/src/wal_recovery.rs', lines 106:23-106:27 -/
+@[reducible]
+def wal_recovery.Phase.Insts.CoreMarkerCopy : core.marker.Copy
+  wal_recovery.Phase := {
+  cloneInst := wal_recovery.Phase.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::cmp::PartialEq<turso_protocols::wal_recovery::Phase> for turso_protocols::wal_recovery::Phase}::eq]:
+    Source: 'protocols/src/wal_recovery.rs', lines 106:29-106:38
+    Visibility: public -/
+def wal_recovery.Phase.Insts.CoreCmpPartialEqPhase.eq
+  (self : wal_recovery.Phase) (other : wal_recovery.Phase) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::cmp::PartialEq<turso_protocols::wal_recovery::Phase> for turso_protocols::wal_recovery::Phase}]
+    Source: 'protocols/src/wal_recovery.rs', lines 106:29-106:38 -/
+@[reducible]
+def wal_recovery.Phase.Insts.CoreCmpPartialEqPhase : core.cmp.PartialEq
+  wal_recovery.Phase wal_recovery.Phase := {
+  eq := wal_recovery.Phase.Insts.CoreCmpPartialEqPhase.eq
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::marker::StructuralPartialEq for turso_protocols::wal_recovery::Phase}]
+    Source: 'protocols/src/wal_recovery.rs', lines 106:29-106:38 -/
+@[reducible]
+def wal_recovery.Phase.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq wal_recovery.Phase := {
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::cmp::Eq for turso_protocols::wal_recovery::Phase}]
+    Source: 'protocols/src/wal_recovery.rs', lines 106:40-106:42 -/
+@[reducible]
+impl_def wal_recovery.Phase.Insts.CoreCmpEq : core.cmp.Eq wal_recovery.Phase
+  := {
+  partialEqInst := wal_recovery.Phase.Insts.CoreCmpPartialEqPhase
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    wal_recovery.Phase.Insts.CoreCmpEq
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::fmt::Debug for turso_protocols::wal_recovery::RecoveryAction}::fmt]:
+    Source: 'protocols/src/wal_recovery.rs', lines 117:9-117:14
+    Visibility: public -/
+def wal_recovery.RecoveryAction.Insts.CoreFmtDebug.fmt
+  (self : wal_recovery.RecoveryAction) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | wal_recovery.RecoveryAction.ReadHeader =>
+    core.fmt.Formatter.write_str f (toStr "ReadHeader")
+  | wal_recovery.RecoveryAction.ReadChunk __self_0 __self_1 =>
+    let __self_01 := Dyn.mk _ core.fmt.DebugU64 __self_0
+    let __self_11 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) __self_1
+    core.fmt.Formatter.debug_struct_field2_finish f (toStr
+      "ReadChunk offset len") __self_01 __self_11
+  | wal_recovery.RecoveryAction.Finalize =>
+    core.fmt.Formatter.write_str f (toStr "Finalize")
+  | wal_recovery.RecoveryAction.Done =>
+    core.fmt.Formatter.write_str f (toStr "Done")
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::fmt::Debug for turso_protocols::wal_recovery::RecoveryAction}]
+    Source: 'protocols/src/wal_recovery.rs', lines 117:9-117:14 -/
+@[reducible]
+def wal_recovery.RecoveryAction.Insts.CoreFmtDebug : core.fmt.Debug
+  wal_recovery.RecoveryAction := {
+  fmt := wal_recovery.RecoveryAction.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::clone::Clone for turso_protocols::wal_recovery::RecoveryAction}::clone]:
+    Source: 'protocols/src/wal_recovery.rs', lines 117:16-117:21
+    Visibility: public -/
+def wal_recovery.RecoveryAction.Insts.CoreCloneClone.clone
+  (self : wal_recovery.RecoveryAction) :
+  Result wal_recovery.RecoveryAction
+  := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::clone::Clone for turso_protocols::wal_recovery::RecoveryAction}]
+    Source: 'protocols/src/wal_recovery.rs', lines 117:16-117:21 -/
+@[reducible]
+def wal_recovery.RecoveryAction.Insts.CoreCloneClone : core.clone.Clone
+  wal_recovery.RecoveryAction := {
+  clone := wal_recovery.RecoveryAction.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::marker::Copy for turso_protocols::wal_recovery::RecoveryAction}]
+    Source: 'protocols/src/wal_recovery.rs', lines 117:23-117:27 -/
+@[reducible]
+def wal_recovery.RecoveryAction.Insts.CoreMarkerCopy : core.marker.Copy
+  wal_recovery.RecoveryAction := {
+  cloneInst := wal_recovery.RecoveryAction.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::cmp::PartialEq<turso_protocols::wal_recovery::RecoveryAction> for turso_protocols::wal_recovery::RecoveryAction}::eq]:
+    Source: 'protocols/src/wal_recovery.rs', lines 117:29-117:38
+    Visibility: public -/
+def wal_recovery.RecoveryAction.Insts.CoreCmpPartialEqRecoveryAction.eq
+  (self : wal_recovery.RecoveryAction) (other : wal_recovery.RecoveryAction) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | wal_recovery.RecoveryAction.ReadHeader => ok true
+    | wal_recovery.RecoveryAction.ReadChunk __self_0 __self_1 =>
+      match other with
+      | wal_recovery.RecoveryAction.ReadHeader => ok true
+      | wal_recovery.RecoveryAction.ReadChunk __arg1_0 __arg1_1 =>
+        let b ← lift (core.cmp.impls.PartialEqU64.eq __self_0 __arg1_0)
+        if b
+        then lift (core.cmp.impls.PartialEqU64.eq __self_1 __arg1_1)
+        else ok false
+      | wal_recovery.RecoveryAction.Finalize => ok true
+      | wal_recovery.RecoveryAction.Done => ok true
+    | wal_recovery.RecoveryAction.Finalize => ok true
+    | wal_recovery.RecoveryAction.Done => ok true
+  else ok false
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::cmp::PartialEq<turso_protocols::wal_recovery::RecoveryAction> for turso_protocols::wal_recovery::RecoveryAction}]
+    Source: 'protocols/src/wal_recovery.rs', lines 117:29-117:38 -/
+@[reducible]
+def wal_recovery.RecoveryAction.Insts.CoreCmpPartialEqRecoveryAction :
+  core.cmp.PartialEq wal_recovery.RecoveryAction wal_recovery.RecoveryAction
+  := {
+  eq := wal_recovery.RecoveryAction.Insts.CoreCmpPartialEqRecoveryAction.eq
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::marker::StructuralPartialEq for turso_protocols::wal_recovery::RecoveryAction}]
+    Source: 'protocols/src/wal_recovery.rs', lines 117:29-117:38 -/
+@[reducible]
+def wal_recovery.RecoveryAction.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq wal_recovery.RecoveryAction := {
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::cmp::Eq for turso_protocols::wal_recovery::RecoveryAction}::assert_fields_are_eq]:
+    Source: 'protocols/src/wal_recovery.rs', lines 117:40-117:42
+    Visibility: public -/
+def wal_recovery.RecoveryAction.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : wal_recovery.RecoveryAction) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::cmp::Eq for turso_protocols::wal_recovery::RecoveryAction}]
+    Source: 'protocols/src/wal_recovery.rs', lines 117:40-117:42 -/
+@[reducible]
+def wal_recovery.RecoveryAction.Insts.CoreCmpEq : core.cmp.Eq
+  wal_recovery.RecoveryAction := {
+  partialEqInst :=
+    wal_recovery.RecoveryAction.Insts.CoreCmpPartialEqRecoveryAction
+  assert_fields_are_eq :=
+    wal_recovery.RecoveryAction.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::fmt::Debug for turso_protocols::wal_recovery::Then}::fmt]:
+    Source: 'protocols/src/wal_recovery.rs', lines 130:9-130:14
+    Visibility: public -/
+def wal_recovery.Then.Insts.CoreFmtDebug.fmt
+  (self : wal_recovery.Then) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | wal_recovery.Then.Continue =>
+    core.fmt.Formatter.write_str f (toStr "Continue")
+  | wal_recovery.Then.Finalize =>
+    core.fmt.Formatter.write_str f (toStr "Finalize")
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::fmt::Debug for turso_protocols::wal_recovery::Then}]
+    Source: 'protocols/src/wal_recovery.rs', lines 130:9-130:14 -/
+@[reducible]
+def wal_recovery.Then.Insts.CoreFmtDebug : core.fmt.Debug wal_recovery.Then
+  := {
+  fmt := wal_recovery.Then.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::clone::Clone for turso_protocols::wal_recovery::Then}::clone]:
+    Source: 'protocols/src/wal_recovery.rs', lines 130:16-130:21
+    Visibility: public -/
+def wal_recovery.Then.Insts.CoreCloneClone.clone
+  (self : wal_recovery.Then) : Result wal_recovery.Then := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::clone::Clone for turso_protocols::wal_recovery::Then}]
+    Source: 'protocols/src/wal_recovery.rs', lines 130:16-130:21 -/
+@[reducible]
+def wal_recovery.Then.Insts.CoreCloneClone : core.clone.Clone wal_recovery.Then
+  := {
+  clone := wal_recovery.Then.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::marker::Copy for turso_protocols::wal_recovery::Then}]
+    Source: 'protocols/src/wal_recovery.rs', lines 130:23-130:27 -/
+@[reducible]
+def wal_recovery.Then.Insts.CoreMarkerCopy : core.marker.Copy wal_recovery.Then
+  := {
+  cloneInst := wal_recovery.Then.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::cmp::PartialEq<turso_protocols::wal_recovery::Then> for turso_protocols::wal_recovery::Then}::eq]:
+    Source: 'protocols/src/wal_recovery.rs', lines 130:29-130:38
+    Visibility: public -/
+def wal_recovery.Then.Insts.CoreCmpPartialEqThen.eq
+  (self : wal_recovery.Then) (other : wal_recovery.Then) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::cmp::PartialEq<turso_protocols::wal_recovery::Then> for turso_protocols::wal_recovery::Then}]
+    Source: 'protocols/src/wal_recovery.rs', lines 130:29-130:38 -/
+@[reducible]
+def wal_recovery.Then.Insts.CoreCmpPartialEqThen : core.cmp.PartialEq
+  wal_recovery.Then wal_recovery.Then := {
+  eq := wal_recovery.Then.Insts.CoreCmpPartialEqThen.eq
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::marker::StructuralPartialEq for turso_protocols::wal_recovery::Then}]
+    Source: 'protocols/src/wal_recovery.rs', lines 130:29-130:38 -/
+@[reducible]
+def wal_recovery.Then.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq wal_recovery.Then := {
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::cmp::Eq for turso_protocols::wal_recovery::Then}]
+    Source: 'protocols/src/wal_recovery.rs', lines 130:40-130:42 -/
+@[reducible]
+impl_def wal_recovery.Then.Insts.CoreCmpEq : core.cmp.Eq wal_recovery.Then := {
+  partialEqInst := wal_recovery.Then.Insts.CoreCmpPartialEqThen
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    wal_recovery.Then.Insts.CoreCmpEq
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::fmt::Debug for turso_protocols::wal_recovery::Recovered}::fmt]:
+    Source: 'protocols/src/wal_recovery.rs', lines 139:9-139:14
+    Visibility: public -/
+def wal_recovery.Recovered.Insts.CoreFmtDebug.fmt
+  (self : wal_recovery.Recovered) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugU64 self.max_frame
+  let dyn1 := Dyn.mk _ core.fmt.DebugBool self.header_valid
+  let dyn2 :=
+    Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) self.frames_read
+  core.fmt.Formatter.debug_struct_field3_finish f (toStr
+    "Recovered max_frame header_valid frames_read") dyn dyn1 dyn2
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::fmt::Debug for turso_protocols::wal_recovery::Recovered}]
+    Source: 'protocols/src/wal_recovery.rs', lines 139:9-139:14 -/
+@[reducible]
+def wal_recovery.Recovered.Insts.CoreFmtDebug : core.fmt.Debug
+  wal_recovery.Recovered := {
+  fmt := wal_recovery.Recovered.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::clone::Clone for turso_protocols::wal_recovery::Recovered}::clone]:
+    Source: 'protocols/src/wal_recovery.rs', lines 139:16-139:21
+    Visibility: public -/
+def wal_recovery.Recovered.Insts.CoreCloneClone.clone
+  (self : wal_recovery.Recovered) : Result wal_recovery.Recovered := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::clone::Clone for turso_protocols::wal_recovery::Recovered}]
+    Source: 'protocols/src/wal_recovery.rs', lines 139:16-139:21 -/
+@[reducible]
+def wal_recovery.Recovered.Insts.CoreCloneClone : core.clone.Clone
+  wal_recovery.Recovered := {
+  clone := wal_recovery.Recovered.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::marker::Copy for turso_protocols::wal_recovery::Recovered}]
+    Source: 'protocols/src/wal_recovery.rs', lines 139:23-139:27 -/
+@[reducible]
+def wal_recovery.Recovered.Insts.CoreMarkerCopy : core.marker.Copy
+  wal_recovery.Recovered := {
+  cloneInst := wal_recovery.Recovered.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::cmp::PartialEq<turso_protocols::wal_recovery::Recovered> for turso_protocols::wal_recovery::Recovered}::eq]:
+    Source: 'protocols/src/wal_recovery.rs', lines 139:29-139:38
+    Visibility: public -/
+def wal_recovery.Recovered.Insts.CoreCmpPartialEqRecovered.eq
+  (self : wal_recovery.Recovered) (other : wal_recovery.Recovered) :
+  Result Bool
+  := do
+  if self.max_frame = other.max_frame
+  then
+    if self.header_valid = other.header_valid
+    then ok (self.frames_read = other.frames_read)
+    else ok false
+  else ok false
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::cmp::PartialEq<turso_protocols::wal_recovery::Recovered> for turso_protocols::wal_recovery::Recovered}]
+    Source: 'protocols/src/wal_recovery.rs', lines 139:29-139:38 -/
+@[reducible]
+def wal_recovery.Recovered.Insts.CoreCmpPartialEqRecovered : core.cmp.PartialEq
+  wal_recovery.Recovered wal_recovery.Recovered := {
+  eq := wal_recovery.Recovered.Insts.CoreCmpPartialEqRecovered.eq
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::marker::StructuralPartialEq for turso_protocols::wal_recovery::Recovered}]
+    Source: 'protocols/src/wal_recovery.rs', lines 139:29-139:38 -/
+@[reducible]
+def wal_recovery.Recovered.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq wal_recovery.Recovered := {
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::cmp::Eq for turso_protocols::wal_recovery::Recovered}::assert_fields_are_eq]:
+    Source: 'protocols/src/wal_recovery.rs', lines 139:40-139:42
+    Visibility: public -/
+def wal_recovery.Recovered.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : wal_recovery.Recovered) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::cmp::Eq for turso_protocols::wal_recovery::Recovered}]
+    Source: 'protocols/src/wal_recovery.rs', lines 139:40-139:42 -/
+@[reducible]
+def wal_recovery.Recovered.Insts.CoreCmpEq : core.cmp.Eq wal_recovery.Recovered
+  := {
+  partialEqInst := wal_recovery.Recovered.Insts.CoreCmpPartialEqRecovered
+  assert_fields_are_eq :=
+    wal_recovery.Recovered.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::fmt::Debug for turso_protocols::wal_recovery::RecoveryCore}::fmt]:
+    Source: 'protocols/src/wal_recovery.rs', lines 150:9-150:14
+    Visibility: public -/
+def wal_recovery.RecoveryCore.Insts.CoreFmtDebug.fmt
+  (self : wal_recovery.RecoveryCore) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ wal_recovery.Phase.Insts.CoreFmtDebug self.phase
+  let dyn1 := Dyn.mk _ core.fmt.DebugU64 self.file_size
+  let dyn2 := Dyn.mk _ core.fmt.DebugU64 self.page_size
+  let dyn3 := Dyn.mk _ core.fmt.DebugU64 self.offset
+  let dyn4 := Dyn.mk _ core.fmt.DebugBool self.header_valid
+  let dyn5 :=
+    Dyn.mk _ (core.fmt.DebugShared wal_recovery.FrameScan.Insts.CoreFmtDebug)
+      self.scan
+  let s :=
+    Array.to_slice (Array.make 6#usize [ dyn, dyn1, dyn2, dyn3, dyn4, dyn5 ])
+  core.fmt.Formatter.debug_struct_fields_finish f (toStr
+    "RecoveryCore phase file_size page_size offset header_valid scan") s
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::fmt::Debug for turso_protocols::wal_recovery::RecoveryCore}]
+    Source: 'protocols/src/wal_recovery.rs', lines 150:9-150:14 -/
+@[reducible]
+def wal_recovery.RecoveryCore.Insts.CoreFmtDebug : core.fmt.Debug
+  wal_recovery.RecoveryCore := {
+  fmt := wal_recovery.RecoveryCore.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::clone::Clone for turso_protocols::wal_recovery::RecoveryCore}::clone]:
+    Source: 'protocols/src/wal_recovery.rs', lines 150:16-150:21
+    Visibility: public -/
+def wal_recovery.RecoveryCore.Insts.CoreCloneClone.clone
+  (self : wal_recovery.RecoveryCore) : Result wal_recovery.RecoveryCore := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::clone::Clone for turso_protocols::wal_recovery::RecoveryCore}]
+    Source: 'protocols/src/wal_recovery.rs', lines 150:16-150:21 -/
+@[reducible]
+def wal_recovery.RecoveryCore.Insts.CoreCloneClone : core.clone.Clone
+  wal_recovery.RecoveryCore := {
+  clone := wal_recovery.RecoveryCore.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::marker::Copy for turso_protocols::wal_recovery::RecoveryCore}]
+    Source: 'protocols/src/wal_recovery.rs', lines 150:23-150:27 -/
+@[reducible]
+def wal_recovery.RecoveryCore.Insts.CoreMarkerCopy : core.marker.Copy
+  wal_recovery.RecoveryCore := {
+  cloneInst := wal_recovery.RecoveryCore.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::cmp::PartialEq<turso_protocols::wal_recovery::RecoveryCore> for turso_protocols::wal_recovery::RecoveryCore}::eq]:
+    Source: 'protocols/src/wal_recovery.rs', lines 150:29-150:38
+    Visibility: public -/
+def wal_recovery.RecoveryCore.Insts.CoreCmpPartialEqRecoveryCore.eq
+  (self : wal_recovery.RecoveryCore) (other : wal_recovery.RecoveryCore) :
+  Result Bool
+  := do
+  if self.file_size = other.file_size
+  then
+    if self.page_size = other.page_size
+    then
+      if self.offset = other.offset
+      then
+        if self.header_valid = other.header_valid
+        then
+          let b ←
+            wal_recovery.Phase.Insts.CoreCmpPartialEqPhase.eq self.phase
+              other.phase
+          if b
+          then
+            wal_recovery.FrameScan.Insts.CoreCmpPartialEqFrameScan.eq 
+              self.scan other.scan
+          else ok false
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::cmp::PartialEq<turso_protocols::wal_recovery::RecoveryCore> for turso_protocols::wal_recovery::RecoveryCore}]
+    Source: 'protocols/src/wal_recovery.rs', lines 150:29-150:38 -/
+@[reducible]
+def wal_recovery.RecoveryCore.Insts.CoreCmpPartialEqRecoveryCore :
+  core.cmp.PartialEq wal_recovery.RecoveryCore wal_recovery.RecoveryCore := {
+  eq := wal_recovery.RecoveryCore.Insts.CoreCmpPartialEqRecoveryCore.eq
+}
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::marker::StructuralPartialEq for turso_protocols::wal_recovery::RecoveryCore}]
+    Source: 'protocols/src/wal_recovery.rs', lines 150:29-150:38 -/
+@[reducible]
+def wal_recovery.RecoveryCore.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq wal_recovery.RecoveryCore := {
+}
+
+/-- [turso_protocols::wal_recovery::{impl core::cmp::Eq for turso_protocols::wal_recovery::RecoveryCore}::assert_fields_are_eq]:
+    Source: 'protocols/src/wal_recovery.rs', lines 150:40-150:42
+    Visibility: public -/
+def wal_recovery.RecoveryCore.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : wal_recovery.RecoveryCore) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::wal_recovery::{impl core::cmp::Eq for turso_protocols::wal_recovery::RecoveryCore}]
+    Source: 'protocols/src/wal_recovery.rs', lines 150:40-150:42 -/
+@[reducible]
+def wal_recovery.RecoveryCore.Insts.CoreCmpEq : core.cmp.Eq
+  wal_recovery.RecoveryCore := {
+  partialEqInst := wal_recovery.RecoveryCore.Insts.CoreCmpPartialEqRecoveryCore
+  assert_fields_are_eq :=
+    wal_recovery.RecoveryCore.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::wal_recovery::{turso_protocols::wal_recovery::RecoveryCore}::new]:
+    Source: 'protocols/src/wal_recovery.rs', lines 165:4-179:5
+    Visibility: public -/
+def wal_recovery.RecoveryCore.new
+  (file_size : Std.U64) : Result wal_recovery.RecoveryCore := do
+  let phase ←
+    if file_size < wal_recovery.WAL_HEADER_SIZE
+    then ok wal_recovery.Phase.Done
+    else ok wal_recovery.Phase.Header
+  let fs ← wal_recovery.FrameScan.new
+  ok
+    {
+      phase,
+      file_size,
+      page_size := 0#u64,
+      offset := 0#u64,
+      header_valid := false,
+      scan := fs
+    }
+
+/-- [turso_protocols::wal_recovery::{turso_protocols::wal_recovery::RecoveryCore}::is_done]:
+    Source: 'protocols/src/wal_recovery.rs', lines 181:4-183:5
+    Visibility: public -/
+def wal_recovery.RecoveryCore.is_done
+  (self : wal_recovery.RecoveryCore) : Result Bool := do
+  match self.phase with
+  | wal_recovery.Phase.Header => ok false
+  | wal_recovery.Phase.Frames => ok false
+  | wal_recovery.Phase.Done => ok true
+
+/-- [turso_protocols::wal_recovery::{turso_protocols::wal_recovery::RecoveryCore}::next_action]:
+    Source: 'protocols/src/wal_recovery.rs', lines 185:4-208:5
+    Visibility: public -/
+def wal_recovery.RecoveryCore.next_action
+  (self : wal_recovery.RecoveryCore) : Result wal_recovery.RecoveryAction := do
+  match self.phase with
+  | wal_recovery.Phase.Header => ok wal_recovery.RecoveryAction.ReadHeader
+  | wal_recovery.Phase.Frames =>
+    if self.offset >= self.file_size
+    then ok wal_recovery.RecoveryAction.Finalize
+    else
+      let frame_size ← wal_recovery.WAL_FRAME_HEADER_SIZE + self.page_size
+      let i ← wal_recovery.CHUNK_BYTES
+      let i1 ← i / frame_size
+      let aligned ← i1 * frame_size
+      let len ← if aligned > frame_size
+                  then ok aligned
+                  else ok frame_size
+      let left ← self.file_size - self.offset
+      if len < left
+      then ok (wal_recovery.RecoveryAction.ReadChunk self.offset len)
+      else ok (wal_recovery.RecoveryAction.ReadChunk self.offset left)
+  | wal_recovery.Phase.Done => ok wal_recovery.RecoveryAction.Done
+
+/-- [turso_protocols::wal_recovery::{turso_protocols::wal_recovery::RecoveryCore}::header_read]:
+    Source: 'protocols/src/wal_recovery.rs', lines 212:4-222:5
+    Visibility: public -/
+def wal_recovery.RecoveryCore.header_read
+  (self : wal_recovery.RecoveryCore) (valid : Bool) (page_size : Std.U32) :
+  Result (wal_recovery.Then × wal_recovery.RecoveryCore)
+  := do
+  let (p, b) ←
+    match self.phase with
+    | wal_recovery.Phase.Header => ok (wal_recovery.Phase.Header, true)
+    | wal_recovery.Phase.Frames => ok (wal_recovery.Phase.Frames, false)
+    | wal_recovery.Phase.Done => ok (wal_recovery.Phase.Done, false)
+  massert b
+  if valid
+  then
+    let i ← lift (UScalar.cast .U64 page_size)
+    ok (wal_recovery.Then.Continue,
+      {
+        self
+          with
+          phase := wal_recovery.Phase.Frames,
+          page_size := i,
+          offset := wal_recovery.WAL_HEADER_SIZE,
+          header_valid := true
+      })
+  else ok (wal_recovery.Then.Finalize, { self with phase := p })
+
+/-- [turso_protocols::wal_recovery::{turso_protocols::wal_recovery::RecoveryCore}::frame]:
+    Source: 'protocols/src/wal_recovery.rs', lines 225:4-228:5
+    Visibility: public -/
+def wal_recovery.RecoveryCore.frame
+  (self : wal_recovery.RecoveryCore) (v : wal_recovery.FrameVerdict) :
+  Result (wal_recovery.FrameAction × wal_recovery.RecoveryCore)
+  := do
+  let (p, b) ←
+    match self.phase with
+    | wal_recovery.Phase.Header => ok (wal_recovery.Phase.Header, false)
+    | wal_recovery.Phase.Frames => ok (wal_recovery.Phase.Frames, true)
+    | wal_recovery.Phase.Done => ok (wal_recovery.Phase.Done, false)
+  massert b
+  let (fa, fs) ← wal_recovery.FrameScan.frame self.scan v
+  ok (fa, { self with phase := p, scan := fs })
+
+/-- [turso_protocols::wal_recovery::{turso_protocols::wal_recovery::RecoveryCore}::chunk_read]:
+    Source: 'protocols/src/wal_recovery.rs', lines 233:4-242:5
+    Visibility: public -/
+def wal_recovery.RecoveryCore.chunk_read
+  (self : wal_recovery.RecoveryCore) (consumed : Std.U64) (len : Std.U64) :
+  Result (wal_recovery.Then × wal_recovery.RecoveryCore)
+  := do
+  let (p, b) ←
+    match self.phase with
+    | wal_recovery.Phase.Header => ok (wal_recovery.Phase.Header, false)
+    | wal_recovery.Phase.Frames => ok (wal_recovery.Phase.Frames, true)
+    | wal_recovery.Phase.Done => ok (wal_recovery.Phase.Done, false)
+  massert b
+  massert (consumed <= len)
+  let i ← self.offset + consumed
+  if consumed < len
+  then ok (wal_recovery.Then.Finalize, { self with phase := p, offset := i })
+  else
+    if i >= self.file_size
+    then ok (wal_recovery.Then.Finalize, { self with phase := p, offset := i })
+    else ok (wal_recovery.Then.Continue, { self with phase := p, offset := i })
+
+/-- [turso_protocols::wal_recovery::{turso_protocols::wal_recovery::RecoveryCore}::after_chunk]:
+    Source: 'protocols/src/wal_recovery.rs', lines 246:4-252:5
+    Visibility: public -/
+def wal_recovery.RecoveryCore.after_chunk
+  (self : wal_recovery.RecoveryCore) (start : Std.U64) :
+  Result wal_recovery.Then
+  := do
+  let b ←
+    match self.phase with
+    | wal_recovery.Phase.Header => ok false
+    | wal_recovery.Phase.Frames => ok true
+    | wal_recovery.Phase.Done => ok false
+  if b
+  then
+    if self.offset <= start
+    then ok wal_recovery.Then.Finalize
+    else ok wal_recovery.Then.Continue
+  else ok wal_recovery.Then.Continue
+
+/-- [turso_protocols::wal_recovery::{turso_protocols::wal_recovery::RecoveryCore}::finalize]:
+    Source: 'protocols/src/wal_recovery.rs', lines 255:4-262:5
+    Visibility: public -/
+def wal_recovery.RecoveryCore.finalize
+  (self : wal_recovery.RecoveryCore) :
+  Result (wal_recovery.Recovered × wal_recovery.RecoveryCore)
+  := do
+  let i ← self.scan.next_frame - 1#u64
+  ok
+    ({
+       max_frame := self.scan.last_commit,
+       header_valid := self.header_valid,
+       frames_read := i
+     }, { self with phase := wal_recovery.Phase.Done })
+
 end turso_protocols

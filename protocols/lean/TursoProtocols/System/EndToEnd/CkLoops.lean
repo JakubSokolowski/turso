@@ -606,4 +606,226 @@ theorem write_loop (sh : CkSh) (mx : Std.U32) (f : Bool) (bi : Usize) (bm : Std.
       refine ⟨_, ?_, Or.inl rfl⟩
       rw [loop]; simp [wal_read.claim_read_slot_loop1.body, hlt]
 
+
+/-- The result of `claim_read_slot` on the shared state `s` with snapshot `mf`
+and backfill count `nb`. Only the marks and the shared holders can change. A
+mark changes only on a slot of 1..4 that nobody holds, to the snapshot. The
+claimed slot gets one more shared holder and its mark is at most the snapshot.
+Slot 0 is claimed only when the WAL is fully backfilled and no checkpoint holds
+the guard. -/
+def CrsPost (s : CkSh) (mf nb : Std.U64) (res : Option wal_read.ReadSlot) (s' : CkSh) : Prop :=
+  s'.maxFrame = s.maxFrame ∧ s'.nbackfill = s.nbackfill ∧ s'.writer = s.writer ∧
+  s'.ckptLock = s.ckptLock ∧ s'.ckW = s.ckW ∧ s'.slotW = s.slotW ∧
+  (s'.marks = s.marks ∨ ∃ i, 1 ≤ i ∧ i < 5 ∧ s.slotW.getD i false = false ∧
+    s.slotR.getD i 0 = 0 ∧ s'.marks = s.marks.set i (UScalar.cast .U32 mf)) ∧
+  (match res with
+   | none => s'.slotR = s.slotR
+   | some .DbFile => mf = nb ∧ s.ckptLock = false ∧ s.slotW.getD 0 false = false ∧
+       s'.slotR = s.slotR.modify 0 (· + 1)
+   | some (.Mark i) => 1 ≤ i.val ∧ i.val < 5 ∧ s.slotW.getD i.val false = false ∧
+       s'.slotR = s.slotR.modify i.val (· + 1) ∧
+       (s'.marks.getD i.val wal_read.READMARK_NOT_USED).val ≤ mf.val)
+
+/-- The state and candidate before the last part of `claim_read_slot`. -/
+def TPre (s : CkSh) (mx : Std.U32) (sh : CkSh) (f : Bool) (bi : Usize) (bm : Std.U32) : Prop :=
+  (sh = s ∨ ∃ i, 1 ≤ i ∧ i < 5 ∧ s.slotW.getD i false = false ∧ s.slotR.getD i 0 = 0 ∧
+    sh = { s with marks := s.marks.set i mx }) ∧
+  (f = true → 1 ≤ bi.val ∧ bi.val < 5 ∧ sh.marks.getD bi.val wal_read.READMARK_NOT_USED = bm ∧
+    bm.val ≤ mx.val)
+
+theorem crs_tail (s : CkSh) (mf nb : Std.U64) (hmx : (UScalar.cast .U32 mf).val = mf.val)
+    (sh : CkSh) (f : Bool) (bi : Usize) (bm : Std.U32) (res : Option wal_read.ReadSlot) (s' : CkSh)
+    (hP : TPre s (UScalar.cast .U32 mf) sh f bi bm)
+    (h : (if f then do
+            let (b1, sh4) ← slotsInst.try_read_slot sh bi
+            if b1 then do
+              let (i1, sh5) ← slotsInst.slot_mark sh4 bi
+              if i1 != bm then do
+                let sh6 ← slotsInst.unlock_slot sh5 bi
+                ok (none, sh6)
+              else do
+                let (b2, sh6) ← slotsInst.snapshot_unchanged sh5
+                if b2 then do
+                  let (b3, sh7) ← slotsInst.register_reader sh6 bi
+                  if b3 then ok (some (wal_read.ReadSlot.Mark bi), sh7) else ok (none, sh7)
+                else do
+                  let sh7 ← slotsInst.unlock_slot sh6 bi
+                  ok (none, sh7)
+            else ok (none, sh4)
+          else ok (none, sh)) = ok (res, s')) :
+    CrsPost s mf nb res s' := by
+  obtain ⟨hsh, hf⟩ := hP
+  have base : s' = sh → res = none → CrsPost s mf nb res s' := by
+    rintro rfl rfl
+    rcases hsh with rfl | ⟨i, h1, h5, hw, hr, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, Or.inl rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, Or.inr ⟨i, h1, h5, hw, hr, rfl⟩, rfl⟩
+  cases f
+  · simp at h; exact base h.2.symm h.1.symm
+  obtain ⟨hb1, hb5, hbm, hle⟩ := hf rfl
+  have hbi0 : (bi.val == 0) = false := by simp; omega
+  simp only [ite_true, slotsInst, hbi0, Bool.false_and, Bool.or_false] at h
+  have hbm' := hbm
+  simp only [List.getD_eq_getElem?_getD] at hbm'
+  by_cases hw : sh.slotW.getD bi.val false = true
+  · have hw' := hw
+    simp only [List.getD_eq_getElem?_getD] at hw'
+    simp [hw'] at h; exact base h.2.symm h.1.symm
+  · have hw' := hw
+    simp only [List.getD_eq_getElem?_getD] at hw'
+    simp [hw', hbm'] at h
+    obtain ⟨rfl, rfl⟩ := h
+    have hwS : sh.slotW = s.slotW ∧ sh.slotR = s.slotR := by
+      rcases hsh with rfl | ⟨i, _, _, _, _, rfl⟩ <;> exact ⟨rfl, rfl⟩
+    rcases hsh with rfl | ⟨i, h1, h5, hwi, hri, rfl⟩
+    · refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, Or.inl rfl, hb1, hb5, by simpa using hw, rfl, ?_⟩
+      simp only at hbm ⊢; rw [hbm]; omega
+    · refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, Or.inr ⟨i, h1, h5, hwi, hri, rfl⟩, hb1, hb5,
+        by simpa using hw, rfl, ?_⟩
+      simp only at hbm ⊢; rw [hbm]; omega
+
+theorem scan_loop0 (sh : CkSh) (mx : Std.U32) :
+    ∃ f bi bm, wal_read.claim_read_slot_loop0 slotsInst sh mx false 0#usize 0#u32 1#usize =
+      ok (sh, f, bi, bm) ∧ ScanOk sh mx f bi bm := by
+  obtain ⟨f, bi, bm, h, hS⟩ := scan_loop sh mx 5 false 0#usize 0#u32 1#usize (by simp) (by simp)
+    (by simp) (by simp [ScanOk])
+  exact ⟨f, bi, bm, by simpa [wal_read.claim_read_slot_loop0] using h, hS⟩
+
+theorem scan_loop3 (sh : CkSh) (mx : Std.U32) :
+    ∃ f bi bm, wal_read.claim_read_slot_loop3 slotsInst sh mx false 0#usize 0#u32 1#usize =
+      ok (sh, f, bi, bm) ∧ ScanOk sh mx f bi bm := by
+  obtain ⟨f, bi, bm, h, hS⟩ := scan_loop sh mx 5 false 0#usize 0#u32 1#usize (by simp) (by simp)
+    (by simp) (by simp [ScanOk])
+  refine ⟨f, bi, bm, ?_, hS⟩
+  simp only [wal_read.claim_read_slot_loop3]
+  exact h
+
+theorem write_loop' (sh : CkSh) (mx : Std.U32) (f : Bool) (bi : Usize) (bm : Std.U32)
+    (hWL : sh.slotW.length = 5) :
+    ∃ r, wal_read.claim_read_slot_loop1 slotsInst sh mx f bi bm 1#usize = ok r ∧
+      WOk sh mx f bi bm r := by
+  obtain ⟨r, h, hW⟩ := write_loop sh mx f bi bm hWL 5 1#usize (by simp) (by simp) (by simp)
+  exact ⟨r, by simpa [wal_read.claim_read_slot_loop1] using h, hW⟩
+
+theorem write_loop2 (sh : CkSh) (mx : Std.U32) (f : Bool) (bi : Usize) (bm : Std.U32)
+    (hWL : sh.slotW.length = 5) :
+    ∃ r, wal_read.claim_read_slot_loop2 slotsInst sh mx f bi bm 1#usize = ok r ∧
+      WOk sh mx f bi bm r := by
+  obtain ⟨r, h, hW⟩ := write_loop sh mx f bi bm hWL 5 1#usize (by simp) (by simp) (by simp)
+  refine ⟨r, ?_, hW⟩
+  simp only [wal_read.claim_read_slot_loop2]
+  exact h
+
+theorem write_loop4 (sh : CkSh) (mx : Std.U32) (f : Bool) (bi : Usize) (bm : Std.U32)
+    (hWL : sh.slotW.length = 5) :
+    ∃ r, wal_read.claim_read_slot_loop4 slotsInst sh mx f bi bm 1#usize = ok r ∧
+      WOk sh mx f bi bm r := by
+  obtain ⟨r, h, hW⟩ := write_loop sh mx f bi bm hWL 5 1#usize (by simp) (by simp) (by simp)
+  refine ⟨r, ?_, hW⟩
+  simp only [wal_read.claim_read_slot_loop4]
+  exact h
+
+theorem write_loop5 (sh : CkSh) (mx : Std.U32) (f : Bool) (bi : Usize) (bm : Std.U32)
+    (hWL : sh.slotW.length = 5) :
+    ∃ r, wal_read.claim_read_slot_loop5 slotsInst sh mx f bi bm 1#usize = ok r ∧
+      WOk sh mx f bi bm r := by
+  obtain ⟨r, h, hW⟩ := write_loop sh mx f bi bm hWL 5 1#usize (by simp) (by simp) (by simp)
+  refine ⟨r, ?_, hW⟩
+  simp only [wal_read.claim_read_slot_loop5]
+  exact h
+
+theorem tpre_of_w (s : CkSh) (mx : Std.U32) (f : Bool) (bi : Usize) (bm : Std.U32)
+    (hML : s.marks.length = 5) (hS : ScanOk s mx f bi bm) (r : CkSh × Bool × Usize × Std.U32)
+    (hW : WOk s mx f bi bm r) : TPre s mx r.1 r.2.1 r.2.2.1 r.2.2.2 := by
+  rcases hW with rfl | ⟨hf, h1, h5, hbm, hsw, hsr, hr1⟩
+  · refine ⟨Or.inl rfl, fun hf => ?_⟩
+    obtain ⟨a, b, c, _, d⟩ := hS hf
+    exact ⟨a, b, c.symm, d⟩
+  · refine ⟨Or.inr ⟨_, h1, h5, hsw, hsr, hr1⟩, fun _ => ⟨h1, h5, ?_, by rw [hbm]⟩⟩
+    rw [hr1, hbm]; exact getD_set_eq _ _ _ _ (by omega)
+
+theorem crs_spec_eq (s s' : CkSh) (mf nb : Std.U64) (res : Option wal_read.ReadSlot)
+    (hWL : s.slotW.length = 5) (hML : s.marks.length = 5)
+    (heq : mf = nb)
+    (h : wal_read.claim_read_slot slotsInst s mf nb = ok (res, s')) : CrsPost s mf nb res s' := by
+  subst heq
+  unfold wal_read.claim_read_slot at h
+  simp only [lift, bind_ok, massert] at h
+  split at h
+  case isFalse => simp at h
+  rename_i hle
+  have hmx : (UScalar.cast .U32 mf).val = mf.val := by
+    rw [UScalar.le_equiv, U32.cast_U64_val_eq] at hle; simp [U32.rMax] at hle; scalar_tac
+  simp only [bind_ok] at h
+  obtain ⟨f0, bi0, bm0, hs0, hS0⟩ := scan_loop0 s (UScalar.cast .U32 mf)
+  obtain ⟨f3, bi3, bm3, hs3, hS3⟩ := scan_loop3 s (UScalar.cast .U32 mf)
+  have hpre : ∀ f bi bm, ScanOk s (UScalar.cast .U32 mf) f bi bm →
+      TPre s (UScalar.cast .U32 mf) s f bi bm := fun f bi bm hS => ⟨Or.inl rfl, fun hf => by
+    obtain ⟨a, b, c, _, d⟩ := hS hf; exact ⟨a, b, c.symm, d⟩⟩
+  simp only [if_true] at h
+  have htr : slotsInst.try_read_slot s 0#usize =
+      if s.slotW.getD 0 false || (true && s.ckptLock) then ok (false, s)
+      else ok (true, { s with slotR := s.slotR.modify 0 (· + 1) }) := by simp [slotsInst]
+  rw [htr] at h
+  split at h
+  · rename_i hc
+    try simp only [bind_ok] at h
+    try simp only [Aeneas.Std.uncurry_apply_pair] at h
+    try simp only [Bool.false_eq_true, ite_false] at h
+    simp only [hs0, bind_ok] at h
+    try simp only [Aeneas.Std.uncurry_apply_pair] at h
+    split at h
+    · split at h
+      · obtain ⟨⟨r1, rf, rbi, rbm⟩, hw, hW⟩ := write_loop' s (UScalar.cast .U32 mf) f0 bi0 bm0 hWL
+        simp only [hw, bind_ok] at h; try simp only [Aeneas.Std.uncurry_apply_pair] at h
+        exact crs_tail s mf mf hmx r1 rf rbi rbm res s' (tpre_of_w _ _ _ _ _ hML hS0 _ hW) h
+      · exact crs_tail s mf mf hmx s f0 bi0 bm0 res s' (hpre _ _ _ hS0)
+          (by rw [show f0 = true from by assumption]; exact h)
+    · obtain ⟨⟨r1, rf, rbi, rbm⟩, hw, hW⟩ := write_loop2 s (UScalar.cast .U32 mf) f0 bi0 bm0 hWL
+      simp only [hw, bind_ok] at h; try simp only [Aeneas.Std.uncurry_apply_pair] at h
+      exact crs_tail s mf mf hmx r1 rf rbi rbm res s' (tpre_of_w _ _ _ _ _ hML hS0 _ hW) h
+  · rename_i hc
+    simp [slotsInst] at h hc
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, Or.inl rfl, rfl, by simpa using hc.2,
+      by simpa [List.getD_eq_getElem?_getD] using hc.1, rfl⟩
+
+theorem crs_spec_ne (s s' : CkSh) (mf nb : Std.U64) (res : Option wal_read.ReadSlot)
+    (hWL : s.slotW.length = 5) (hML : s.marks.length = 5)
+    (heq : ¬ mf = nb)
+    (h : wal_read.claim_read_slot slotsInst s mf nb = ok (res, s')) : CrsPost s mf nb res s' := by
+  unfold wal_read.claim_read_slot at h
+  simp only [lift, bind_ok, massert] at h
+  split at h
+  case isFalse => simp at h
+  rename_i hle
+  have hmx : (UScalar.cast .U32 mf).val = mf.val := by
+    rw [UScalar.le_equiv, U32.cast_U64_val_eq] at hle; simp [U32.rMax] at hle; scalar_tac
+  simp only [bind_ok] at h
+  obtain ⟨f0, bi0, bm0, hs0, hS0⟩ := scan_loop0 s (UScalar.cast .U32 mf)
+  obtain ⟨f3, bi3, bm3, hs3, hS3⟩ := scan_loop3 s (UScalar.cast .U32 mf)
+  have hpre : ∀ f bi bm, ScanOk s (UScalar.cast .U32 mf) f bi bm →
+      TPre s (UScalar.cast .U32 mf) s f bi bm := fun f bi bm hS => ⟨Or.inl rfl, fun hf => by
+    obtain ⟨a, b, c, _, d⟩ := hS hf; exact ⟨a, b, c.symm, d⟩⟩
+  simp only [hs3, bind_ok] at h
+  try simp only [Aeneas.Std.uncurry_apply_pair] at h
+  split at h
+  · split at h
+    · obtain ⟨⟨r1, rf, rbi, rbm⟩, hw, hW⟩ := write_loop4 s (UScalar.cast .U32 mf) f3 bi3 bm3 hWL
+      simp only [hw, bind_ok] at h; try simp only [Aeneas.Std.uncurry_apply_pair] at h
+      exact crs_tail s mf nb hmx r1 rf rbi rbm res s' (tpre_of_w _ _ _ _ _ hML hS3 _ hW) h
+    · exact crs_tail s mf nb hmx s f3 bi3 bm3 res s' (hpre _ _ _ hS3)
+          (by rw [show f3 = true from by assumption]; exact h)
+  · obtain ⟨⟨r1, rf, rbi, rbm⟩, hw, hW⟩ := write_loop5 s (UScalar.cast .U32 mf) f3 bi3 bm3 hWL
+    simp only [hw, bind_ok] at h
+    exact crs_tail s mf nb hmx r1 rf rbi rbm res s' (tpre_of_w _ _ _ _ _ hML hS3 _ hW) h
+
+
+theorem claim_read_slot_spec (s s' : CkSh) (mf nb : Std.U64) (res : Option wal_read.ReadSlot)
+    (hWL : s.slotW.length = 5) (hML : s.marks.length = 5)
+    (h : wal_read.claim_read_slot slotsInst s mf nb = ok (res, s')) : CrsPost s mf nb res s' := by
+  by_cases heq : mf = nb
+  · exact crs_spec_eq s s' mf nb res hWL hML heq h
+  · exact crs_spec_ne s s' mf nb res hWL hML heq h
+
 end TursoProtocols.System.CkLoops

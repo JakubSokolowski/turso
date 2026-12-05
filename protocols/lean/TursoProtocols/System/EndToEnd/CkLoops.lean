@@ -295,4 +295,209 @@ theorem max_safe_frame_le {sh sh' : CkSh} {m r : Std.U64}
     | div => simp at h
   · simp at h
 
+theorem usize_add_small (x y : Usize) (h : x.val + y.val < 2^32) :
+    ∃ z, x + y = ok z ∧ z.val = x.val + y.val := by
+  have hb := UScalar.add_equiv x y
+  have hn : 2^32 ≤ 2^UScalarTy.Usize.numBits := by
+    simp [UScalarTy.numBits]; rcases System.Platform.numBits_eq with h | h <;> simp [h]
+  have hn' : 2^32 ≤ 2^System.Platform.numBits := by
+    rcases System.Platform.numBits_eq with h | h <;> simp [h]
+  split at hb
+  · rename_i r heq
+    rw [Result.match.isOk] at heq
+    exact ⟨r, heq, hb.2.1⟩
+  · simp at hb; omega
+  · exact hb.elim
+
+theorem msf_body_held (sh : CkSh) (m : Std.U64) (idx : Usize) (hidx : idx.val < 5)
+    (hfree : sh.slotW.getD idx.val false = false) (hR : sh.slotR.getD idx.val 0 ≠ 0) :
+    wal_checkpoint.max_safe_frame_loop.body ckSlotsInst sh m idx =
+      (do let idx1 ← idx + 1#usize
+          ok (.cont (sh, (if (sh.marks.getD idx.val wal_read.READMARK_NOT_USED).val < m.val then
+            UScalar.cast .U64 (sh.marks.getD idx.val wal_read.READMARK_NOT_USED) else m), idx1))) := by
+  have hlt : idx < wal_read.READ_SLOTS := by simp [wal_read.READ_SLOTS]; scalar_tac
+  have hc : ∀ k : Std.U32, (UScalar.cast .U64 k < m) ↔ k.val < m.val := by
+    intro k; rw [UScalar.lt_equiv, U32.cast_U64_val_eq]
+  simp only [wal_checkpoint.max_safe_frame_loop.body, hlt, ite_true, ckSlotsInst, slotsInst]
+  simp only [lift, bind_ok, hc]
+  generalize sh.marks.getD idx.val wal_read.READMARK_NOT_USED = k
+  generalize idx + 1#usize = r
+  simp only [List.getD_eq_getElem?_getD] at hfree hR
+  by_cases hk : k.val < m.val
+  · simp [hk, hfree, hR]
+  · simp [hk]
+
+/-- The loop invariant of `max_safe_frame` from state `sh0` with limit `m`, at
+slot `idx` with the current safe frame `ms`. -/
+structure MsfInv (sh0 : CkSh) (m : Nat) (sh : CkSh) (ms : Nat) (idx : Nat) : Prop where
+  frame : sh = { sh0 with marks := sh.marks }
+  len : sh.marks.length = sh0.marks.length
+  rest : ∀ j, (j = 0 ∨ idx ≤ j) →
+    sh.marks.getD j wal_read.READMARK_NOT_USED = sh0.marks.getD j wal_read.READMARK_NOT_USED
+  held : ∀ j, sh0.slotR.getD j 0 ≠ 0 →
+    sh.marks.getD j wal_read.READMARK_NOT_USED = sh0.marks.getD j wal_read.READMARK_NOT_USED
+  le : ∀ j, 1 ≤ j → j < idx → ms ≤ (sh.marks.getD j wal_read.READMARK_NOT_USED).val
+  lem : ms ≤ m
+  geb : ∀ b, b ≤ m → (∀ j, 1 ≤ j → j < 5 → b ≤ (sh0.marks.getD j wal_read.READMARK_NOT_USED).val) →
+    b ≤ ms
+
+theorem NU_val : wal_read.READMARK_NOT_USED.val = 4294967295 := by
+  simp [wal_read.READMARK_NOT_USED]
+
+theorem getD_set_ne {α} (l : List α) (i j : Nat) (a d : α) (h : j ≠ i) :
+    (l.set i a).getD j d = l.getD j d := by
+  simp [List.getD_eq_getElem?_getD, Ne.symm h]
+
+theorem getD_set_eq {α} (l : List α) (i : Nat) (a d : α) (h : i < l.length) :
+    (l.set i a).getD i d = a := by
+  simp [List.getD_eq_getElem?_getD, h]
+
+theorem msf_inv_step (sh0 sh : CkSh) (m : Nat) (ms : Std.U64) (idx : Usize)
+    (hm : m ≤ 4294967295) (hI : MsfInv sh0 m sh ms.val idx.val) (hidx : idx.val < 5)
+    (h1 : 1 ≤ idx.val) (hfree : ∀ i, 1 ≤ i → i < 5 → sh0.slotW.getD i false = false)
+    (hML : sh0.marks.length = 5) (hWL : sh0.slotW.length = 5) :
+    ∃ sh' ms' idx', wal_checkpoint.max_safe_frame_loop.body ckSlotsInst sh ms idx =
+      ok (.cont (sh', ms', idx')) ∧ idx'.val = idx.val + 1 ∧ MsfInv sh0 m sh' ms'.val idx'.val := by
+  obtain ⟨idx', hadd, hv⟩ := usize_add_small idx 1#usize (by simp; omega)
+  replace hv : idx'.val = idx.val + 1 := by simpa using hv
+  have hW : sh.slotW.getD idx.val false = false := by
+    rw [hI.frame]; exact hfree _ h1 hidx
+  have hk0 := hI.rest idx.val (Or.inr (le_refl _))
+  have hmsm := hI.lem
+  by_cases hR : sh.slotR.getD idx.val 0 = 0
+  · have hb := msf_body_free sh ms idx hidx hW hR (by rw [hI.frame]; simp; omega)
+    rw [hadd] at hb; simp only [bind_ok] at hb
+    refine ⟨_, _, idx', hb, hv, ?_⟩
+    have hR0 : sh0.slotR.getD idx.val 0 = 0 := by rw [hI.frame] at hR; exact hR
+    have hlen : idx.val < sh.marks.length := by rw [hI.len]; omega
+    refine ⟨?_, ?_, ?_, ?_, ?_, hI.lem, hI.geb⟩
+    · conv => lhs; rw [hI.frame]
+    · simp [msfSet, hI.len]
+    · intro j hj
+      rw [msfSet, getD_set_ne _ _ _ _ _ (by omega)]
+      exact hI.rest j (by omega)
+    · intro j hj
+      have : j ≠ idx.val := by rintro rfl; exact hj hR0
+      rw [msfSet, getD_set_ne _ _ _ _ _ this]; exact hI.held j hj
+    · intro j hj1 hj2
+      rw [hv] at hj2
+      by_cases he : j = idx.val
+      · subst he
+        rw [msfSet, getD_set_eq _ _ _ _ hlen, msfMark]
+        split
+        · split
+          · scalar_tac
+          · rw [NU_val]; omega
+        · omega
+      · rw [msfSet, getD_set_ne _ _ _ _ _ he]; exact hI.le j hj1 (by omega)
+  · have hb := msf_body_held sh ms idx hidx hW hR
+    rw [hadd] at hb; simp only [bind_ok] at hb
+    refine ⟨_, _, idx', hb, hv, ?_⟩
+    refine ⟨hI.frame, hI.len, ?_, hI.held, ?_, ?_, ?_⟩
+    · intro j hj; exact hI.rest j (by omega)
+    · intro j hj1 hj2
+      rw [hv] at hj2
+      split
+      · rw [U32.cast_U64_val_eq]
+        by_cases he : j = idx.val
+        · subst he; exact le_refl _
+        · have := hI.le j hj1 (by omega); omega
+      · by_cases he : j = idx.val
+        · subst he; omega
+        · exact hI.le j hj1 (by omega)
+    · split
+      · rw [U32.cast_U64_val_eq]; omega
+      · exact hmsm
+    · intro b hb hbm
+      split
+      · rw [U32.cast_U64_val_eq, hk0]; exact hbm _ h1 hidx
+      · exact hI.geb b hb hbm
+
+theorem msf_loop_inv (sh0 : CkSh) (m : Nat) (hm : m ≤ 4294967295)
+    (hfree : ∀ i, 1 ≤ i → i < 5 → sh0.slotW.getD i false = false)
+    (hML : sh0.marks.length = 5) (hWL : sh0.slotW.length = 5) (n : Nat) :
+    ∀ (sh : CkSh) (ms : Std.U64) (idx : Usize), 5 - idx.val ≤ n → 1 ≤ idx.val → idx.val ≤ 5 →
+    MsfInv sh0 m sh ms.val idx.val →
+    ∃ sh' r, loop (fun x => wal_checkpoint.max_safe_frame_loop.body ckSlotsInst x.1 x.2.1 x.2.2)
+      (sh, ms, idx) = ok (sh', r) ∧ MsfInv sh0 m sh' r.val 5 := by
+  induction n with
+  | zero =>
+    intro sh ms idx hn h1 h5 hI
+    have he : idx.val = 5 := by omega
+    have hlt : ¬ idx < wal_read.READ_SLOTS := by simp [wal_read.READ_SLOTS]; scalar_tac
+    refine ⟨sh, ms, ?_, he ▸ hI⟩
+    rw [loop]
+    simp [wal_checkpoint.max_safe_frame_loop.body, hlt]
+  | succ n ih =>
+    intro sh ms idx hn h1 h5 hI
+    by_cases hl : idx.val < 5
+    · obtain ⟨sh2, ms2, idx2, hb, hv, hI2⟩ := msf_inv_step sh0 sh m ms idx hm hI hl h1 hfree hML hWL
+      rw [loop]
+      simp only [hb, bind_ok]
+      exact ih sh2 ms2 idx2 (by omega) (by omega) (by omega) hI2
+    · have he : idx.val = 5 := by omega
+      have hlt : ¬ idx < wal_read.READ_SLOTS := by simp [wal_read.READ_SLOTS]; scalar_tac
+      refine ⟨sh, ms, ?_, he ▸ hI⟩
+      rw [loop]
+      simp [wal_checkpoint.max_safe_frame_loop.body, hlt]
+
+/-- `max_safe_frame` when no other process holds slots 1..4 exclusively, with
+readers on any slot. The result `r` is at most each mark of slots 1..4 after the
+call, the marks of slots that readers hold do not change, and `r` is at least each
+bound below `m` and below the marks of slots 1..4 before the call. -/
+theorem max_safe_frame_readers (sh : CkSh) (m : Std.U64) (hm : m.val ≤ 4294967295)
+    (hML : sh.marks.length = 5) (hWL : sh.slotW.length = 5)
+    (hfree : ∀ i, 1 ≤ i → i < 5 → sh.slotW.getD i false = false) :
+    ∃ r sh', wal_checkpoint.max_safe_frame ckSlotsInst sh m = ok (r, sh') ∧
+      MsfInv sh m.val sh' r.val 5 := by
+  have hmax : m ≤ UScalar.cast .U64 core.num.U32.MAX := by
+    rw [UScalar.le_equiv, U32.cast_U64_val_eq]; simp [U32.rMax]; omega
+  have hI0 : MsfInv sh m.val sh m.val (1#usize).val :=
+    ⟨rfl, rfl, fun _ _ => rfl, fun _ _ => rfl, fun j h1 h2 => by simp at h2; omega, le_refl _,
+      fun _ hb _ => hb⟩
+  obtain ⟨sh', r, hl, hI⟩ := msf_loop_inv sh m.val hm hfree hML hWL 5 sh m 1#usize
+    (by simp) (by simp) (by simp) hI0
+  refine ⟨r, sh', ?_, hI⟩
+  simp only [wal_checkpoint.max_safe_frame, wal_checkpoint.max_safe_frame_loop, lift, bind_ok,
+    massert, hmax, ite_true]
+  rw [hl]
+  simp [ckSlotsInst]
+
+/-- When slot `j` is the first of slots 1..4 that a reader holds or that is
+write-held, `lock_restart` fails. It unlocks the slots 1..j-1 that it took, so
+`slotW` and `slotR` do not change, but their marks stay unused. -/
+theorem lock_restart_held (sh : CkSh) (j : Nat) (hW : sh.slotW.length = 5)
+    (hM : sh.marks.length = 5) (hRl : sh.slotR.length = 5) (hj1 : 1 ≤ j) (hj5 : j < 5)
+    (hbusy : sh.slotW.getD j false = true ∨ sh.slotR.getD j 0 ≠ 0)
+    (hfree : ∀ i, 1 ≤ i → i < j → sh.slotW.getD i false = false ∧ sh.slotR.getD i 0 = 0) :
+    wal_checkpoint.lock_restart ckSlotsInst sh =
+      ok (false, { sh with marks := sh.marks.mapIdx fun i k =>
+        if 1 ≤ i && i < j then wal_read.READMARK_NOT_USED else k }) := by
+  obtain ⟨mf, nb, w, cl, cw, ks, ws, rs⟩ := sh
+  match ws, hW, ks, hM, rs, hRl with
+  | [w0, w1, w2, w3, w4], _, [k0, k1, k2, k3, k4], _, [r0, r1, r2, r3, r4], _ =>
+  simp at hbusy hfree
+  obtain rfl | rfl | rfl | rfl : j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 := by omega
+  · rcases hbusy with h | h
+    · simp at h; subst h; lr_unroll
+    · obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by simpa using h); lr_unroll
+  · obtain ⟨h1, h1'⟩ := hfree 1 (by omega) (by omega)
+    simp at h1 h1'; subst h1 h1'
+    rcases hbusy with h | h
+    · simp at h; subst h; lr_unroll
+    · obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by simpa using h); lr_unroll
+  · obtain ⟨h1, h1'⟩ := hfree 1 (by omega) (by omega)
+    obtain ⟨h2, h2'⟩ := hfree 2 (by omega) (by omega)
+    simp at h1 h1' h2 h2'; subst h1 h1' h2 h2'
+    rcases hbusy with h | h
+    · simp at h; subst h; lr_unroll
+    · obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by simpa using h); lr_unroll
+  · obtain ⟨h1, h1'⟩ := hfree 1 (by omega) (by omega)
+    obtain ⟨h2, h2'⟩ := hfree 2 (by omega) (by omega)
+    obtain ⟨h3, h3'⟩ := hfree 3 (by omega) (by omega)
+    simp at h1 h1' h2 h2' h3 h3'; subst h1 h1' h2 h2' h3 h3'
+    rcases hbusy with h | h
+    · simp at h; subst h; lr_unroll
+    · obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by simpa using h); lr_unroll
+
 end TursoProtocols.System.CkLoops

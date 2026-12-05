@@ -16,13 +16,13 @@ open TursoProtocols.System TursoProtocols.System.Durability
 /-! ## Recovery with a stop frame -/
 
 theorem valid_stop : ∀ (p : Nat) (a : List Frame) (g : Frame) (b : List Frame),
-    g.st ≠ .durable → (recover.valid (a ++ g :: b) p).length ≤ a.length := by
+    g.st ≠ .durable → (recoverValid (a ++ g :: b) p).length ≤ a.length := by
   intro p a
   induction a generalizing p with
-  | nil => intro g b hg; simp [recover.valid, hg]
+  | nil => intro g b hg; simp [recoverValid, hg]
   | cons f a ih =>
     intro g b hg
-    simp only [List.cons_append, recover.valid]
+    simp only [List.cons_append, recoverValid]
     split
     · simpa using ih _ g b hg
     · simp
@@ -38,9 +38,9 @@ theorem recover_gen (s : Sys) (P : List Tx) (L : Nat) (Y : List Cnt) (z : List N
       s.wal[L].st ≠ .durable ∨ s.wal[L].prev ≠ lastSeq 0 (s.wal.take L))
     (hP : ∀ t ∈ P, t.pages ≠ [])
     (Q : Tx → Prop) (hY : (∀ x ∈ Y, x.2.2 = false) ∨ ∃ F, Y = segs F ∧ F.pages ≠ [] ∧ Q F)
-    (hdb : applyC (flat P) s.dbDur = applyC (flat P) z) :
+    (hdb : applyC (flat P) s.dbDur = applyC (flat P) z) (hb : s.wal.length < 2^32) :
     recover s = applyTxs z P ∨ ∃ F, Q F ∧ recover s = applyTxs z (P ++ [F]) := by
-  rw [recover_eq]
+  rw [recover_eq s hb]
   have hl := congrArg List.length hsh
   simp only [List.length_map, List.length_take, List.length_append, Nat.min_eq_left hL] at hl
   generalize hMd : (flat P).length = M at hML hdur hl
@@ -51,13 +51,13 @@ theorem recover_gen (s : Sys) (P : List Tx) (L : Nat) (Y : List Cnt) (z : List N
   rw [eL, linked_append] at hlink
   have hv := valid_append 0 (s.wal.take M) (s.wal.drop M) hlink.1 hdur
   rw [List.take_append_drop] at hv
-  have hge : M ≤ (recover.valid s.wal 0).length := by
+  have hge : M ≤ (recoverValid s.wal 0).length := by
     rw [hv]; simp; omega
-  have hle : (recover.valid s.wal 0).length ≤ L := by
+  have hle : (recoverValid s.wal 0).length ≤ L := by
     by_cases hL' : L < s.wal.length
     · have e := List.take_append_drop L s.wal
       rw [List.drop_eq_getElem_cons hL'] at e
-      have hb : (recover.valid (s.wal.take L ++ s.wal[L] :: s.wal.drop (L + 1)) 0).length ≤
+      have hb : (recoverValid (s.wal.take L ++ s.wal[L] :: s.wal.drop (L + 1)) 0).length ≤
           (s.wal.take L).length := by
         rcases hstop hL' with h | h
         · exact valid_stop 0 _ _ _ h
@@ -65,12 +65,12 @@ theorem recover_gen (s : Sys) (P : List Tx) (L : Nat) (Y : List Cnt) (z : List N
       rw [e] at hb
       simpa [Nat.min_eq_left (Nat.le_of_lt hL')] using hb
     · have := (valid_prefix s.wal 0).length_le; omega
-  have hpre : recover.valid s.wal 0 = s.wal.take (recover.valid s.wal 0).length :=
+  have hpre : recoverValid s.wal 0 = s.wal.take (recoverValid s.wal 0).length :=
     List.prefix_iff_eq_take.mp (valid_prefix s.wal 0)
-  generalize hvv : (recover.valid s.wal 0).length = v at hpre hge hle
+  generalize hvv : (recoverValid s.wal 0).length = v at hpre hge hle
   obtain ⟨k, rfl⟩ : ∃ k, v = M + k := ⟨v - M, by omega⟩
   have hW : (s.wal.map cnt).take L = flat P ++ Y := by rw [← List.map_take]; exact hsh
-  have hpm : (recover.valid s.wal 0).map cnt = flat P ++ Y.take k := by
+  have hpm : (recoverValid s.wal 0).map cnt = flat P ++ Y.take k := by
     rw [hpre, List.map_take, ← Nat.min_eq_left hle, ← List.take_take, hW, List.take_append,
       List.take_of_length_le (by omega), hMd, Nat.add_sub_cancel_left]
   rw [hpm]
@@ -525,7 +525,7 @@ theorem applyTxs_append (d : List Nat) (a b : List Tx) :
   simp [applyTxs, List.foldl_append]
 
 theorem recover_of_G {sc : List (List Tx)} {z : List Nat} {s : Sys} {B : List Tx} {g : Nat}
-    {P : List Tx} (hgd : GoodScripts sc) (hG : G sc z s B g P) :
+    {P : List Tx} (hgd : GoodScripts sc) (hG : G sc z s B g P) (hb : s.wal.length < 2^32) :
     ∃ S : List Tx, recover s = applyTxs z S ∧ ids S <+: s.written ∧ (∀ t ∈ S, InS sc t) ∧
       ∀ a ∈ s.acked, a ∈ ids S := by
   have hpg : ∀ t, InS sc t → t.pages ≠ [] := fun t ⟨l, hl, ht⟩ => (hgd l hl t ht).1
@@ -555,7 +555,7 @@ theorem recover_of_G {sc : List (List Tx)} {z : List Nat} {s : Sys} {B : List Tx
       have := applyC_take (flat Q) (flat Q).length (applyTxs z B1)
       rwa [List.take_length] at this
   rcases recover_gen s Q L Y (applyTxs z B1) hML hL hsh hlk hdur hst
-      (fun t ht => hpg t (hG.pin t (hQin t ht))) _ hY' hdb with h | ⟨F, ⟨hF, hw⟩, h⟩
+      (fun t ht => hpg t (hG.pin t (hQin t ht))) _ hY' hdb hb with h | ⟨F, ⟨hF, hw⟩, h⟩
   · refine ⟨B ++ P, ?_, hG.wr, hG.pin, hG.ack⟩
     rw [h, hBQ, applyTxs_append]
   · refine ⟨B ++ P ++ [F], ?_, by simpa [ids] using hw, ?_, ?_⟩
@@ -648,10 +648,11 @@ theorem G_reach {scripts : List (List Tx)} {pages errs ckpts : Nat} {s : Sys}
 
 theorem durable_reach_of_step {scripts : List (List Tx)} {pages errs ckpts : Nat} {s : Sys}
     (hgd : GoodScripts scripts) (hstep : StepKeepsG scripts (List.replicate pages 0))
-    (h : Relation.ReflTransGen (Step gateOpts) (init scripts pages errs ckpts) s) :
+    (h : Relation.ReflTransGen (Step gateOpts) (init scripts pages errs ckpts) s)
+    (hb : s.wal.length < 2^32) :
     ∃ S : List Tx, recover s = applyTxs (List.replicate pages 0) S ∧ ids S <+: s.written ∧
       (∀ t ∈ S, InS scripts t) ∧ ∀ a ∈ s.acked, a ∈ ids S := by
   obtain ⟨B, g, P, hP⟩ := G_reach hstep h
-  exact recover_of_G hgd hP
+  exact recover_of_G hgd hP hb
 
 end TursoProtocols.System.EndToEnd

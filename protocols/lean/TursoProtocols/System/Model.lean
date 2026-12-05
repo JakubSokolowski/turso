@@ -313,15 +313,32 @@ def dropVolatile (w : List Frame) : List Frame :=
 def makeDurable (w : List Frame) (upto : Nat) : List Frame :=
   w.mapIdx fun i f => if i < upto && f.st == .volatile then { f with st := .durable } else f
 
-/-- Recovery: the longest prefix of durable frames whose chain matches, cut at
-its last commit frame, applied over the durable database file. -/
+/-- The frame decode and checksum leaf of recovery: the `FrameVerdict` that
+`process_frames` (core/storage/sqlite3_ondisk.rs:1865-1916) gives for each frame
+of `w`. `p` is the `seq` of the frame before. The checksum of a frame starts from
+the checksum of the frame before it (`st.cumulative_checksum`, :1897), so a frame
+passes the salt and checksum check (:1886-1910) when it is durable and its `prev`
+is `p`. Model page `n` is page number `n + 1` on disk (saturated, because a model
+page is a `Nat`). A commit frame has `db_size > 0`. -/
+def verdicts : List Frame → Nat → List wal_recovery.FrameVerdict
+  | [], _ => []
+  | f :: fs, p =>
+    { checksum_ok := f.st == .durable && f.prev == p,
+      page := u32 (min (f.page + 1) (2^32 - 1)),
+      db_size := if f.commit then 1#u32 else 0#u32 } :: verdicts fs f.seq
+
+/-- Recovery: the extracted `wal_recovery::scan` (protocols/src/wal_recovery.rs)
+reads the verdicts of the WAL frames and returns the last commit frame `m`.
+Frames 1..m are applied over the durable database file. The proofs cover a WAL of
+fewer than 2^32 frames, where the scan does not fail; otherwise recovery gives the
+database file. -/
 def recover (s : Sys) : List Nat :=
-  let rec valid : List Frame → Nat → List Frame
-    | [], _ => []
-    | f :: fs, prev => if f.st == .durable && f.prev == prev then f :: valid fs f.seq else []
-  let pre := valid s.wal 0
-  let m := (pre.zipIdx.filter (·.1.commit)).foldl (fun _ x => x.2 + 1) 0
-  (pre.take m).foldl (fun db f => db.set f.page f.val) s.dbDur
+  let vs := verdicts s.wal 0
+  if h : vs.length ≤ Usize.max then
+    match (wal_recovery.scan (Slice.from vs h)).match with
+    | .ok m => (s.wal.take m.val).foldl (fun db f => db.set f.page f.val) s.dbDur
+    | _ => s.dbDur
+  else s.dbDur
 
 def applyTxs (db : List Nat) (txs : List Tx) : List Nat :=
   txs.foldl (fun db t => t.writes.foldl (fun db p => db.set p t.id) db) db

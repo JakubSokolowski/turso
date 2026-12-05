@@ -1,4 +1,5 @@
 import TursoProtocols.System.Model
+import TursoProtocols.System.RecoveryScan
 import Mathlib.Logic.Relation
 import TursoProtocols.Proofs.Steps
 
@@ -187,6 +188,13 @@ theorem segs_take_nocommit (t : Tx) (h : t.pages ≠ []) (k : Nat) (hk : k < (se
 
 /-! ## The chain of recovery -/
 
+/-- The longest prefix of durable frames of `w` whose `prev` chain matches, when
+the frame before `w` has `seq = p`: the frames that pass the checksum leaf
+`verdicts` before the first one that fails. -/
+def recoverValid : List Frame → Nat → List Frame
+  | [], _ => []
+  | f :: fs, prev => if f.st == .durable && f.prev == prev then f :: recoverValid fs f.seq else []
+
 def lastSeq (p : Nat) (l : List Frame) : Nat := (l.getLast?.map (·.seq)).getD p
 
 /-- The `prev` chain of `l` matches when the frame before `l` has `seq = p`. -/
@@ -207,36 +215,36 @@ theorem linked_append : ∀ (p : Nat) (a b : List Frame),
   | cons f a ih => intro b; simp [linked, ih, lastSeq_cons, and_assoc]
 
 theorem valid_append : ∀ (p : Nat) (a b : List Frame), linked p a → (∀ f ∈ a, f.st = .durable) →
-    recover.valid (a ++ b) p = a ++ recover.valid b (lastSeq p a) := by
+    recoverValid (a ++ b) p = a ++ recoverValid b (lastSeq p a) := by
   intro p a
   induction a generalizing p with
   | nil => intro b _ _; simp [lastSeq]
   | cons f a ih =>
     intro b hl hd
     simp only [linked] at hl
-    simp only [List.cons_append, recover.valid, hd f (by simp), hl.1, lastSeq_cons]
+    simp only [List.cons_append, recoverValid, hd f (by simp), hl.1, lastSeq_cons]
     simp [ih _ b hl.2 (fun g hg => hd g (by simp [hg]))]
 
-theorem valid_prefix : ∀ (w : List Frame) (p : Nat), recover.valid w p <+: w := by
+theorem valid_prefix : ∀ (w : List Frame) (p : Nat), recoverValid w p <+: w := by
   intro w
   induction w with
-  | nil => intro p; simp [recover.valid]
+  | nil => intro p; simp [recoverValid]
   | cons f w ih =>
     intro p
-    simp only [recover.valid]
+    simp only [recoverValid]
     split
     · exact List.prefix_cons_inj f |>.mpr (ih _)
     · exact List.nil_prefix
 
 theorem valid_break : ∀ (p : Nat) (a : List Frame) (g : Frame) (b : List Frame),
-    g.prev ≠ lastSeq p a → (recover.valid (a ++ g :: b) p).length ≤ a.length := by
+    g.prev ≠ lastSeq p a → (recoverValid (a ++ g :: b) p).length ≤ a.length := by
   intro p a
   induction a generalizing p with
-  | nil => intro g b hg; simp [recover.valid, lastSeq] at hg ⊢; intro _ h; exact absurd h hg
+  | nil => intro g b hg; simp [recoverValid, lastSeq] at hg ⊢; intro _ h; exact absurd h hg
   | cons f a ih =>
     intro g b hg
     rw [lastSeq_cons] at hg
-    simp only [List.cons_append, recover.valid]
+    simp only [List.cons_append, recoverValid]
     split
     · simpa using ih _ g b hg
     · simp
@@ -254,20 +262,88 @@ structure WalShape (w : List Frame) (M L : Nat) (P : List Tx) (X : List Cnt) : P
   brk : ∀ g b, w.drop L = g :: b → g.prev ≠ lastSeq 0 (w.take L)
   dur : ∀ f ∈ w.take M, f.st = .durable
 
-theorem recover_eq (s : Sys) : recover s =
-    applyC (((recover.valid s.wal 0).map cnt).take (cutC ((recover.valid s.wal 0).map cnt))) s.dbDur := by
-  simp only [recover, applyC, ← List.map_take, List.foldl_map]
-  congr 2
-  simp [cutC, List.zipIdx_map, List.filter_map, List.foldl_map, Function.comp_def, cnt]
+/-- The commit cut of `l` from frame number `n` with the last commit `c`. -/
+def cutFrom : List Cnt → Nat → Nat → Nat
+  | [], _, c => c
+  | x :: xs, n, c => cutFrom xs (n + 1) (if x.2.2 then n else c)
+
+theorem cutC_cutFrom : ∀ (l : List Cnt) (k z : Nat),
+    ((l.zipIdx k).filter (·.1.2.2)).foldl (fun _ x => x.2 + 1) z = cutFrom l (k + 1) z := by
+  intro l
+  induction l with
+  | nil => intro k z; rfl
+  | cons x xs ih =>
+    intro k z
+    by_cases h : x.2.2 = true <;> simp [h, ih, cutFrom]
+
+theorem cutFrom_le : ∀ (l : List Cnt) (n c : Nat), c + 1 ≤ n → cutFrom l n c + 1 ≤ n + l.length := by
+  intro l
+  induction l with
+  | nil => intro n c h; simpa [cutFrom] using h
+  | cons x xs ih =>
+    intro n c h
+    have := ih (n + 1) (if x.2.2 then n else c) (by split <;> omega)
+    simp only [cutFrom, List.length_cons]; omega
+
+theorem verdict_page (n : Nat) : u32 (min (n + 1) 4294967295) ≠ 0#u32 := by
+  intro h
+  have h2 : (BitVec.ofNat 32 (min (n + 1) 4294967295)).toNat = 0 :=
+    congrArg (fun x : Std.U32 => x.bv.toNat) h
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h2
+  omega
+
+theorem verdicts_length : ∀ (w : List Frame) (p : Nat), (verdicts w p).length = w.length := by
+  intro w
+  induction w with
+  | nil => intro p; rfl
+  | cons f w ih => intro p; simp [verdicts, ih]
+
+theorem scanNat_verdicts : ∀ (w : List Frame) (p n c : Nat),
+    RecoveryScan.scanNat (verdicts w p) n c = cutFrom ((recoverValid w p).map cnt) n c := by
+  intro w
+  induction w with
+  | nil => intro p n c; rfl
+  | cons f w ih =>
+    intro p n c
+    by_cases hv : (f.st == .durable && f.prev == p) = true
+    · cases hc : f.commit <;>
+        simp [verdicts, recoverValid, RecoveryScan.scanNat, verdict_page, hv, hc, ih, cutFrom, cnt]
+    · simp only [Bool.not_eq_true] at hv
+      simp [verdicts, recoverValid, RecoveryScan.scanNat, verdict_page, hv, cutFrom]
+
+theorem usize_max_ge : 2^32 - 1 ≤ Usize.max := by
+  rcases Usize.bounds_eq with h | h <;> rw [h] <;> simp [U32.max_eq, U64.max_eq]
+
+/-- On a WAL of fewer than 2^32 frames, recovery with the extracted scan applies
+the valid prefix cut at its last commit frame. -/
+theorem recover_eq (s : Sys) (hb : s.wal.length < 2^32) : recover s =
+    applyC (((recoverValid s.wal 0).map cnt).take (cutC ((recoverValid s.wal 0).map cnt))) s.dbDur := by
+  have hl := verdicts_length s.wal 0
+  have hmax : (verdicts s.wal 0).length ≤ Usize.max := by have := usize_max_ge; omega
+  obtain ⟨m, hm, hmv⟩ := RecoveryScan.scan_val _ hmax (by omega)
+  simp only [recover]
+  simp only [hmax, ↓reduceDIte, hm, Result.match.ok]
+  have hcut : m.val = cutC ((recoverValid s.wal 0).map cnt) := by
+    rw [hmv, scanNat_verdicts, cutC, cutC_cutFrom]
+  have hk := cutFrom_le ((recoverValid s.wal 0).map cnt) 1 0 (by omega)
+  rw [← cutC_cutFrom, ← cutC] at hk
+  have htk : s.wal.take (cutC ((recoverValid s.wal 0).map cnt)) =
+      (recoverValid s.wal 0).take (cutC ((recoverValid s.wal 0).map cnt)) := by
+    obtain ⟨t, ht⟩ := valid_prefix s.wal 0
+    generalize recoverValid s.wal 0 = v at ht hk ⊢
+    rw [← ht, List.take_append_of_le_length (by simp at hk; omega)]
+  rw [hcut, htk]
+  simp only [applyC, ← List.map_take, List.foldl_map, cnt]
 
 theorem flat_snoc (P : List Tx) (F : Tx) : flat (P ++ [F]) = flat P ++ segs F := by simp [flat]
 
 theorem recover_shape (s : Sys) (M L : Nat) (P : List Tx) (X : List Cnt)
     (h : WalShape s.wal M L P X) (hP : ∀ t ∈ P, t.pages ≠ [])
     (hX : (∀ x ∈ X, x.2.2 = false) ∨ ∃ F, X = segs F ∧ F.pages ≠ [])
-    (nb : Nat) (hnb : nb ≤ M) (z : List Nat) (hdb : s.dbDur = applyC ((s.wal.map cnt).take nb) z) :
+    (nb : Nat) (hnb : nb ≤ M) (z : List Nat) (hdb : s.dbDur = applyC ((s.wal.map cnt).take nb) z)
+    (hb : s.wal.length < 2^32) :
     recover s = applyTxs z P ∨ ∃ F, X = segs F ∧ recover s = applyTxs z (P ++ [F]) := by
-  rw [recover_eq, hdb]
+  rw [recover_eq s hb, hdb]
   have hML : M ≤ L := by have := h.lenX; omega
   have eL : s.wal.take L = s.wal.take M ++ (s.wal.take L).drop M := by
     conv_lhs => rw [← List.take_append_drop M (s.wal.take L)]
@@ -276,9 +352,9 @@ theorem recover_shape (s : Sys) (M L : Nat) (P : List Tx) (X : List Cnt)
   rw [eL, linked_append] at hlink
   have hv := valid_append 0 (s.wal.take M) (s.wal.drop M) hlink.1 h.dur
   rw [List.take_append_drop] at hv
-  have hge : M ≤ (recover.valid s.wal 0).length := by
+  have hge : M ≤ (recoverValid s.wal 0).length := by
     rw [hv]; simp; have := h.le; omega
-  have hle : (recover.valid s.wal 0).length ≤ L := by
+  have hle : (recoverValid s.wal 0).length ≤ L := by
     by_cases hL : L < s.wal.length
     · have e := List.take_append_drop L s.wal
       rw [List.drop_eq_getElem_cons hL] at e
@@ -286,12 +362,12 @@ theorem recover_shape (s : Sys) (M L : Nat) (P : List Tx) (X : List Cnt)
       rw [e] at hb
       simpa [Nat.min_eq_left (Nat.le_of_lt hL)] using hb
     · have := (valid_prefix s.wal 0).length_le; have := h.le; omega
-  have hpre : recover.valid s.wal 0 = s.wal.take (recover.valid s.wal 0).length :=
+  have hpre : recoverValid s.wal 0 = s.wal.take (recoverValid s.wal 0).length :=
     List.prefix_iff_eq_take.mp (valid_prefix s.wal 0)
-  generalize hvv : (recover.valid s.wal 0).length = v at hpre hge hle
+  generalize hvv : (recoverValid s.wal 0).length = v at hpre hge hle
   obtain ⟨k, rfl⟩ : ∃ k, v = M + k := ⟨v - M, by omega⟩
   have hW : (s.wal.map cnt).take L = flat P ++ X := by rw [← List.map_take]; exact h.shape
-  have hpm : (recover.valid s.wal 0).map cnt = flat P ++ X.take k := by
+  have hpm : (recoverValid s.wal 0).map cnt = flat P ++ X.take k := by
     rw [hpre, List.map_take, ← Nat.min_eq_left hle, ← List.take_take, hW, List.take_append,
       List.take_of_length_le (by rw [h.lenP]; omega), h.lenP, Nat.add_sub_cancel_left]
   have hWM : (s.wal.map cnt).take M = flat P := by

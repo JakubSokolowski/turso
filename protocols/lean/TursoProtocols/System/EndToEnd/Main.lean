@@ -96,14 +96,17 @@ theorem step_keeps {sc : List (List Tx)} {z : List Nat} (hgd : GoodScripts sc) :
   · simp at hx
   · exact G_pckStep hG hi (not_writer_of_job hG (by simp [hjob])) hjob x hx
 
-/-- With the WAL fsync gate, after a crash at any reachable state, recovery gives the
-database after a prefix of the written transactions, and that prefix holds every
-acknowledged transaction. -/
+/-- With the WAL fsync gate, after a crash at any reachable state with a WAL of
+fewer than 2^32 frames, recovery gives the database after a prefix of the written
+transactions, and that prefix holds every acknowledged transaction. Recovery runs
+the extracted `wal_recovery::scan`; the frame bound keeps its frame counters in
+range. -/
 theorem durable_reach {scripts : List (List Tx)} {pages errs ckpts : Nat} {s : Sys}
     (hgd : GoodScripts scripts)
-    (h : Relation.ReflTransGen (Step gateOpts) (init scripts pages errs ckpts) s) :
+    (h : Relation.ReflTransGen (Step gateOpts) (init scripts pages errs ckpts) s)
+    (hb : s.wal.length < 2^32) :
     ∃ S : List Tx, recover s = applyTxs (List.replicate pages 0) S ∧ ids S <+: s.written ∧
       (∀ t ∈ S, InS scripts t) ∧ ∀ a ∈ s.acked, a ∈ ids S :=
-  durable_reach_of_step hgd (step_keeps hgd) h
+  durable_reach_of_step hgd (step_keeps hgd) h hb
 
 end TursoProtocols.System.EndToEnd

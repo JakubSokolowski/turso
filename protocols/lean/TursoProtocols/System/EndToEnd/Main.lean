@@ -197,10 +197,12 @@ theorem step_keeps {sc : List (List Tx)} {z : List Nat} (hgd : GoodScripts sc) :
 fewer than 2^32 frames, recovery gives the database after a prefix of the written
 transactions, and that prefix holds every acknowledged transaction. Recovery runs
 the extracted `wal_recovery::scan`; the frame bound keeps its frame counters in
-range. -/
-theorem durable_reach {scripts : List (List Tx)} {pages errs ckpts : Nat} {s : Sys}
+range. `reads` gives any number of reader connections, which run the extracted
+`claim_read_slot` concurrently with the writers and checkpoints. -/
+theorem durable_reach {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads : List Nat}
+    {s : Sys}
     (hgd : GoodScripts scripts)
-    (h : Relation.ReflTransGen (Step gateOpts) (init scripts pages errs ckpts) s)
+    (h : Relation.ReflTransGen (Step gateOpts) (init scripts pages errs ckpts reads) s)
     (hb : s.wal.length < 2^32) :
     ∃ S : List Tx, recover s = applyTxs (List.replicate pages 0) S ∧ ids S <+: s.written ∧
       (∀ t ∈ S, InS scripts t) ∧ ∀ a ∈ s.acked, a ∈ ids S :=

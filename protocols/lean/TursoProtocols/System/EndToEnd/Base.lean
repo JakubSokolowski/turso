@@ -589,21 +589,21 @@ theorem recover_of_G {sc : List (List Tx)} {z : List Nat} {s : Sys} {B : List Tx
 
 /-! ## The initial state -/
 
-theorem init_conn (sc : List (List Tx)) (pages errs ckpts i : Nat) (hi : i < sc.length) :
-    (init sc pages errs ckpts).conn i = ⟨sc[i], .idle, ⟨0⟩, false⟩ := by
+theorem init_conn (sc : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat) (i : Nat)
+    (hi : i < sc.length) : (init sc pages errs ckpts reads).conn i = ⟨sc[i], .idle, ⟨0⟩, false⟩ := by
   simp [Sys.conn, init, hi]
 
-theorem init_job (sc : List (List Tx)) (pages errs ckpts i : Nat) :
-    ((init sc pages errs ckpts).conn i).job = .idle := by
+theorem init_job (sc : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat) (i : Nat) :
+    ((init sc pages errs ckpts reads).conn i).job = .idle := by
   by_cases hi : i < sc.length
-  · rw [init_conn sc pages errs ckpts i hi]
+  · rw [init_conn sc pages errs ckpts reads i hi]
   · simp [Sys.conn, init, List.getD_eq_getElem?_getD, hi]
 
-theorem G_init (sc : List (List Tx)) (pages errs ckpts : Nat) :
-    G sc (List.replicate pages 0) (init sc pages errs ckpts) [] 0 [] := by
-  have hl : (init sc pages errs ckpts).conns.length = sc.length := by simp [init]
-  have h0 : mf (init sc pages errs ckpts) = 0 := rfl
-  have hj := init_job sc pages errs ckpts
+theorem G_init (sc : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat) :
+    G sc (List.replicate pages 0) (init sc pages errs ckpts reads) [] 0 [] := by
+  have hl : (init sc pages errs ckpts reads).conns.length = sc.length := by simp [init]
+  have h0 : mf (init sc pages errs ckpts reads) = 0 := rfl
+  have hj := init_job sc pages errs ckpts reads
   refine
     { pin := by simp
       lenP := by simp [flat, h0]
@@ -640,7 +640,7 @@ theorem G_init (sc : List (List Tx)) (pages errs ckpts : Nat) :
     simpa [applyC, applyTxs] using this
   · intro i hi t ht
     rw [hl] at hi
-    rw [init_conn sc pages errs ckpts i hi] at ht
+    rw [init_conn sc pages errs ckpts reads i hi] at ht
     exact ⟨_, List.getElem_mem _, ht⟩
 
 /-! ## The end-to-end theorem, given the step lemma -/
@@ -651,20 +651,21 @@ def StepKeepsG (sc : List (List Tx)) (z : List Nat) : Prop :=
   ∀ (s : Sys) (B : List Tx) (g : Nat) (P : List Tx) (x : Label × Sys), GateInv s →
     G sc z s B g P → x ∈ succs gateOpts s → ∃ B' g' P', G sc z x.2 B' g' P'
 
-theorem G_reach {scripts : List (List Tx)} {pages errs ckpts : Nat} {s : Sys}
+theorem G_reach {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads : List Nat} {s : Sys}
     (hstep : StepKeepsG scripts (List.replicate pages 0))
-    (h : Relation.ReflTransGen (Step gateOpts) (init scripts pages errs ckpts) s) :
+    (h : Relation.ReflTransGen (Step gateOpts) (init scripts pages errs ckpts reads) s) :
     ∃ B g P, G scripts (List.replicate pages 0) s B g P := by
   induction h with
-  | refl => exact ⟨[], 0, [], G_init scripts pages errs ckpts⟩
+  | refl => exact ⟨[], 0, [], G_init scripts pages errs ckpts reads⟩
   | tail hr hn ih =>
     obtain ⟨B, g, P, hP⟩ := ih
     obtain ⟨l, hl⟩ := hn
     exact hstep _ B g P _ (gate_reach hr) hP hl
 
-theorem durable_reach_of_step {scripts : List (List Tx)} {pages errs ckpts : Nat} {s : Sys}
+theorem durable_reach_of_step {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads : List Nat}
+    {s : Sys}
     (hgd : GoodScripts scripts) (hstep : StepKeepsG scripts (List.replicate pages 0))
-    (h : Relation.ReflTransGen (Step gateOpts) (init scripts pages errs ckpts) s)
+    (h : Relation.ReflTransGen (Step gateOpts) (init scripts pages errs ckpts reads) s)
     (hb : s.wal.length < 2^32) :
     ∃ S : List Tx, recover s = applyTxs (List.replicate pages 0) S ∧ ids S <+: s.written ∧
       (∀ t ∈ S, InS scripts t) ∧ ∀ a ∈ s.acked, a ∈ ids S := by

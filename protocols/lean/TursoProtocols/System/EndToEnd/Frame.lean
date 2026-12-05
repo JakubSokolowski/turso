@@ -202,9 +202,10 @@ theorem mem_take_mono {α} {l : List α} {a b : Nat} {x : α} (h : a ≤ b) (hx 
   exact List.mem_of_mem_take hx
 
 theorem CkJ.congr {s s' : Sys} {k j : Nat} {J : Job} (h : CkJ s k j J)
-    (hnb : s'.nbackfill = s.nbackfill) (hm : s'.maxFrame = s.maxFrame) (hc : s'.ckW = s.ckW) :
+    (hnb : s'.nbackfill = s.nbackfill) (hm : s'.maxFrame = s.maxFrame) (hc : s'.ckW = s.ckW)
+    (hmk : s'.marks = s.marks := by rfl) :
     CkJ s' k j J := by
-  cases J <;> simp only [CkJ, WckInv, PckInv, mf, hnb, hm, hc] at h ⊢ <;> exact h
+  cases J <;> simp only [CkJ, WckInv, PckInv, TgtLe, mf, hnb, hm, hc, hmk] at h ⊢ <;> exact h
 
 theorem conn_upd_job (s : Sys) (i j : Nat) (f : Conn → Conn) (hi : i < s.conns.length)
     (h : j = i → (f (s.conn i)).job = (s.conn i).job) : ((s.updConn i f).conn j).job = (s.conn j).job := by

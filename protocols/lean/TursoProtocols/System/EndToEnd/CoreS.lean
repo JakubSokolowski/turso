@@ -27,7 +27,8 @@ theorem G_stage {sc z} {s : Sys} {B g P} {i tx sp c sp' c' b'} (hG : G sc z s B 
 /-- The checkpoint facts stay when `max_frame` grows while no checkpoint
 blocks writers. -/
 theorem CkJ.grow {s s' : Sys} {k j : Nat} {J : Job} (h : CkJ s k j J)
-    (hnb : s'.nbackfill = s.nbackfill) (hm : mf s ≤ mf s') (hck : s.ckW = false) :
+    (hnb : s'.nbackfill = s.nbackfill) (hm : mf s ≤ mf s') (hck : s.ckW = false)
+    (hmk : s'.marks = s.marks := by rfl) :
     CkJ s' k j J := by
   cases J with
   | wck c w ret =>
@@ -35,7 +36,7 @@ theorem CkJ.grow {s s' : Sys} {k j : Nat} {J : Job} (h : CkJ s k j J)
     obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8⟩ := h
     refine ⟨a1, a2, a3, a4, a5, a6, a7, fun hp => ?_⟩
     obtain ⟨b1, b2, b3, b4, b5, b6⟩ := a8 hp
-    refine ⟨b1, by rw [hnb]; exact b2, by rw [hnb]; exact b3, le_trans b4 hm, fun hr => ?_, by rw [hnb]; exact b6⟩
+    refine ⟨b1, by rw [hnb]; exact b2, by rw [hnb]; exact b3, b4.grow hm hmk, fun hr => ?_, by rw [hnb]; exact b6⟩
     have := (b5 hr).1; rw [hck] at this; cases this
   | pck c ret =>
     unfold CkJ at h ⊢; unfold PckInv at h ⊢
@@ -116,8 +117,8 @@ theorem G_publish {sc z} {s : Sys} {B g P} {i tx r} (hG : G sc z s B g P) (hw : 
       exact hG.wnew i hw x hx
     wr := by show ids (B ++ (P ++ [tx])) <+: s.written; rw [hwr]; simp [ids]
     vlen := hG.vlen
-    db := ⟨k, j, d1, d2, by show j ≤ lmx s i; omega, by rw [htk k (by omega)]; exact d4,
-      by rw [htk j d3]; exact d5, fun n hn => ?_⟩
+    db := ⟨k, j, d1, d2, d3.grow (by show mf s ≤ lmx s i; omega), by rw [htk k (by have := d3.1; omega)]; exact d4,
+      by rw [htk j d3.1]; exact d5, fun n hn => ?_⟩
     ack := fun a ha => by
       have := hG.ack a ha
       simp only [ids, List.map_append, List.mem_append] at this ⊢

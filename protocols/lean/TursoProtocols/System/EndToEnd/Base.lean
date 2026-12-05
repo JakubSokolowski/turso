@@ -386,6 +386,19 @@ def restartOf : Job → Bool
   | .pck c _ => c.wal.restart_held
   | _ => false
 
+/-- The frame `x` is at most the max frame and at most each read mark of slots
+1..4, so a reader on any of these slots reads no frame that the database file
+overwrote beyond `x`. -/
+def TgtLe (s : Sys) (x : Nat) : Prop :=
+  x ≤ mf s ∧ ∀ n, 1 ≤ n → n < 5 → x ≤ (s.marks.getD n wal_read.READMARK_NOT_USED).val
+
+theorem TgtLe.mono {s : Sys} {x y : Nat} (h : TgtLe s x) (hy : y ≤ x) : TgtLe s y :=
+  ⟨le_trans hy h.1, fun n h1 h5 => le_trans hy (h.2 n h1 h5)⟩
+
+theorem TgtLe.grow {s s' : Sys} {x : Nat} (h : TgtLe s x) (hm : mf s ≤ mf s')
+    (hmk : s'.marks = s.marks := by rfl) : TgtLe s' x :=
+  ⟨le_trans h.1 hm, fun n h1 h5 => by rw [hmk]; exact h.2 n h1 h5⟩
+
 /-- The WAL checkpoint core `c` of a connection; `waiting`: its `SyncWal` is in
 flight. `k j` are the indices of the database file in `G.db`. After `Start`
 the core holds the guard and copies the frames `nbackfill + 1 .. max_frame`;
@@ -397,8 +410,8 @@ def WckInv (s : Sys) (k j : Nat) (c : WalCkptCore) (waiting : Bool) : Prop :=
   (waiting = true → c.phase = .AwaitSyncWal ∧ c.result = none) ∧
   (c.phase = .Start → c.result = none ∧ c.guard_held = false ∧ c.restart_held = false) ∧
   (c.phase ≠ .Start → c.guard_held = true ∧ c.min_frame.val = s.nbackfill + 1 ∧
-    s.nbackfill ≤ c.max_frame.val ∧ c.max_frame.val ≤ mf s ∧
-    (reqAll c.cfg.mode = true → s.ckW = true ∧ c.max_frame.val = mf s) ∧
+    s.nbackfill ≤ c.max_frame.val ∧ TgtLe s c.max_frame.val ∧
+    (reqAll c.cfg.mode = true → s.ckW = true ∧ (c.phase = .Finalize → c.max_frame.val = mf s)) ∧
     (c.phase = .AwaitPages ∨ c.phase = .AwaitSyncWal → j ≤ c.max_frame.val) ∧
     (c.phase = .AwaitSyncWal → s.nbackfill < c.max_frame.val) ∧
     (c.phase = .Finalize → (c.restart_held = true ↔ restarts c.cfg.mode = true)) ∧
@@ -472,7 +485,7 @@ structure Guard (s : Sys) : Prop where
   /-- `lock_restart` and `max_safe_frame` loop over exactly 5 read slots. -/
   len : s.slotW.length = 5 ∧ s.marks.length = 5
   /-- This invariant covers the system without reader connections. -/
-  rd : s.rdrs = [] ∧ s.slotR = List.replicate 5 0
+  rd : s.rdrs = [] ∧ s.slotR.length = 5
 
 /-- The tail of the WAL that recovery can read: up to `L` the WAL holds the
 frames of `Q` and then `Y`, linked, where `B ++ P = B1 ++ Q`. Either `Q = P`,
@@ -506,7 +519,7 @@ structure G (sc : List (List Tx)) (z : List Nat) (s : Sys) (B : List Tx) (g : Na
   vlen : s.dbVol.length = s.dbDur.length
   /-- The durable database file holds the frames up to `k`, the page cache the
   frames up to `j`. -/
-  db : ∃ k j, s.nbackfill ≤ k ∧ k ≤ j ∧ j ≤ mf s ∧
+  db : ∃ k j, s.nbackfill ≤ k ∧ k ≤ j ∧ TgtLe s j ∧
     s.dbDur = applyC ((flat P).take k) (applyTxs z B) ∧
     merge s.dbDur s.dbVol = applyC ((flat P).take j) (applyTxs z B) ∧
     ∀ i < s.conns.length, CkJ s k j (s.conn i).job
@@ -603,7 +616,7 @@ theorem G_init (sc : List (List Tx)) (pages errs ckpts : Nat) :
       wnew := by intro w hw; simp [init] at hw
       wr := by simp [ids, init]
       vlen := by simp [init]
-      db := ⟨0, 0, by simp [init], le_rfl, by simp [h0], by simp [init, flat, applyC, applyTxs], ?_,
+      db := ⟨0, 0, by simp [init], le_rfl, ⟨by simp [h0], fun _ _ _ => Nat.zero_le _⟩, by simp [init, flat, applyC, applyTxs], ?_,
         fun i _ => by rw [hj]; trivial⟩
       ack := by simp [init]
       tail := ⟨0, [], [], [], rfl, by simp, by simp [init, flat], by simp [init, linked],

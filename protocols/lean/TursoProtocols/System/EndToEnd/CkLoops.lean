@@ -506,6 +506,24 @@ def ScanOk (sh : CkSh) (mx : Std.U32) (f : Bool) (bi : Usize) (bm : Std.U32) : P
   f = true → 1 ≤ bi.val ∧ bi.val < 5 ∧ bm = sh.marks.getD bi.val wal_read.READMARK_NOT_USED ∧
     bm ≠ wal_read.READMARK_NOT_USED ∧ bm.val ≤ mx.val
 
+
+/-- `lock_restart` succeeds when nobody holds any of the slots 1..4, whatever
+slot 0 holds. -/
+theorem lock_restart_free_rd (sh : CkSh) (hW : sh.slotW.length = 5) (hM : sh.marks.length = 5)
+    (hRl : sh.slotR.length = 5)
+    (hfree : ∀ i, 1 ≤ i → i < 5 → sh.slotW.getD i false = false ∧ sh.slotR.getD i 0 = 0) :
+    wal_checkpoint.lock_restart ckSlotsInst sh = ok (true, lockRestartSh sh) := by
+  obtain ⟨mf, nb, w, cl, cw, ks, ws, rs⟩ := sh
+  match ws, hW, ks, hM, rs, hRl with
+  | [w0, w1, w2, w3, w4], _, [k0, k1, k2, k3, k4], _, [r0, r1, r2, r3, r4], _ =>
+  obtain ⟨h1, h1'⟩ := hfree 1 (by omega) (by omega)
+  obtain ⟨h2, h2'⟩ := hfree 2 (by omega) (by omega)
+  obtain ⟨h3, h3'⟩ := hfree 3 (by omega) (by omega)
+  obtain ⟨h4, h4'⟩ := hfree 4 (by omega) (by omega)
+  simp at h1 h1' h2 h2' h3 h3' h4 h4'
+  subst h1 h1' h2 h2' h3 h3' h4 h4'
+  lr_unroll
+  all_goals simp [lockRestartSh]
 theorem scan_loop (sh : CkSh) (mx : Std.U32) (n : Nat) :
     ∀ (f : Bool) (bi : Usize) (bm : Std.U32) (idx : Usize), 5 - idx.val ≤ n → 1 ≤ idx.val →
     idx.val ≤ 5 → ScanOk sh mx f bi bm →

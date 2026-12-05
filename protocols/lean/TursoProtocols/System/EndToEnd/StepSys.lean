@@ -248,7 +248,7 @@ theorem G_kcheck_ok {sc z} {s : Sys} {B g P} {j : Nat} {op : Op} (hgd : GoodScri
       obtain ⟨-, -, -, -, -, hwait, -, hns⟩ := hinv
       obtain ⟨hph, -⟩ := hwait rfl
       obtain ⟨-, -, -, hmx, -, -, hsw, -⟩ := hns (fun h => nomatch hph.symm.trans h)
-      have hpos : 0 < (flat P).length := by have := hsw hph; rw [hG.lenP]; omega
+      have hpos : 0 < (flat P).length := by have := hsw hph; have := hmx.1; rw [hG.lenP]; omega
       have hne : flat P ++ X ≠ [] := by
         intro h
         rw [List.append_eq_nil_iff] at h

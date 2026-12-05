@@ -165,7 +165,7 @@ theorem G_wf {sc z} {s V : Sys} {B g P} {i : Nat} {f : Conn → Conn} {tx sp c b
     wnew := ?_
     wr := hG.wr.trans hwt
     vlen := by show V.dbVol.length = V.dbDur.length; rw [hdd, hdv]; exact hG.vlen
-    db := ⟨k, j, by show V.nbackfill ≤ k; rw [hnb]; exact d1, d2, by rw [hmV]; exact d3,
+    db := ⟨k, j, by show V.nbackfill ≤ k; rw [hnb]; exact d1, d2, by unfold TgtLe; rw [hmV, show u.marks = s.marks from hmk]; exact d3,
       by show V.dbDur = _; rw [hdd]; exact d4, by show merge V.dbDur V.dbVol = _; rw [hdd, hdv]; exact d5,
       fun n hn => ?_⟩
     ack := by show ∀ x ∈ V.acked, _; rw [hak]; exact hG.ack
@@ -199,7 +199,7 @@ theorem G_wf {sc z} {s V : Sys} {B g P} {i : Nat} {f : Conn → Conn} {tx sp c b
   · rw [hl] at hn
     by_cases hni : n = i
     · rw [hni]; show CkJ u k j (u.conn i).job; rw [hci]; trivial
-    · show CkJ u k j (u.conn n).job; rw [hcj n hni]; exact (d6 n hn).congr hnb hm hck
+    · show CkJ u k j (u.conn n).job; rw [hcj n hni]; exact (d6 n hn).congr hnb hm hck hmk
   · intro j hj t ht
     rw [hl] at hj
     by_cases hji : j = i

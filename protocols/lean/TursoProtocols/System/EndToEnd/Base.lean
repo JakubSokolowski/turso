@@ -1,4 +1,5 @@
 import TursoProtocols.System.Durability
+import TursoProtocols.System.EndToEnd.Rd
 
 /-! # End-to-end durability of the system model with the WAL fsync gate
 

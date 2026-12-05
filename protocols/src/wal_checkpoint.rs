@@ -1042,6 +1042,21 @@ mod tests {
         assert_eq!(*sh.ops.last().unwrap(), "release_guard");
     }
 
+    /// A busy restart clears marks only on the slots that it locked before the
+    /// busy slot. It must not change the mark of a slot that a reader holds,
+    /// because that reader reads the WAL up to this mark.
+    #[test]
+    fn busy_restart_keeps_the_mark_of_a_held_slot() {
+        let mut sh = Fake::new(10, 2);
+        sh.marks[2] = 6;
+        sh.marks[3] = 7;
+        sh.readers[3] = 1;
+        assert!(!lock_restart(&mut sh));
+        assert_eq!(sh.held_exclusive(), 0);
+        assert_eq!(sh.marks[3], 7);
+        assert_eq!(sh.marks[4], READMARK_NOT_USED);
+    }
+
     #[test]
     fn cross_process_reader_makes_restart_busy_and_keeps_marks() {
         let mut sh = Fake::new(10, 2);

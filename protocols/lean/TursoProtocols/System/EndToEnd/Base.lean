@@ -471,6 +471,8 @@ structure Guard (s : Sys) : Prop where
   ckw : s.ckW = true → s.ckptLock = true ∧ s.writer = none
   /-- `lock_restart` and `max_safe_frame` loop over exactly 5 read slots. -/
   len : s.slotW.length = 5 ∧ s.marks.length = 5
+  /-- This invariant covers the system without reader connections. -/
+  rd : s.rdrs = [] ∧ s.slotR = List.replicate 5 0
 
 /-- The tail of the WAL that recovery can read: up to `L` the WAL holds the
 frames of `Q` and then `Y`, linked, where `B ++ P = B1 ++ Q`. Either `Q = P`,
@@ -618,7 +620,8 @@ theorem G_init (sc : List (List Tx)) (pages errs ckpts : Nat) :
           rst := by intro i _ h; simp [hj, restartOf] at h
           slots := by intro n _; rcases n with _ | _ | _ | _ | _ | n <;> simp [init]
           ckw := by simp [init]
-          len := by simp [init, restartMarks] } }
+          len := by simp [init, restartMarks]
+          rd := by simp [init] } }
   · show merge (List.replicate pages 0) (List.replicate pages none) = applyC [] (applyTxs _ [])
     have := merge_none (List.replicate pages 0) (List.replicate pages (none : Option Nat)) (by simp)
     simpa [applyC, applyTxs] using this

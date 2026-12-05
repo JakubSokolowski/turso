@@ -65,7 +65,7 @@ theorem G_wal {sc z} {s s' : Sys} {B g P} (hG : G sc z s B g P) (hw : List.Foral
     (htail : TI sc s' B g P) (hops : OpsOk s') : G sc z s' B g P := by
   cases s; cases s'
   simp only [Sys.mk.injEq] at h
-  obtain ⟨rfl, -, rfl, -, -, -, rfl, rfl, rfl, rfl, -, rfl, rfl, rfl, rfl, rfl, -, -, rfl, rfl⟩ := h
+  obtain ⟨rfl, -, rfl, -, -, -, rfl, rfl, rfl, rfl, -, rfl, rfl, rfl, rfl, rfl, -, -, rfl, rfl, rfl, rfl⟩ := h
   exact { hG with
     leM := hw.length_eq ▸ hG.leM
     shape := (cnt_sameF (List.forall₂_take _ hw)).trans hG.shape

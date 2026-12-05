@@ -19,7 +19,9 @@ theorem step_keeps {sc : List (List Tx)} {z : List Nat} (hgd : GoodScripts sc) :
   intro s B g P x hg hG hx
   unfold succs at hx
   simp only [List.mem_append, List.mem_flatMap, List.mem_range] at hx
-  rcases hx with ⟨i, hi, hx⟩ | ⟨j, hj, hx⟩
+  rcases hx with (⟨i, hi, hx⟩ | ⟨j, hj, hx⟩) | hx
+  rotate_right
+  · simp [rdrSuccs, hG.guard.rd.1] at hx
   swap
   · generalize hop : s.ops.getD j ⟨0, 0, none⟩ = op at hx
     simp only [gateOpts] at hx

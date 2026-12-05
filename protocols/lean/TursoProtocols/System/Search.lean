@@ -17,6 +17,7 @@ structure Config where
   pages : Nat
   errs : Nat
   ckpts : Nat
+  reads : List Nat := []
 
 def phaseStr (k : Conn) : String :=
   match k.job with
@@ -30,14 +31,33 @@ def showWal (w : List Frame) : String :=
     s!"[p{f.page}={f.val}{if f.commit then "C" else ""} {reprStr f.st}]")
 
 def showSys (s : Sys) : String :=
-  s!"  conns: {(s.conns.map phaseStr)}\n  wal: {showWal s.wal}\n  db durable: {s.dbDur} maxFrame={s.maxFrame.bv.toNat} nbackfill={s.nbackfill} syncFailed={s.syncFailed} errPending={s.errPending} ops={reprStr s.ops}\n  written={s.written} acked={s.acked} recovered={recover s}"
+  s!"  conns: {(s.conns.map phaseStr)}\n  wal: {showWal s.wal}\n  db durable: {s.dbDur} maxFrame={s.maxFrame.bv.toNat} nbackfill={s.nbackfill} syncFailed={s.syncFailed} errPending={s.errPending} ops={reprStr s.ops}\n  written={s.written} acked={s.acked} recovered={recover s}\n  marks={s.marks.map (·.val)} slotW={s.slotW} slotR={s.slotR} ckptLock={s.ckptLock} readers={reprStr (s.rdrs.map (·.st))}"
+
+/-- The reader-safety rule of SQLite: a reader on slot `k ≥ 1` with mark `m` reads
+WAL frames up to `m` and the DB file for other pages, so its mark stays in the
+slot, a checkpoint that holds the guard backfills no frame after `m`, and the
+WAL is not reset under it. A reader on slot 0 reads only the DB file, so no
+checkpoint holds the guard (which takes slot 0 exclusively). -/
+def readersOk (s : Sys) : Bool :=
+  s.rdrs.all fun d => match d.st with
+  | .idle => true
+  | .active 0 _ _ => !s.ckptLock
+  | .active k m snap =>
+    (s.marks.getD k turso_protocols.wal_read.READMARK_NOT_USED).val == m && s.nbackfill ≤ m && m ≤ snap &&
+    snap ≤ s.maxFrame.val &&
+    s.conns.all fun c => match c.job with
+      | .wck w _ _ =>
+        (!w.guard_held || w.phase matches .Start || w.max_frame.val ≤ m) &&
+        !(w.restart_held && m > 0)
+      | _ => true
 
 def bad (c : Config) (l : Label) (s : Sys) : Bool :=
-  (l matches .panic _) || !durableOk (c.scripts.flatten) c.pages s
+  (l matches .panic _) || (l matches .rpanic _) || !durableOk (c.scripts.flatten) c.pages s ||
+  !readersOk s
 
 /-- BFS. Returns (states, counterexample trace). -/
 def bfs (c : Config) (limit : Nat := 5000000) : Nat × Option (List (Label × Sys)) := Id.run do
-  let s0 := init c.scripts c.pages c.errs c.ckpts
+  let s0 := init c.scripts c.pages c.errs c.ckpts c.reads
   let mut parent : Std.HashMap Sys (Option (Sys × Label)) := {}
   parent := parent.insert s0 none
   let mut frontier : Array Sys := #[s0]
@@ -76,6 +96,9 @@ def labelStr : Label → String
   | .pck i e => s!"conn{i}: PagerCkptCore.step_once {e}"
   | .ckDb i ok => s!"conn{i}: checkpoint DB fsync {if ok then "Ok" else "Err"}"
   | .panic i => s!"conn{i}: CORE PANIC"
+  | .rbegin r => s!"reader{r}: claim_read_slot"
+  | .rend r => s!"reader{r}: end read tx"
+  | .rpanic r => s!"reader{r}: READ CORE PANIC"
 
 def runOne (c : Config) : IO Bool := do
   let (n, r) := bfs c
@@ -106,7 +129,9 @@ def configs : List Config :=
     { title := "fix gate, 2 errors, 3 tx, 2 ckpt", opts := { serialSync := true }, scripts := scripts3, pages := 2, errs := 2, ckpts := 2 },
     { title := "mutation restartEarly, gate", opts := { serialSync := true, restartEarly := true }, scripts := scripts2, pages := 2, errs := 0, ckpts := 1 },
     { title := "mutation ckptMarks=false, gate", opts := { serialSync := true, ckptMarks := false }, scripts := scripts2, pages := 2, errs := 1, ckpts := 1 },
-    { title := "mutation ckptMarks=false, gate, 3 tx", opts := { serialSync := true, ckptMarks := false }, scripts := scripts3, pages := 2, errs := 1, ckpts := 1 } ]
+    { title := "mutation ckptMarks=false, gate, 3 tx", opts := { serialSync := true, ckptMarks := false }, scripts := scripts3, pages := 2, errs := 1, ckpts := 1 },
+    { title := "fix gate, 1 reader, 2 ckpt", opts := { serialSync := true }, scripts := scripts2, pages := 2, errs := 0, ckpts := 2, reads := [2] },
+    { title := "fix gate, 2 readers, 1 error", opts := { serialSync := true }, scripts := scripts2, pages := 2, errs := 1, ckpts := 1, reads := [1, 1] } ]
 
 end TursoProtocols.System
 

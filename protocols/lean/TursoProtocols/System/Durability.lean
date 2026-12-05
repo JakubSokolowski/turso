@@ -596,6 +596,21 @@ theorem gate_erase {s s' : Sys} {j : Nat} {d : Op} (hg : GateInv s) (hr : (s.ops
     rw [hr] at h
     simp at h
 
+/-- A reader step changes no part of the state that `Mono` reads. -/
+theorem rdrSuccs_mono {s : Sys} {x : Label × Sys} (hx : x ∈ rdrSuccs s) :
+    Mono s x.2 ∧ ∀ j, x.1 ≠ .kcheck j := by
+  unfold rdrSuccs at hx
+  simp only [List.mem_flatMap, List.mem_range] at hx
+  obtain ⟨r, -, hx⟩ := hx
+  split at hx
+  · split at hx
+    · simp at hx
+    · simp only [List.mem_singleton] at hx; subst hx
+      unfold rbeginStep
+      split <;> exact ⟨⟨id, rfl, id, fun _ h => h⟩, by simp⟩
+  · simp only [List.mem_singleton] at hx; subst hx
+    exact ⟨⟨id, rfl, id, fun _ h => h⟩, by simp⟩
+
 /-- Turso with the WAL fsync gate. -/
 def gateOpts : Opts := { serialSync := true }
 
@@ -603,7 +618,9 @@ theorem succs_gate (s : Sys) (hg : GateInv s) : ∀ x ∈ succs gateOpts s, Gate
   intro x hx
   unfold succs at hx
   simp only [List.mem_append, List.mem_flatMap, List.mem_range] at hx
-  rcases hx with ⟨i, hi, hx⟩ | ⟨j, hj, hx⟩
+  rcases hx with (⟨i, hi, hx⟩ | ⟨j, hj, hx⟩) | hx
+  rotate_left 2
+  · exact (rdrSuccs_mono hx).1.gate hg
   · suffices Mono s x.2 from this.gate hg
     split at hx
     · simp only [List.mem_append] at hx
@@ -662,8 +679,8 @@ theorem succs_gate (s : Sys) (hg : GateInv s) : ∀ x ∈ succs gateOpts s, Gate
 /-- One step of the system. -/
 def Step (o : Opts) (a b : Sys) : Prop := ∃ l, (l, b) ∈ succs o a
 
-theorem gate_reach {scripts : List (List Tx)} {pages errs ckpts : Nat} {s : Sys}
-    (h : Relation.ReflTransGen (Step gateOpts) (init scripts pages errs ckpts) s) : GateInv s := by
+theorem gate_reach {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads : List Nat} {s : Sys}
+    (h : Relation.ReflTransGen (Step gateOpts) (init scripts pages errs ckpts reads) s) : GateInv s := by
   induction h with
   | refl => rintro ⟨f, hf, _⟩; simp [init] at hf
   | tail _ hn ih => obtain ⟨l, hl⟩ := hn; exact succs_gate _ ih _ hl
@@ -685,7 +702,9 @@ theorem kcheck_durable {s s' : Sys} {j : Nat} (hg : GateInv s) (hx : (Label.kche
     ∀ i (h : i < s'.wal.length), i < (s.ops.getD j ⟨0, 0, none⟩).upto → s'.wal[i].st = .durable := by
   unfold succs at hx
   simp only [List.mem_append, List.mem_flatMap, List.mem_range] at hx
-  rcases hx with ⟨i, hi, hx⟩ | ⟨j', hj', hx⟩
+  rcases hx with (⟨i, hi, hx⟩ | ⟨j', hj', hx⟩) | hx
+  rotate_left 2
+  · exact absurd rfl ((rdrSuccs_mono hx).2 j)
   · exfalso
     split at hx
     · simp only [List.mem_append] at hx
@@ -738,8 +757,9 @@ theorem kcheck_durable {s s' : Sys} {j : Nat} (hg : GateInv s) (hx : (Label.kche
 /-- With the WAL fsync gate, in every reachable state, a WAL fsync that reports
 success makes each frame below its end durable. Without the gate, Turso can
 report success for a frame that an earlier failed fsync lost. -/
-theorem fsync_ok_durable {scripts : List (List Tx)} {pages errs ckpts : Nat} {s s' : Sys} {j : Nat}
-    (hr : Relation.ReflTransGen (Step gateOpts) (init scripts pages errs ckpts) s)
+theorem fsync_ok_durable {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads : List Nat}
+    {s s' : Sys} {j : Nat}
+    (hr : Relation.ReflTransGen (Step gateOpts) (init scripts pages errs ckpts reads) s)
     (hx : (Label.kcheck j, s') ∈ succs gateOpts s)
     (hok : (s'.ops.getD j ⟨0, 0, none⟩).res = some true) :
     ∀ i (h : i < s'.wal.length), i < (s.ops.getD j ⟨0, 0, none⟩).upto → s'.wal[i].st = .durable :=

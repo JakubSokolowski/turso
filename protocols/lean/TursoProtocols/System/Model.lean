@@ -103,6 +103,21 @@ structure Conn where
   dirty : Bool
   deriving BEq, Hashable, Repr
 
+/-- The read transaction of a reader connection (`WalFile::begin_read_tx` ..
+`end_read_tx`, core/storage/wal.rs:3632-3766). -/
+inductive RSt
+  | idle
+  /-- The reader holds read slot `slot` in shared mode. `mark`: the read mark of
+  the slot when the reader took it. `snap`: the max frame of its snapshot. -/
+  | active (slot mark snap : Nat)
+  deriving BEq, Hashable, Repr
+
+structure Rdr where
+  /-- The read transactions that the reader can still start. -/
+  left : Nat
+  st : RSt
+  deriving BEq, Hashable, Repr
+
 structure Sys where
   conns : List Conn
   wal : List Frame
@@ -126,8 +141,7 @@ structure Sys where
   ckW : Bool
   /-- The read marks of the read slots 0..4. -/
   marks : List Std.U32
-  /-- The exclusive lock of each read slot. The model has no reader connections,
-  so only a checkpoint takes these locks. -/
+  /-- The exclusive lock of each read slot. -/
   slotW : List Bool
   /-- Standalone checkpoints that idle connections can still start. -/
   ckpts : Nat
@@ -137,6 +151,11 @@ structure Sys where
   written : List Nat
   /-- Transactions whose commit returned `Done`. -/
   acked : List Nat
+  /-- The number of shared holders of each read slot (the reader count of
+  `TursoRwLock`, core/storage/wal.rs:545-716). -/
+  slotR : List Nat
+  /-- The reader connections. -/
+  rdrs : List Rdr
   deriving BEq, Hashable, Repr
 
 /-- Choices of the model. The defaults model Turso; the other values are the
@@ -202,14 +221,15 @@ structure CkSh where
   ckW : Bool
   marks : List Std.U32
   slotW : List Bool
+  slotR : List Nat
 
 def Sys.ck (s : Sys) : CkSh :=
-  ⟨s.maxFrame, s.nbackfill, s.writer, s.ckptLock, s.ckW, s.marks, s.slotW⟩
+  ⟨s.maxFrame, s.nbackfill, s.writer, s.ckptLock, s.ckW, s.marks, s.slotW, s.slotR⟩
 
 /-- Writes back the checkpoint part. The cores only read `writer`. -/
 def Sys.setCk (s : Sys) (c : CkSh) : Sys :=
   { s with maxFrame := c.maxFrame, nbackfill := c.nbackfill, ckptLock := c.ckptLock,
-           ckW := c.ckW, marks := c.marks, slotW := c.slotW }
+           ckW := c.ckW, marks := c.marks, slotW := c.slotW, slotR := c.slotR }
 
 /-- The read marks after a WAL restart (`restart_wal_header`,
 core/storage/wal.rs:6253-6279): slot 0 and slot 1 are 0, the others unused. -/
@@ -220,12 +240,25 @@ def restartMarks : List Std.U32 :=
 def unlockRestart (s : CkSh) : CkSh :=
   { s with slotW := s.slotW.mapIdx fun i b => if i == 0 then b else false }
 
+/-- The read slots of the in-process coordination (`ReadLockSlots`,
+core/storage/wal.rs:301-331) over `TursoRwLock` (:545-716): `read` fails only
+when the slot is held exclusively, `write` fails when the slot has any holder,
+`unlock` drops the exclusive lock if it is held and else one shared holder.
+`ckptLock` stands also for the exclusive lock on read slot 0 that the checkpoint
+guard takes (`acquire_checkpoint_guard`, :1400-1409), so `try_read_slot 0` fails
+under the guard. A reader claims its slot in one step (`rbegin`), with the
+snapshot that it loads in the same step, so `snapshot_unchanged` is true.
+`register_reader` is true in one process (:1369-1382). -/
 def slotsInst : wal_read.ReadSlotsShared CkSh where
-  try_read_slot s i := ok (!(s.slotW.getD i.val false), s)
+  try_read_slot s i :=
+    if s.slotW.getD i.val false || (i.val == 0 && s.ckptLock) then ok (false, s)
+    else ok (true, { s with slotR := s.slotR.modify i.val (· + 1) })
   try_write_slot s i :=
-    if s.slotW.getD i.val false then ok (false, s)
+    if s.slotW.getD i.val false || s.slotR.getD i.val 0 != 0 then ok (false, s)
     else ok (true, { s with slotW := s.slotW.set i.val true })
-  unlock_slot s i := ok { s with slotW := s.slotW.set i.val false }
+  unlock_slot s i :=
+    if s.slotW.getD i.val false then ok { s with slotW := s.slotW.set i.val false }
+    else ok { s with slotR := s.slotR.modify i.val (· - 1) }
   slot_mark s i := ok (s.marks.getD i.val wal_read.READMARK_NOT_USED, s)
   set_slot_mark s i m := ok { s with marks := s.marks.set i.val m }
   snapshot_unchanged s := ok (true, s)
@@ -243,10 +276,10 @@ def walCkInst : wal_checkpoint.WalCkptShared CkSh where
   CkptSlotsSharedInst := ckSlotsInst
   max_frame s := ok (s.maxFrame, s)
   nbackfills s := ok (u64 s.nbackfill, s)
-  -- `CheckpointLocks::new` (core/storage/wal.rs:1400): the checkpoint lock, then
-  -- the WAL write lock when `writer`.
+  -- `acquire_checkpoint_guard` (core/storage/wal.rs:1400-1420): the checkpoint lock,
+  -- the exclusive lock on read slot 0 (:1405), then the WAL write lock when `writer`.
   acquire_guard s w :=
-    if s.ckptLock || (w && s.writer.isSome) then ok (false, s)
+    if s.ckptLock || s.slotR.getD 0 0 != 0 || (w && s.writer.isSome) then ok (false, s)
     else ok (true, { s with ckptLock := true, ckW := w })
   release_guard s := ok (releaseGuard s)
   frame_cap s := ok (none, s)
@@ -361,6 +394,7 @@ inductive Label
   | begin (i : Nat) | core (i : Nat) (e : String) | ckptStart (i : Nat) (m : CkptMode)
   | kfail (j : Nat) | kcheck (j : Nat) | deliver (j : Nat) | wck (i : Nat) (e : String)
   | pck (i : Nat) (e : String) | ckDb (i : Nat) (ok : Bool) | panic (i : Nat)
+  | rbegin (r : Nat) | rend (r : Nat) | rpanic (r : Nat)
   deriving BEq, Hashable, Repr
 
 def complete (c : CommitCore) (r : EffectResult) : CommitCore :=
@@ -527,6 +561,37 @@ def Job.isCkpt : Job → Bool
   | .wck .. | .pck .. => true
   | _ => false
 
+def Sys.rdr (s : Sys) (r : Nat) : Rdr := s.rdrs.getD r ⟨0, .idle⟩
+
+def Sys.updRdr (s : Sys) (r : Nat) (f : Rdr → Rdr) : Sys :=
+  { s with rdrs := setAt s.rdrs r f }
+
+/-- Reader `r` starts a read transaction (`WalFile::try_begin_read_tx`,
+core/storage/wal.rs:3632-3714): it loads the snapshot and runs the extracted
+`claim_read_slot` on it in one step. `none` is a retry (`begin_read_tx`,
+:3718-3740): the reader stays idle. -/
+def rbeginStep (s : Sys) (r : Nat) : Label × Sys :=
+  match (wal_read.claim_read_slot slotsInst s.ck s.maxFrame (u64 s.nbackfill)).match with
+  | .ok (some .DbFile, k) =>
+    (.rbegin r, (s.setCk k).updRdr r fun d => { d with st := .active 0 s.nbackfill s.maxFrame.val })
+  | .ok (some (.Mark i), k) =>
+    (.rbegin r, (s.setCk k).updRdr r fun d =>
+      { d with st := .active i.val (k.marks.getD i.val wal_read.READMARK_NOT_USED).val s.maxFrame.val })
+  | .ok (none, k) => (.rbegin r, s.setCk k)
+  | _ => (.rpanic r, s)
+
+/-- Reader `r` ends its read transaction (`end_read_tx`, core/storage/wal.rs:3749-3766
+and :1384-1390): it unlocks its slot, which drops one shared holder. -/
+def rendStep (s : Sys) (r slot : Nat) : Sys :=
+  { s with slotR := s.slotR.modify slot (· - 1) }.updRdr r fun d => { left := d.left - 1, st := .idle }
+
+/-- The steps of the reader connections. -/
+def rdrSuccs (s : Sys) : List (Label × Sys) :=
+  (List.range s.rdrs.length).flatMap fun r =>
+    match (s.rdr r).st with
+    | .idle => if (s.rdr r).left = 0 then [] else [rbeginStep s r]
+    | .active slot _ _ => [(.rend r, rendStep s r slot)]
+
 /-- Every next state of `s`. -/
 def succs (o : Opts) (s : Sys) : List (Label × Sys) :=
   let perConn := (List.range s.conns.length).flatMap fun i =>
@@ -577,13 +642,16 @@ def succs (o : Opts) (s : Sys) : List (Label × Sys) :=
                else if s.syncFailed then [(.deliver j, deliver s false)]
                else run)
     | some b => [(.deliver j, deliver s b)]
-  perConn ++ perOp
+  perConn ++ perOp ++ rdrSuccs s
 
-def init (scripts : List (List Tx)) (pages errs ckpts : Nat) : Sys :=
+/-- The initial state. `reads`: the number of read transactions of each reader
+connection. -/
+def init (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat := []) : Sys :=
   { conns := scripts.map fun sc => ⟨sc, .idle, ⟨0⟩, false⟩, wal := [], seq := 0, ops := [],
     errPending := false, errs, dbDur := List.replicate pages 0,
     dbVol := List.replicate pages none, maxFrame := ⟨0⟩, nbackfill := 0, syncFailed := false,
     writer := none, ckptLock := false, ckW := false, marks := restartMarks,
-    slotW := List.replicate 5 false, ckpts, cur := 0, written := [], acked := [] }
+    slotW := List.replicate 5 false, ckpts, cur := 0, written := [], acked := [],
+    slotR := List.replicate 5 0, rdrs := reads.map fun n => ⟨n, .idle⟩ }
 
 end TursoProtocols.System

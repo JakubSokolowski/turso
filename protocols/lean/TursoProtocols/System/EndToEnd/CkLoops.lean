@@ -500,4 +500,110 @@ theorem lock_restart_held (sh : CkSh) (j : Nat) (hW : sh.slotW.length = 5)
     · simp at h; subst h; lr_unroll
     · obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by simpa using h); lr_unroll
 
+/-- The candidate of the scan in `claim_read_slot`: a used mark of slots 1..4 at
+or below `mx`. -/
+def ScanOk (sh : CkSh) (mx : Std.U32) (f : Bool) (bi : Usize) (bm : Std.U32) : Prop :=
+  f = true → 1 ≤ bi.val ∧ bi.val < 5 ∧ bm = sh.marks.getD bi.val wal_read.READMARK_NOT_USED ∧
+    bm ≠ wal_read.READMARK_NOT_USED ∧ bm.val ≤ mx.val
+
+theorem scan_loop (sh : CkSh) (mx : Std.U32) (n : Nat) :
+    ∀ (f : Bool) (bi : Usize) (bm : Std.U32) (idx : Usize), 5 - idx.val ≤ n → 1 ≤ idx.val →
+    idx.val ≤ 5 → ScanOk sh mx f bi bm →
+    ∃ f' bi' bm', loop (fun x => wal_read.claim_read_slot_loop0.body slotsInst mx x.1 x.2.1
+        x.2.2.1 x.2.2.2.1 x.2.2.2.2) (sh, f, bi, bm, idx) = ok (sh, f', bi', bm') ∧
+      ScanOk sh mx f' bi' bm' := by
+  induction n with
+  | zero =>
+    intro f bi bm idx hn h1 h5 hI
+    have hlt : ¬ idx < wal_read.READ_SLOTS := by simp [wal_read.READ_SLOTS]; scalar_tac
+    refine ⟨f, bi, bm, ?_, hI⟩
+    rw [loop]; simp [wal_read.claim_read_slot_loop0.body, hlt]
+  | succ n ih =>
+    intro f bi bm idx hn h1 h5 hI
+    by_cases hl : idx.val < 5
+    · have hlt : idx < wal_read.READ_SLOTS := by simp [wal_read.READ_SLOTS]; scalar_tac
+      obtain ⟨idx', hadd, hv⟩ := usize_add_small idx 1#usize (by simp; omega)
+      replace hv : idx'.val = idx.val + 1 := by simpa using hv
+      have keep : ∀ f2 bi2 bm2, ScanOk sh mx f2 bi2 bm2 →
+          wal_read.claim_read_slot_loop0.body slotsInst mx sh f bi bm idx =
+            ok (.cont (sh, f2, bi2, bm2, idx')) →
+          ∃ f' bi' bm', loop (fun x => wal_read.claim_read_slot_loop0.body slotsInst mx x.1 x.2.1
+            x.2.2.1 x.2.2.2.1 x.2.2.2.2) (sh, f, bi, bm, idx) = ok (sh, f', bi', bm') ∧
+            ScanOk sh mx f' bi' bm' := by
+        intro f2 bi2 bm2 hI2 hb
+        rw [loop]; simp only [hb, bind_ok]
+        exact ih f2 bi2 bm2 idx' (by omega) (by omega) (by omega) hI2
+      generalize hk : sh.marks.getD idx.val wal_read.READMARK_NOT_USED = k
+      have hnew : k ≠ wal_read.READMARK_NOT_USED → k.val ≤ mx.val → ScanOk sh mx true idx k :=
+        fun h1' h2' _ => ⟨h1, hl, hk.symm, h1', h2'⟩
+      simp only [List.getD_eq_getElem?_getD] at hk
+      by_cases hA : k = wal_read.READMARK_NOT_USED
+      · exact keep f bi bm hI (by simp [wal_read.claim_read_slot_loop0.body, hlt, slotsInst, hadd, hk, hA])
+      have hA' : k.val ≠ wal_read.READMARK_NOT_USED.val := fun h => hA (UScalar.eq_of_val_eq h)
+      by_cases hB : k.val ≤ mx.val
+      · cases f
+        · exact keep true idx k (hnew hA hB)
+            (by simp [wal_read.claim_read_slot_loop0.body, hlt, slotsInst, hadd, hk, hA', hB])
+        · by_cases hC : bm.val < k.val
+          · exact keep true idx k (hnew hA hB)
+              (by simp [wal_read.claim_read_slot_loop0.body, hlt, slotsInst, hadd, hk, hA', hB, hC])
+          · exact keep true bi bm hI
+              (by simp [wal_read.claim_read_slot_loop0.body, hlt, slotsInst, hadd, hk, hA', hB, hC])
+      · exact keep f bi bm hI
+          (by simp [wal_read.claim_read_slot_loop0.body, hlt, slotsInst, hadd, hk, hA', hB])
+    · have hlt : ¬ idx < wal_read.READ_SLOTS := by simp [wal_read.READ_SLOTS]; scalar_tac
+      refine ⟨f, bi, bm, ?_, hI⟩
+      rw [loop]; simp [wal_read.claim_read_slot_loop0.body, hlt]
+
+/-- The result of the slot-claim loop in `claim_read_slot`: no free slot, or the
+first free slot `bi'` of slots 1..4 now has mark `mx`. -/
+def WOk (sh : CkSh) (mx : Std.U32) (f : Bool) (bi : Usize) (bm : Std.U32)
+    (r : CkSh × Bool × Usize × Std.U32) : Prop :=
+  r = (sh, f, bi, bm) ∨
+    (r.2.1 = true ∧ 1 ≤ r.2.2.1.val ∧ r.2.2.1.val < 5 ∧ r.2.2.2 = mx ∧
+      sh.slotW.getD r.2.2.1.val false = false ∧ sh.slotR.getD r.2.2.1.val 0 = 0 ∧
+      r.1 = { sh with marks := sh.marks.set r.2.2.1.val mx })
+
+theorem write_loop (sh : CkSh) (mx : Std.U32) (f : Bool) (bi : Usize) (bm : Std.U32)
+    (hWL : sh.slotW.length = 5) (n : Nat) :
+    ∀ (idx : Usize), 5 - idx.val ≤ n → 1 ≤ idx.val → idx.val ≤ 5 →
+    ∃ r, loop (fun x => wal_read.claim_read_slot_loop1.body slotsInst mx f bi bm x.1 x.2)
+        (sh, idx) = ok r ∧ WOk sh mx f bi bm r := by
+  induction n with
+  | zero =>
+    intro idx hn h1 h5
+    have hlt : ¬ idx < wal_read.READ_SLOTS := by simp [wal_read.READ_SLOTS]; scalar_tac
+    refine ⟨_, ?_, Or.inl rfl⟩
+    rw [loop]; simp [wal_read.claim_read_slot_loop1.body, hlt]
+  | succ n ih =>
+    intro idx hn h1 h5
+    by_cases hl : idx.val < 5
+    · have hlt : idx < wal_read.READ_SLOTS := by simp [wal_read.READ_SLOTS]; scalar_tac
+      obtain ⟨idx', hadd, hv⟩ := usize_add_small idx 1#usize (by simp; omega)
+      replace hv : idx'.val = idx.val + 1 := by simpa using hv
+      by_cases c : sh.slotW.getD idx.val false = false ∧ sh.slotR.getD idx.val 0 = 0
+      · have hset : (sh.slotW.set idx.val true).getD idx.val false = true :=
+          getD_set_eq _ _ _ _ (by omega)
+        have hb : wal_read.claim_read_slot_loop1.body slotsInst mx f bi bm sh idx =
+            ok (.done ({ sh with marks := sh.marks.set idx.val mx }, true, idx, mx)) := by
+          have c1 := c.1; have c2 := c.2
+          simp only [List.getD_eq_getElem?_getD] at c1 c2 hset
+          simp [wal_read.claim_read_slot_loop1.body, hlt, slotsInst, c1, c2, hset, List.set_set,
+            set_getD_false c.1]
+        refine ⟨({ sh with marks := sh.marks.set idx.val mx }, true, idx, mx), by rw [loop]; simp [hb],
+          Or.inr ⟨rfl, h1, hl, rfl, c.1, c.2, rfl⟩⟩
+      · have hb : wal_read.claim_read_slot_loop1.body slotsInst mx f bi bm sh idx =
+            ok (.cont (sh, idx')) := by
+          simp only [List.getD_eq_getElem?_getD] at c
+          by_cases c1 : (sh.slotW[idx.val]?.getD false) = false
+          · have c2 : ¬ (sh.slotR[idx.val]?.getD 0 = 0) := fun h => c ⟨c1, h⟩
+            simp [wal_read.claim_read_slot_loop1.body, hlt, slotsInst, hadd, c1, c2]
+          · simp at c1
+            simp [wal_read.claim_read_slot_loop1.body, hlt, slotsInst, hadd, c1]
+        rw [loop]; simp only [hb, bind_ok]
+        exact ih idx' (by omega) (by omega) (by omega)
+    · have hlt : ¬ idx < wal_read.READ_SLOTS := by simp [wal_read.READ_SLOTS]; scalar_tac
+      refine ⟨_, ?_, Or.inl rfl⟩
+      rw [loop]; simp [wal_read.claim_read_slot_loop1.body, hlt]
+
 end TursoProtocols.System.CkLoops

@@ -2926,6 +2926,24 @@ fn drop_schema_commands(
             None,
         ));
     }
+    let tables: Vec<Relation> = objects
+        .iter()
+        .filter_map(|object| match object {
+            SchemaObject::Table(table) => Some((namespace, table.clone())),
+            SchemaObject::View(_) | SchemaObject::Sequence(_) | SchemaObject::Type(_) => None,
+        })
+        .collect();
+    if let Some((table, referenced)) = foreign_key_from_outside(&conn.current_schema(), &tables) {
+        return Err(sqlstate_error(
+            SQLSTATE_FEATURE_NOT_SUPPORTED,
+            format!(
+                "DROP SCHEMA \"{name}\" CASCADE is not supported when a foreign key of a \
+                 table in another schema references a table of the schema: table {table} \
+                 references {name}.{referenced}"
+            ),
+            None,
+        ));
+    }
 
     let dropped_with_a_table = sequences_owned_by_tables(conn, &name, &objects);
     let mut commands: Vec<_> = views_of_other_schemas_that_read(conn, &name, &objects)

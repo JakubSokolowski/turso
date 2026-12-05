@@ -137,7 +137,7 @@ theorem guard_endK {s : Sys} {i : Nat} {f : Conn → Conn} {k : CkSh} (h : Guard
     · subst hni; rw [conn_upd_self (s.setCk k) n f hi]; exact ⟨hfg, hfr⟩
     · rw [conn_upd_ne (s.setCk k) i n f hni]; exact ⟨hoth n hn hni, hro n hn hni⟩
   have hl := length_upd (s.setCk k) i f
-  refine ⟨?_, ?_, ?_, ?_, ?_, hlen, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, hlen, ?_, ?_⟩
   · show k.ckptLock = true ↔ _
     rw [hl0]
     refine ⟨fun h => (nomatch h), fun ⟨n, hn', h⟩ => ?_⟩
@@ -157,6 +157,8 @@ theorem guard_endK {s : Sys} {i : Nat} {f : Conn → Conn} {k : CkSh} (h : Guard
       · exact hro m hm hmi
   · intro h; exact absurd h (by show ¬ k.ckW = true; rw [hw0]; simp)
   · show k.slotR.length = 5; rw [hrdk]; exact h.rd
+  · intro n hn' a
+    rw [hl] at hn'; rw [(hn n hn').2] at a; exact absurd a (by simp)
 
 theorem guard_end {s : Sys} {i : Nat} {f : Conn → Conn} (h : Guard s) (hi : i < s.conns.length)
     (hg : guardOf (s.conn i).job = true) (hr : restartOf (s.conn i).job = false)
@@ -555,7 +557,7 @@ theorem G_wck_start {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
         fun hr => ⟨hr, fun h => by simp at h⟩, fun _ => hjr, fun h => by simp at h, fun h => by simp at h,
         fun h => by simp at h, fun h => by simp at h,
         fun _ n hn hn0 => by simp at hn; subst hn; exact hN0 hn0⟩⟩
-  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · exact ⟨fun _ => ⟨i, by rw [hl']; exact hi, by rw [hci]; rfl⟩, fun _ => rfl⟩
     · intro n hn n' hn' a b
       rw [hl'] at hn hn'
@@ -573,6 +575,11 @@ theorem G_wck_start {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     · intro h; exact ⟨rfl, hwr h⟩
     · exact ⟨hW, by show M.length = 5; rw [← hM]; exact hI.len⟩
     · exact hG.guard.rd
+    · intro n hn a
+      rw [hl'] at hn
+      by_cases h1 : n = i
+      · subst h1; rw [hci] at a; simp [restartOf] at a
+      · rw [hc n h1] at a; rw [hnr n hn] at a; simp at a
 
 theorem G_wck_pages {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .wck c false ret)
@@ -783,7 +790,7 @@ theorem G_wck_determine_restart {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z 
     · exact ⟨a1, a2, a3, by simp, by simp, fun h => by simp at h, fun h => by simp at h,
         fun _ => ⟨rfl, b2, b3, b4.lockRestart, fun hr => ⟨(b5 hr).1, fun _ => by simp at hb; exact hb.symm⟩, fun h => by simp at h, fun h => by simp at h,
           fun _ => by simp [hr], fun _ => b9', fun _ => ⟨rfl, hr⟩, fun h => by simp at h⟩⟩
-    · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
       · show s.ckptLock = true ↔ _
         rw [hG.guard.lock, hl']
         exact ⟨fun ⟨n, hn, h⟩ => ⟨n, hn, (hgj n).trans h⟩, fun ⟨n, hn, h⟩ => ⟨n, hn, (hgj n).symm.trans h⟩⟩
@@ -809,6 +816,11 @@ theorem G_wck_determine_restart {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z 
       · exact ⟨by show (lockRestartSh s.ck).slotW.length = 5; simp [lockRestartSh]; exact hW,
           by show (lockRestartSh s.ck).marks.length = 5; simp [lockRestartSh]; exact hM⟩
       · exact hG.guard.rd
+      · intro _ _ _ n h1 h5
+        show (s.slotW.mapIdx fun i b => if i == 0 then b else true).getD n false = true
+        have : n < s.slotW.length := by rw [hW]; exact h5
+        simp [List.getD_eq_getElem?_getD, List.getElem?_mapIdx, this]
+        omega
   · have hex : ∃ n, 1 ≤ n ∧ n < 5 ∧ (s.slotW.getD n false = true ∨ s.slotR.getD n 0 ≠ 0) := by
       by_contra hne
       exact hall fun n h1 h5 => by
@@ -1522,7 +1534,7 @@ theorem G_restart {sc z} {s : Sys} {B g P} {i : Nat} {J : Job} {wl : List Frame}
     rcases b with ⟨b1, -⟩ | ⟨-, c, r, hj⟩
     · rw [hwn] at b1; cases b1
     · exact ⟨c, r, by rw [hc _ (hown op hop)]; exact hj⟩
-  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · show s.ckptLock = true ↔ _
       rw [hG.guard.lock, hl]
       exact ⟨fun ⟨n, hn, h⟩ => ⟨n, hn, (hgj n).trans h⟩, fun ⟨n, hn, h⟩ => ⟨n, hn, (hgj n).symm.trans h⟩⟩
@@ -1540,6 +1552,8 @@ theorem G_restart {sc z} {s : Sys} {B g P} {i : Nat} {J : Job} {wl : List Frame}
     · intro _; exact ⟨(hG.guard.ckw hcw).1, hwn⟩
     · exact ⟨(unlockRestart_len _).trans hG.guard.len.1, by show (unlockRestart (applyRestart s.ck)).marks.length = 5; rfl⟩
     · exact hG.guard.rd
+    · intro n hn a
+      rw [hl] at hn; rw [hrj n hn] at a; cases a
 
 theorem G_pck_truncWal {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .pck c ret)

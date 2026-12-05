@@ -181,6 +181,7 @@ theorem Guard.congr {s s' : Sys} (h : Guard s) (hn : s'.conns.length = s.conns.l
   ckw := fun a => by rw [hl, hwr (hc ▸ a)]; exact h.ckw (hc ▸ a)
   len := by rw [hsl, hml]; exact h.len
   rd := by rw [hsr]; exact h.rd
+  rsl := fun i hi a => by rw [hsl]; exact h.rsl i (hn ▸ hi) (hr i ▸ a)
 
 /-- `G` holds after a change of the parts of the state that it does not read. -/
 theorem G_frame {sc z} {s s' : Sys} {B g P} (hG : G sc z s B g P)

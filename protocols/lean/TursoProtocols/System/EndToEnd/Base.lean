@@ -487,6 +487,9 @@ structure Guard (s : Sys) : Prop where
   len : s.slotW.length = 5 ∧ s.marks.length = 5
   /-- `claim_read_slot` and `lock_restart` loop over exactly 5 read slots. -/
   rd : s.slotR.length = 5
+  /-- The checkpoint that holds the restart holds read slots 1..4 exclusively. -/
+  rsl : ∀ i < s.conns.length, restartOf (s.conn i).job = true →
+    ∀ n, 1 ≤ n → n < 5 → s.slotW.getD n false = true
 
 /-- The tail of the WAL that recovery can read: up to `L` the WAL holds the
 frames of `Q` and then `Y`, linked, where `B ++ P = B1 ++ Q`. Either `Q = P`,
@@ -635,7 +638,8 @@ theorem G_init (sc : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat)
           slots := by intro n _; rcases n with _ | _ | _ | _ | _ | n <;> simp [init]
           ckw := by simp [init]
           len := by simp [init, restartMarks]
-          rd := by simp [init] } }
+          rd := by simp [init]
+          rsl := by intro i _ h; simp [hj, restartOf] at h } }
   · show merge (List.replicate pages 0) (List.replicate pages none) = applyC [] (applyTxs _ [])
     have := merge_none (List.replicate pages 0) (List.replicate pages (none : Option Nat)) (by simp)
     simpa [applyC, applyTxs] using this

@@ -140,7 +140,8 @@ theorem G_publish {sc z} {s : Sys} {B g P} {i tx r} (hG : G sc z s B g P) (hw : 
         .c14 r (List.mem_append_right _ (List.mem_singleton_self _)) hN⟩
     oth := ?_
     ops := hG.ops.congr rfl rfl (fun op hop => by rw [hcj _ (hown op hop)]) hl rfl id
-    guard := hG.guard.congr hl hgj hrj rfl rfl (fun _ => rfl) rfl }
+    guard := hG.guard.congr hl hgj hrj rfl rfl (fun _ => rfl) rfl
+    rd := hG.rd }
   · rw [hl] at hn
     by_cases hni : n = i
     · rw [hni]; show CkJ u k j (u.conn i).job; rw [hci]; trivial

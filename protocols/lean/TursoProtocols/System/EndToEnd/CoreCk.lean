@@ -41,6 +41,7 @@ theorem G_ckDb {sc z} {s : Sys} {B g P} {i : Nat} {k : CkSh} {f : Conn → Conn}
       merge s.dbDur s.dbVol = applyC ((flat P).take j) (applyTxs z B) ∧
       (∀ n < s.conns.length, n ≠ i → CkJ s k' j (s.conn n).job) ∧
       CkJ (s.setCk k) k' j (f (s.conn i)).job)
+    (hrd : RdP k.marks s.nbackfill k.ckptLock k.slotW k.slotR s.rdrs)
     (hguard : Guard ((s.setCk k).updConn i f)) : G sc z ((s.setCk k).updConn i f) B g P := by
   obtain ⟨m, nb, wr, cl, cw, mk, sl, sr⟩ := k
   simp only at hmf hnb
@@ -61,7 +62,8 @@ theorem G_ckDb {sc z} {s : Sys} {B g P} {i : Nat} {k : CkSh} {f : Conn → Conn}
     wtr := ?_
     oth := ?_
     ops := ?_
-    guard := hguard }
+    guard := hguard
+    rd := hrd }
   · rw [hl] at hn
     by_cases hni : n = i
     · subst hni; rw [hci]; exact d7
@@ -91,12 +93,13 @@ theorem G_ck {sc z} {s : Sys} {B g P} {i : Nat} {k : CkSh} {f : Conn → Conn} (
     (hmf : k.maxFrame = s.maxFrame) (hnb : k.nbackfill = s.nbackfill)
     (hoth : ∀ n < s.conns.length, n ≠ i → guardOf (s.conn n).job = false)
     (hck : ∀ k' j, CkJ s k' j (s.conn i).job → CkJ (s.setCk k) k' j (f (s.conn i)).job)
+    (hrd : RdP k.marks s.nbackfill k.ckptLock k.slotW k.slotR s.rdrs)
     (hguard : Guard ((s.setCk k).updConn i f))
     (hT : ∀ x, TgtLe s x → TgtLe (s.setCk k) x := by intro x h; exact h) :
     G sc z ((s.setCk k).updConn i f) B g P := by
   obtain ⟨k', j, d1, d2, d3, d4, d5, d6⟩ := hG.db
   exact G_ckDb hG hi hw hown hs hJ hmf hnb hoth
-    ⟨k', j, d1, d2, hT j d3, d4, d5, fun n hn _ => d6 n hn, hck k' j (d6 i hi)⟩ hguard
+    ⟨k', j, d1, d2, hT j d3, d4, d5, fun n hn _ => d6 n hn, hck k' j (d6 i hi)⟩ hrd hguard
 
 theorem guard_others {s : Sys} {i : Nat} (h : Guard s) (hi : i < s.conns.length)
     (hg : guardOf (s.conn i).job = true) : ∀ n < s.conns.length, n ≠ i → guardOf (s.conn n).job = false :=
@@ -110,6 +113,20 @@ theorem unlockRestart_getD (k : CkSh) (n : Nat) :
   unfold unlockRestart
   simp only [List.getD_eq_getElem?_getD, List.getElem?_mapIdx]
   cases h : k.slotW[n]? <;> by_cases hn : n = 0 <;> simp [hn]
+
+/-- Locking the restart slots 1..4 keeps the reader invariant when these slots
+have no shared holders. -/
+theorem RdP.lockRestart {nb rd} {sh : CkSh} (h : RdP sh.marks nb sh.ckptLock sh.slotW sh.slotR rd)
+    (hW : sh.slotW.length = 5) (hall : ∀ n, 1 ≤ n → n < 5 → sh.slotR.getD n 0 = 0) :
+    RdP (lockRestartSh sh).marks nb (lockRestartSh sh).ckptLock (lockRestartSh sh).slotW
+      (lockRestartSh sh).slotR rd := by
+  refine h.frame (fun n hn h5 hr => absurd (hall n (by omega) h5) hr) (fun _ => rfl) h.lock (fun n hn => ?_)
+  simp only [lockRestartSh, List.getD_eq_getElem?_getD, List.getElem?_mapIdx] at hn
+  by_cases h5 : n < 5
+  · by_cases h0 : n = 0
+    · subst h0; apply h.w; simpa [List.getD_eq_getElem?_getD] using hn
+    · exact hall n (by omega) h5
+  · rw [List.getElem?_eq_none (by omega)] at hn; simp at hn
 
 /-- The guard after the end of the checkpoint of `i`, which held the guard.
 The checkpoint state `k` has no guard, and a read slot other than slot 0 is
@@ -175,10 +192,20 @@ theorem G_ckEndK {sc z} {s : Sys} {B g P} {i ret} {k : CkSh} (ok : Bool) (hG : G
     (hsl : ∀ n, k.slotW.getD n false = false ∨
       (k.slotW.getD n false = s.slotW.getD n false ∧ (n = 0 ∨ restartOf (s.conn i).job = false)))
     (hlen : k.slotW.length = 5 ∧ k.marks.length = 5) (hrdk : k.slotR = s.slotR := by rfl)
-    (hT : ∀ x, TgtLe s x → TgtLe (s.setCk k) x := by intro x h; exact h) :
+    (hT : ∀ x, TgtLe s x → TgtLe (s.setCk k) x := by intro x h; exact h)
+    (hmk : ∀ n, n ≠ 0 → n < 5 → s.slotR.getD n 0 ≠ 0 →
+      k.marks.getD n wal_read.READMARK_NOT_USED = s.marks.getD n wal_read.READMARK_NOT_USED :=
+      by intros; rfl) :
     G sc z (ckptEnd (s.setCk k) i ret ok) B g P := by
+  have hrd : RdP k.marks s.nbackfill k.ckptLock k.slotW k.slotR s.rdrs := by
+    rw [hrdk]
+    refine hG.rd.frame hmk (fun _ => rfl) (fun h => by rw [hl0] at h; cases h)
+      (fun n h => ?_)
+    rcases hsl n with h' | ⟨h', -⟩
+    · rw [h'] at h; cases h
+    · rw [h'] at h; exact hG.rd.w n h
   unfold ckptEnd
-  refine G_ck hG hi hw hown (fun t ht => ht) ?_ hmf hnb (guard_others hG.guard hi hg) ?_
+  refine G_ck hG hi hw hown (fun t ht => ht) ?_ hmf hnb (guard_others hG.guard hi hg) ?_ hrd
     (guard_endK hG.guard hi hg hl0 hw0 hsl ?_ ?_ hlen hrdk) hT
   · rcases hret with rfl | ⟨tx, rg, pg, htx, rfl⟩
     · exact True.intro
@@ -342,7 +369,7 @@ theorem G_bf {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     · rw [conn_upd_ne _ _ _ _ hni]
   have := G_ckDb (k := s1.ck) (f := fun k => { k with job := .wck { c with phase := .AwaitBackfill, result := some .Ok } false ret }) hG1 hi hw hown (fun t ht => ht) hret rfl rfl hoth
     ⟨k, c.max_frame.val, d1, le_trans d2 (b6 hph), b4, d4, hm5,
-      fun n hn hni => (d6 n hn).of_noguard (hoth n hn hni), hB⟩
+      fun n hn hni => (d6 n hn).of_noguard (hoth n hn hni), hB⟩ hG1.rd
     (by rw [setCk_ck]; exact hG1.guard.congr (length_upd _ _ _) hgj hrj rfl rfl (fun _ => rfl) rfl)
   rwa [setCk_ck] at this
 
@@ -551,7 +578,9 @@ theorem G_wck_start {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     M, s.slotW, s.slotR⟩) i
     (fun k => { k with job := .wck ⟨.AwaitPages, cfg, X, r, wm, true, false, some (.Pages N)⟩ false ret })
   refine G_ckDb hG hi hw hown (fun t ht => ht) hret rfl rfl (fun n hn _ => hoth n hn)
-    ⟨k, j, d1, d2, ⟨d3.1, fun n h1 h5 => le_trans hjr (hrM n h1 h5)⟩, d4, d5, fun n hn _ => d6 n hn, ?_⟩ ?_
+    ⟨k, j, d1, d2, ⟨d3.1, fun n h1 h5 => le_trans hjr (hrM n h1 h5)⟩, d4, d5, fun n hn _ => d6 n hn, ?_⟩
+    (hG.rd.frame (fun n _ _ h => hI.held n h) (fun _ => rfl)
+      (fun _ => by rw [List.getD_eq_getElem?_getD]; exact hR0) hG.rd.w) ?_
   · exact ⟨a1, a2, a3, by simp, by simp, fun h => by simp at h, fun h => by simp at h,
       fun _ => ⟨rfl, by show X.val = s.nbackfill + 1; rw [hXv, hNB], hnbr, ⟨hrm, hrM⟩,
         fun hr => ⟨hr, fun h => by simp at h⟩, fun _ => hjr, fun h => by simp at h, fun h => by simp at h,
@@ -786,7 +815,8 @@ theorem G_wck_determine_restart {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z 
       · subst hni; rw [hci, hj]; rfl
       · rw [hc n hni]
     refine G_ckDb hG hi hw hown (fun t ht => ht) hret rfl rfl (guard_others hG.guard hi (by rw [hj]; rfl))
-      ⟨k, j, d1, d2, d3.lockRestart, d4, d5, fun n hn _ => d6 n hn, ?_⟩ ?_
+      ⟨k, j, d1, d2, d3.lockRestart, d4, d5, fun n hn _ => d6 n hn, ?_⟩
+      (hG.rd.lockRestart (sh := s.ck) hW fun n h1 h5 => (hall n h1 h5).2) ?_
     · exact ⟨a1, a2, a3, by simp, by simp, fun h => by simp at h, fun h => by simp at h,
         fun _ => ⟨rfl, b2, b3, b4.lockRestart, fun hr => ⟨(b5 hr).1, fun _ => by simp at hb; exact hb.symm⟩, fun h => by simp at h, fun h => by simp at h,
           fun _ => by simp [hr], fun _ => b9', fun _ => ⟨rfl, hr⟩, fun h => by simp at h⟩⟩
@@ -856,6 +886,12 @@ theorem G_wck_determine_restart {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z 
       (fun _ => .inr ⟨rfl, .inr (by rw [hj]; rfl)⟩)
       ⟨hW, by show (s.ck.marks.mapIdx _).length = 5; simp; exact hM⟩
       (hT := fun x h => h.nu rfl (getD_mapIdx_nu s.marks (fun i => 1 ≤ i && i < jj)))
+      (hmk := fun n hn0 _ hr => by
+        have hjn : jj ≤ n := by
+          by_contra h; exact hr (hfree n (by omega) (by omega)).2
+        show (s.marks.mapIdx _).getD n _ = _
+        simp only [List.getD_eq_getElem?_getD, List.getElem?_mapIdx]
+        cases s.marks[n]? <;> simp [show ¬ n < jj by omega])
 
 theorem G_wck_determine {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .wck c false ret)
@@ -942,7 +978,9 @@ theorem G_wck_finalize {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
       · rfl
       · exact absurd (b8'.2 (by cases hm : cfg.mode <;> simp_all [isTrunc, restarts])) (by simp)
     refine G_ck hG hi hw hown (fun t ht => ht) hret rfl rfl (guard_others hG.guard hi (by rw [hj]; rfl))
-      (fun _ _ _ => ?_) (guard_end hG.guard hi (by rw [hj]; rfl) (by rw [hj]; rfl) rfl rfl)
+      (fun _ _ _ => ?_)
+      (hG.rd.frame (fun _ _ _ _ => rfl) (fun _ => rfl) (fun h => by simp [releaseGuard] at h) hG.rd.w)
+      (guard_end hG.guard hi (by rw [hj]; rfl) (by rw [hj]; rfl) rfl rfl)
     exact ⟨rfl, a3, by simp [newPck], by simp [newPck], fun _ => ⟨by subst h2; rfl, rfl, htr, .inl rfl⟩,
       fun h => absurd h (by simp [newPck])⟩
   · have e : WalCkptCore.step_once walCkInst ⟨.Finalize, cfg, mn, mx, wm, true, rh, res⟩ s.ck =
@@ -964,7 +1002,7 @@ theorem G_wck_finalize {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     have hreq : restarts cfg.mode = true → reqAll cfg.mode = true := by
       intro h; cases hm : cfg.mode <;> simp_all [restarts, reqAll]
     refine G_ckDb hG hi hw hown (fun t ht => ht) hret rfl rfl (guard_others hG.guard hi (by rw [hj]; rfl))
-      ⟨k, j, d1, d2, d3, d4, d5, fun n hn _ => d6 n hn, ?_⟩ ?_
+      ⟨k, j, d1, d2, d3, d4, d5, fun n hn _ => d6 n hn, ?_⟩ hG.rd ?_
     · rw [setCk_ck]
       exact ⟨rfl, a3, by simp [newPck], by simp [newPck], fun h => absurd h (by simp [newPck]),
         fun _ => ⟨fun _ => ⟨by show mx.val ≤ j; omega, fun h0 => by
@@ -1084,7 +1122,9 @@ theorem G_pckDb {sc z} {s : Sys} {B g P} {i c c' ret} (hG : G sc z s B g P)
     wtr := ?_
     oth := ?_
     ops := ?_
-    guard := hG.guard.congr hl hgj hrj rfl rfl (fun _ => rfl) rfl }
+    guard := hG.guard.congr hl hgj hrj rfl rfl (fun _ => rfl) rfl
+    rd := hG.rd.frame (fun _ _ _ _ => rfl)
+      (fun h => absurd (hG.rd.lock (hG.guard.lock.2 ⟨i, hi, by rw [hj]; exact hgh⟩)) h) hG.rd.lock hG.rd.w }
   · rw [hl] at hn
     by_cases hni : n = i
     · subst hni; rw [hci]; exact d7
@@ -1440,7 +1480,8 @@ holds the guard, and the database file holds all frames of the WAL. `J` is the
 new job of `i`, and `wl` is the WAL after the step: as it was or truncated. -/
 theorem G_restart {sc z} {s : Sys} {B g P} {i : Nat} {J : Job} {wl : List Frame}
     (hG : G sc z s B g P) (hi : i < s.conns.length) (hown : ∀ op ∈ s.ops, op.owner ≠ i)
-    (hJ : NJ (B ++ P) [] J) (hg : guardOf (s.conn i).job = true) (hgJ : guardOf J = true)
+    (hJ : NJ (B ++ P) [] J) (hg : guardOf (s.conn i).job = true)
+    (hrs : restartOf (s.conn i).job = true) (hgJ : guardOf J = true)
     (hrJ : restartOf J = false) (hcw : s.ckW = true)
     (hd : s.dbDur = applyTxs z (B ++ P)) (hv : merge s.dbDur s.dbVol = applyTxs z (B ++ P))
     (hinv : ∀ s' : Sys, CkJ s' 0 0 J) (hwl : wl = s.wal ∨ wl = []) :
@@ -1497,7 +1538,16 @@ theorem G_restart {sc z} {s : Sys} {B g P} {i : Nat} {J : Job} {wl : List Frame}
         rw [hwn] at this; cases this
       oth := ?_
       ops := ?_
-      guard := ?_ }
+      guard := ?_
+      rd := by
+        have h0 := hG.rd.lock (hG.guard.lock.2 ⟨i, hi, hg⟩)
+        refine hG.rd.frame (fun n hn h5 hr => absurd (hG.rd.w n (hG.guard.rsl i hi hrs n (by omega) h5)) hr)
+          (fun h => absurd h0 h) (fun _ => h0) (fun n h => ?_)
+        change (unlockRestart (applyRestart s.ck)).slotW.getD n false = true at h
+        rw [unlockRestart_getD] at h
+        by_cases hn : n = 0
+        · subst hn; simp only [↓reduceIte] at h; exact hG.rd.w 0 h
+        · simp [hn] at h }
   · rw [hl] at hn
     by_cases hni : n = i
     · subst hni; rw [hci]; exact hinv _
@@ -1582,7 +1632,7 @@ theorem G_pck_truncWal {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
   subst hx
   simp only [completeP_none]
   refine ⟨B ++ P, s.seq, [], G_restart hG hi hown (RetOk.congr hret fun t ht => by simpa using ht)
-    (by rw [hj]; exact hgh) hgh rfl hcw hd hv (fun _ => ?_) (.inr rfl)⟩
+    (by rw [hj]; exact hgh) (by rw [hj]; exact hrh) hgh rfl hcw hd hv (fun _ => ?_) (.inr rfl)⟩
   refine ⟨a1, a2, by simp, by simp, fun h => ?_, fun _ => ⟨fun h => by simp at h,
     fun h => by simp at h, fun h => by simp at h, fun h => by simp at h, fun _ h => absurd rfl h,
     fun _ => rfl, fun h => by simp at h, fun h => by simp at h⟩⟩
@@ -1686,8 +1736,8 @@ theorem G_pck_finalize {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
   subst hx
   let c1 : PagerCkptCore := ⟨.Finalize, cfg, { w with restart_held := false }, res⟩
   have hG1 := G_restart (J := .pck c1 ret) (wl := s.wal) hG hi hown
-    (RetOk.congr hret fun t ht => by simpa using ht) (by rw [hj]; exact hgh) hgh rfl hcw hd hv
-    (fun _ => ?_) (.inl rfl)
+    (RetOk.congr hret fun t ht => by simpa using ht) (by rw [hj]; exact hgh) (by rw [hj]; exact hrh) hgh
+    rfl hcw hd hv (fun _ => ?_) (.inl rfl)
   · have hc1 := conn_upd_self ({ s.setCk (unlockRestart (applyRestart s.ck)) with wal := s.wal }) i
       (fun k => { k with job := .pck c1 ret }) hi
     have := G_pckFail true hG1 (by rw [length_upd]; exact hi) hw hown

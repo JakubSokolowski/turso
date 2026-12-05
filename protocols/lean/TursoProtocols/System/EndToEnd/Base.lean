@@ -536,6 +536,8 @@ structure G (sc : List (List Tx)) (z : List Nat) (s : Sys) (B : List Tx) (g : Na
   oth : ∀ i < s.conns.length, s.writer ≠ some i → NJob s B P i
   ops : OpsOk s
   guard : Guard s
+  /-- The read slots agree with the active readers. -/
+  rd : RdP s.marks s.nbackfill s.ckptLock s.slotW s.slotR s.rdrs
 
 /-! ## Recovery from the invariant -/
 
@@ -639,7 +641,16 @@ theorem G_init (sc : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat)
           ckw := by simp [init]
           len := by simp [init, restartMarks]
           rd := by simp [init]
-          rsl := by intro i _ h; simp [hj, restartOf] at h } }
+          rsl := by intro i _ h; simp [hj, restartOf] at h }
+      rd :=
+        { ok := by intro d hd; simp only [init, List.mem_map] at hd; obtain ⟨_, -, rfl⟩ := hd; trivial
+          cnt := by
+            intro n hn
+            simp only [init, nOn, List.countP_map]
+            rw [List.countP_eq_zero.mpr (by simp)]
+            rcases n with _ | _ | _ | _ | _ | n <;> simp_all; omega
+          w := by intro n _; rcases n with _ | _ | _ | _ | _ | n <;> simp [init]
+          lock := by simp [init] } }
   · show merge (List.replicate pages 0) (List.replicate pages none) = applyC [] (applyTxs _ [])
     have := merge_none (List.replicate pages 0) (List.replicate pages (none : Option Nat)) (by simp)
     simpa [applyC, applyTxs] using this

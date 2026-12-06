@@ -139,8 +139,39 @@ theorem G_rend {sc z} {s : Sys} {B g P} (hG : G sc z s B g P) (r slot : Nat) {m 
     guard := hG.guard.congr rfl (fun _ => rfl) (fun _ => rfl) rfl rfl (fun _ => rfl) rfl rfl
       (hsr := List.length_modify _ _ _) }
 
+/-- A step of the pager checkpoint core changes no reader. -/
+theorem pckStep_rdrs (s : Sys) (i c ret) : ∀ x ∈ pckStep s i c ret, x.2.rdrs = s.rdrs := by
+  intro x hx
+  unfold pckStep at hx
+  split at hx
+  · simp at hx; subst hx; rfl
+  · simp only [List.mem_append, List.mem_singleton] at hx
+    rcases hx with hx | hx
+    · subst hx; rfl
+    · split at hx
+      · simp at hx; subst hx; rfl
+      · simp at hx
+  all_goals (simp at hx; subst hx; rfl)
+
+/-- A step of the WAL checkpoint core changes no reader. -/
+theorem wckStep_rdrs (o : Opts) (s : Sys) (i c ret) : (wckStep o s i c ret).2.rdrs = s.rdrs := by
+  unfold wckStep
+  split <;> (try simp only [wckEffect]) <;> (repeat' split)
+  all_goals first
+    | rfl
+    | (rename_i h; unfold submitSync at h; split at h <;> cases h; rfl)
+
+/-- The step lemma with the relation of the ghost generations: each step keeps `G`
+for new `B' g' P'`. The earlier generations stay and the current generation only
+grows, or no reader is active before and after the step. -/
+def StepKeepsGh (sc : List (List Tx)) (z : List Nat) : Prop :=
+  ∀ (s : Sys) (B : List Tx) (g : Nat) (P : List Tx) (x : Label × Sys), GateInv s →
+    G sc z s B g P → x ∈ succs gateOpts s → ∃ B' g' P',
+      ((B' = B ∧ P <+: P') ∨ ∀ r, (s.rdr r).st = .idle ∧ (x.2.rdr r).st = .idle) ∧
+      G sc z x.2 B' g' P'
+
 /-- Each step of the gated system keeps `G`. -/
-theorem step_keeps {sc : List (List Tx)} {z : List Nat} (hgd : GoodScripts sc) : StepKeepsG sc z := by
+theorem step_keeps_gh {sc : List (List Tx)} {z : List Nat} (hgd : GoodScripts sc) : StepKeepsGh sc z := by
   intro s B g P x hg hG hx
   unfold succs at hx
   simp only [List.mem_append, List.mem_flatMap, List.mem_range] at hx
@@ -151,8 +182,8 @@ theorem step_keeps {sc : List (List Tx)} {z : List Nat} (hgd : GoodScripts sc) :
     split at hx
     · split at hx
       · simp at hx
-      · rw [List.mem_singleton] at hx; subst hx; exact ⟨B, g, P, G_rbegin hG r hr (by assumption)⟩
-    · rw [List.mem_singleton] at hx; subst hx; exact ⟨B, g, P, G_rend hG r _ hr (by assumption)⟩
+      · rw [List.mem_singleton] at hx; subst hx; exact ⟨B, g, P, .inl ⟨rfl, List.prefix_refl _⟩, G_rbegin hG r hr (by assumption)⟩
+    · rw [List.mem_singleton] at hx; subst hx; exact ⟨B, g, P, .inl ⟨rfl, List.prefix_refl _⟩, G_rend hG r _ hr (by assumption)⟩
   swap
   · generalize hop : s.ops.getD j ⟨0, 0, none⟩ = op at hx
     simp only [gateOpts] at hx
@@ -162,13 +193,13 @@ theorem step_keeps {sc : List (List Tx)} {z : List Nat} (hgd : GoodScripts sc) :
       · by_cases he : s.errs > 0
         · simp only [he, ite_true, List.mem_singleton] at hx
           subst hx
-          exact ⟨B, g, P, G_kfail hG⟩
+          exact ⟨B, g, P, .inl ⟨rfl, List.prefix_refl _⟩, G_kfail hG⟩
         · simp [he] at hx
       · by_cases hgf : (s.ops.all fun x => x.res.isNone) = true
         · by_cases hsf : s.syncFailed = true
           · simp only [hgf, hsf, Bool.not_true, Bool.false_eq_true, ite_false, ite_true, List.mem_singleton] at hx
             subst hx
-            exact ⟨B, g, P, G_deliver false hG hj hop (by simp)⟩
+            exact ⟨B, g, P, .inl ⟨rfl, List.prefix_refl _⟩, G_deliver false hG hj hop (by simp)⟩
           · by_cases hep : s.errPending = true
             · simp only [hgf, hsf, hep, Bool.not_true, Bool.false_eq_true, ite_false, ite_true,
                 List.mem_singleton] at hx
@@ -176,7 +207,7 @@ theorem step_keeps {sc : List (List Tx)} {z : List Nat} (hgd : GoodScripts sc) :
               have hsf' : s.syncFailed = false := by simpa using hsf
               have h := G_kcheck_err hG hj hop
               simp only [hsf'] at h
-              exact ⟨B, g, P, h⟩
+              exact ⟨B, g, P, .inl ⟨rfl, List.prefix_refl _⟩, h⟩
             · simp only [hgf, hsf, hep, Bool.not_true, Bool.false_eq_true, ite_false, ite_true,
                 List.mem_singleton] at hx
               subst hx
@@ -190,12 +221,12 @@ theorem step_keeps {sc : List (List Tx)} {z : List Nat} (hgd : GoodScripts sc) :
               have hep' : s.errPending = false := by simpa using hep
               have h := G_kcheck_ok hgd hG hnl hsf' hj hop
               simp only [hsf', hep'] at h
-              exact ⟨B, g, P, h⟩
+              exact ⟨B, g, P, .inl ⟨rfl, List.prefix_refl _⟩, h⟩
         · simp [hgf] at hx
     · rename_i b hres
       rw [List.mem_singleton] at hx
       subst hx
-      exact ⟨B, g, P, G_deliver b hG hj hop (fun h => h ▸ hres)⟩
+      exact ⟨B, g, P, .inl ⟨rfl, List.prefix_refl _⟩, G_deliver b hG hj hop (fun h => h ▸ hres)⟩
   rcases hjob : (s.conn i).job with _ | ⟨tx, sp, c, _ | _⟩ | ⟨c, _ | _, ret⟩ | ⟨c, ret⟩ <;>
     simp only [hjob] at hx
   · have hw : s.writer ≠ some i := not_writer_of_job hG (by simp [hjob])
@@ -205,7 +236,7 @@ theorem step_keeps {sc : List (List Tx)} {z : List Nat} (hgd : GoodScripts sc) :
       · simp at hx
       · cases hwn : s.writer <;> cases hck : s.ckW <;> simp [hwn, hck] at hx
         subst hx
-        refine ⟨B, g, P, ?_⟩
+        refine ⟨B, g, P, .inl ⟨rfl, List.prefix_refl _⟩, ?_⟩
         show G sc z (beginTx s i tx) B g P
         unfold beginTx
         exact G_begin hG hi hjob hscr hwn hck rfl rfl rfl
@@ -213,21 +244,35 @@ theorem step_keeps {sc : List (List Tx)} {z : List Nat} (hgd : GoodScripts sc) :
       · simp only [hc, ite_true] at hx
         obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hx
         have hjob' : (Sys.conn { s with ckpts := s.ckpts - 1 } i).job = .idle := hjob
-        exact ⟨B, g, P, G_ckptStart (G_frame hG rfl) hi hw hown hm (.inl rfl)
+        exact ⟨B, g, P, .inl ⟨rfl, List.prefix_refl _⟩, G_ckptStart (G_frame hG rfl) hi hw hown hm (.inl rfl)
           (by rw [hjob']; rfl) (by rw [hjob']; rfl)⟩
       · simp [hc] at hx
   · rw [List.mem_singleton] at hx
     subst hx
     by_cases hw : s.writer = some i
-    · obtain ⟨P', h⟩ := G_wcore hgd hG hw hjob
-      exact ⟨B, g, P', h⟩
-    · exact ⟨B, g, P, G_ncore hG hi hw hjob⟩
+    · obtain ⟨P', hp, h⟩ := G_wcore hgd hG hw hjob
+      exact ⟨B, g, P', .inl ⟨rfl, hp⟩, h⟩
+    · exact ⟨B, g, P, .inl ⟨rfl, List.prefix_refl _⟩, G_ncore hG hi hw hjob⟩
   · simp at hx
   · rw [List.mem_singleton] at hx
     subst hx
-    exact G_wckStep hG hi (not_writer_of_job hG (by simp [hjob])) hjob
+    obtain ⟨B', g', P', hgh, h⟩ := G_wckStep hG hi (not_writer_of_job hG (by simp [hjob])) hjob
+    refine ⟨B', g', P', ?_, h⟩
+    rcases hgh with hgh | hgh
+    · exact .inl hgh
+    · exact .inr fun r => ⟨hgh r, by simp only [Sys.rdr, wckStep_rdrs]; exact hgh r⟩
   · simp at hx
-  · exact G_pckStep hG hi (not_writer_of_job hG (by simp [hjob])) hjob x hx
+  · obtain ⟨B', g', P', hgh, h⟩ := G_pckStep hG hi (not_writer_of_job hG (by simp [hjob])) hjob x hx
+    refine ⟨B', g', P', ?_, h⟩
+    rcases hgh with hgh | hgh
+    · exact .inl hgh
+    · exact .inr fun r => ⟨hgh r, by simp only [Sys.rdr, pckStep_rdrs s i c ret x hx]; exact hgh r⟩
+
+/-- The step lemma without the relation of the ghost generations. -/
+theorem step_keeps {sc : List (List Tx)} {z : List Nat} (hgd : GoodScripts sc) : StepKeepsG sc z :=
+  fun s B g P x hg hG hx =>
+    let ⟨B', g', P', _, h⟩ := step_keeps_gh hgd s B g P x hg hG hx
+    ⟨B', g', P', h⟩
 
 /-- With the WAL fsync gate, after a crash at any reachable state with a WAL of
 fewer than 2^32 frames, recovery gives the database after a prefix of the written

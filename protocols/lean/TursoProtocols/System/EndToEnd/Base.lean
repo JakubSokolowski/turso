@@ -659,6 +659,35 @@ theorem G_init (sc : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat)
     rw [init_conn sc pages errs ckpts reads i hi] at ht
     exact ⟨_, List.getElem_mem _, ht⟩
 
+theorem rdr_mem {s : Sys} {r k m sn : Nat} (h : (s.rdr r).st = .active k m sn) : s.rdr r ∈ s.rdrs := by
+  by_cases hr : r < s.rdrs.length
+  · have e : s.rdr r = s.rdrs[r] := by simp [Sys.rdr, List.getD_eq_getElem?_getD, hr]
+    rw [e]; exact List.getElem_mem hr
+  · have e : s.rdr r = ⟨0, .idle⟩ := by simp [Sys.rdr, List.getD_eq_getElem?_getD, hr]
+    rw [e] at h; cases h
+
+/-- In a state of `G`, no reader is active while a connection holds the read
+slots 1..4 for a restart: the restart also holds the guard, which holds read
+slot 0. -/
+theorem G_restart_idle {sc z} {s : Sys} {B g P} (hG : G sc z s B g P) {i : Nat}
+    (hi : i < s.conns.length) (hr : restartOf (s.conn i).job = true) : ∀ r, (s.rdr r).st = .idle := by
+  intro r
+  cases hst : (s.rdr r).st with
+  | idle => rfl
+  | active k m sn =>
+    exfalso
+    obtain ⟨hk, hpos⟩ := hG.rd.held (rdr_mem hst) hst
+    rcases Nat.eq_zero_or_pos k with rfl | hk1
+    · exact hpos (hG.rd.lock (hG.guard.lock.2 ⟨i, hi, hG.guard.rst i hi hr⟩))
+    · exact hpos (hG.rd.w k (hG.guard.rsl i hi hr k hk1 hk))
+
+/-- The ghost generations of `G` across one step from `s`: the earlier generations
+`B` stay and the current generation `P` only grows, or no reader is active in `s`. -/
+def GhStep (s : Sys) (B P B' P' : List Tx) : Prop :=
+  (B' = B ∧ P <+: P') ∨ ∀ r, (s.rdr r).st = .idle
+
+theorem gh_refl {s : Sys} {B P : List Tx} : GhStep s B P B P := .inl ⟨rfl, List.prefix_refl _⟩
+
 /-! ## The end-to-end theorem, given the step lemma -/
 
 /-- The step lemma: each step of the gated system keeps `G`, for some new ghost

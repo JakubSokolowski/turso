@@ -162,7 +162,7 @@ theorem G_publish {sc z} {s : Sys} {B g P} {i tx r} (hG : G sc z s B g P) (hw : 
 /-- One step of the core of the writer keeps `G`. -/
 theorem G_wcore {sc z} {s : Sys} {B g P} {i tx sp c} (hgd : GoodScripts sc) (hG : G sc z s B g P)
     (hw : s.writer = some i) (hj : (s.conn i).job = .core tx sp c false) :
-    ∃ P', G sc z (coreStep gateOpts s i tx sp c).2 B g P' := by
+    ∃ P', P <+: P' ∧ G sc z (coreStep gateOpts s i tx sp c).2 B g P' := by
   obtain ⟨hi, tx', sp', c', b', hj', hin, hst⟩ := hG.wtr i hw
   rw [hj] at hj'
   injection hj' with e1 e2 e3 e4
@@ -180,40 +180,40 @@ theorem G_wcore {sc z} {s : Sys} {B g P} {i tx sp c} (hgd : GoodScripts sc) (hG 
     Eq.trans (lmx_setJ _ i tx _ _ _ (by rw [length_upd]; exact hi)) (lmx_set _ i _ hi)
   cases hst with
   | s1 h1 h2 h3 =>
-    exact ⟨P, by rw [e_s1]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.s2 h1 (hl.trans h2) h3)⟩
+    exact ⟨P, List.prefix_refl _, by rw [e_s1]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.s2 h1 (hl.trans h2) h3)⟩
   | s2 h1 h2 h3 =>
-    refine ⟨P, ?_⟩
+    refine ⟨P, List.prefix_refl _, ?_⟩
     rw [e_s2 _ _ _ (u32_ne0 (fun e => h1 (List.length_eq_zero_iff.1 e)) hb.2.1)]
     exact G_stage hG hw hj hin (by simp [wtop, hj]) (.s3 h1 (hl.trans h2) h3)
   | s3 h1 h2 h3 =>
-    exact ⟨P, by rw [e_s3]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.s4 h1 (hl.trans h2) h3)⟩
-  | s4 h1 h2 h3 => exact ⟨P, G_s4 hgd hG hw hown hin h1 h2 h3⟩
+    exact ⟨P, List.prefix_refl _, by rw [e_s3]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.s4 h1 (hl.trans h2) h3)⟩
+  | s4 h1 h2 h3 => exact ⟨P, List.prefix_refl _, G_s4 hgd hG hw hown hin h1 h2 h3⟩
   | s5 r h1 h2 h3 h4 h5 =>
-    exact ⟨P, by rw [e_s5]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.s6 r h1 (hl.trans h2) h3 h4 h5)⟩
+    exact ⟨P, List.prefix_refl _, by rw [e_s5]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.s6 r h1 (hl.trans h2) h3 h4 h5)⟩
   | s6 r h1 h2 h3 h4 h5 =>
-    exact ⟨P, by
+    exact ⟨P, List.prefix_refl _, by
       rw [e_s6]
       exact G_setg hG1 hw hj hin (fun _ => rfl) (by show wtop _ ≤ wtop (s.conn i); simp [wtop, hj])
         (.s7 r h1 (hl3.trans h3) h4 h5)⟩
   | s7 r h1 h2 h3 h4 =>
-    exact ⟨P, by rw [e_s7]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.s8 r h1 (hl.trans h2) h3 h4)⟩
+    exact ⟨P, List.prefix_refl _, by rw [e_s7]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.s8 r h1 (hl.trans h2) h3 h4)⟩
   | s8 r h1 h2 h3 h4 =>
-    exact ⟨P, by rw [e_s8]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.c1 (hl.trans h2) h3 h4)⟩
+    exact ⟨P, List.prefix_refl _, by rw [e_s8]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.c1 (hl.trans h2) h3 h4)⟩
   | c1 h1 h2 h3 =>
-    exact ⟨P, by rw [e_c1]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.c2 (hl.trans h1) h2 h3)⟩
+    exact ⟨P, List.prefix_refl _, by rw [e_c1]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.c2 (hl.trans h1) h2 h3)⟩
   | c2 h1 h2 h3 =>
-    exact ⟨P, by rw [e_c2]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.c3 (hl.trans h1) h2 h3)⟩
+    exact ⟨P, List.prefix_refl _, by rw [e_c2]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.c3 (hl.trans h1) h2 h3)⟩
   | c3 h1 h2 h3 =>
-    exact ⟨P, by rw [e_c3]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.c4 (hl.trans h1) h2 h3)⟩
+    exact ⟨P, List.prefix_refl _, by rw [e_c3]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.c4 (hl.trans h1) h2 h3)⟩
   | c4 h1 h2 h3 =>
-    refine ⟨P, ?_⟩
+    refine ⟨P, List.prefix_refl _, ?_⟩
     rw [e_c4 _ _ _ (u32_ne0 (fun e => hb.1 (List.length_eq_zero_iff.1 e)) hb.2.2)]
     exact G_stage hG hw hj hin (by simp [wtop, hj]) (.c5 (hl.trans h1) h2 h3)
-  | c5 h1 h2 h3 => exact ⟨P, G_c5 hgd hG hw hown hin h1 h2 h3⟩
+  | c5 h1 h2 h3 => exact ⟨P, List.prefix_refl _, G_c5 hgd hG hw hown hin h1 h2 h3⟩
   | c6 r h1 h2 h3 h4 =>
-    exact ⟨P, by rw [e_c6]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.c7 r (hl.trans h1) h2 h3 h4)⟩
+    exact ⟨P, List.prefix_refl _, by rw [e_c6]; exact G_stage hG hw hj hin (by simp [wtop, hj]) (.c7 r (hl.trans h1) h2 h3 h4)⟩
   | c7 r h1 h2 h3 h4 =>
-    refine ⟨P, ?_⟩
+    refine ⟨P, List.prefix_refl _, ?_⟩
     cases hsf : s.syncFailed
     · rw [e_c7 _ _ _ _ hsf]
       have hA := G_stage hG hw hj hin (by simp [wtop, hj]) (.c8 r (hl.trans h1) h2 (h4 hsf))
@@ -223,32 +223,32 @@ theorem G_wcore {sc z} {s : Sys} {B g P} {i tx sp c} (hgd : GoodScripts sc) (hG 
     · rw [e_c7f _ _ _ _ hsf]
       exact G_stage hG hw hj hin (by simp [wtop, hj]) (.c13 r _ hsf)
   | c9 r h1 h2 h3 h4 =>
-    refine ⟨P, ?_⟩
+    refine ⟨P, List.prefix_refl _, ?_⟩
     rw [e_c9]
     have hcu : ({ s with cur := i } : Sys).conn i = s.conn i := rfl
     exact G_setg hG1 hw hj hin (fun _ => rfl) (by simp [wtop, hj, hcu])
       (.c11 r ((hl2 (g := fun k => { k with dirty := false }) fun _ => rfl).trans h1) h2 h3 h4)
   | c10 r e h1 =>
-    refine ⟨P, ?_⟩
+    refine ⟨P, List.prefix_refl _, ?_⟩
     rw [e_c10]
     have hG2 : G sc z { s with cur := i, syncFailed := true } B g P :=
       G_ops hG (fun _ => rfl) rfl (hG.ops.congr rfl rfl (fun _ _ => rfl) rfl rfl id)
     have hcu : ({ s with cur := i, syncFailed := true } : Sys).conn i = s.conn i := rfl
     exact G_set hG2 hw hj hin (by simp [wtop, hj, hcu]) (.c13 r _ rfl)
   | c11 r h1 h2 h3 h4 =>
-    exact ⟨P, by
+    exact ⟨P, List.prefix_refl _, by
       rw [e_c11]
       exact G_setg hG1 hw hj hin (fun _ => rfl) (by show wtop _ ≤ wtop (s.conn i); simp [wtop, hj])
         (.c12 r (hl3.trans h2) h3 h4)⟩
-  | c12 r h1 h2 h3 => exact ⟨_, by rw [e_c12]; exact G_publish hG hw hown hin hb.1 hj h1 h2 h3⟩
+  | c12 r h1 h2 h3 => exact ⟨_, List.prefix_append _ _, by rw [e_c12]; exact G_publish hG hw hown hin hb.1 hj h1 h2 h3⟩
   | c13 r e h1 =>
-    refine ⟨P, ?_⟩
+    refine ⟨P, List.prefix_refl _, ?_⟩
     rw [e_c13]
     exact G_release (s := { s with cur := i }) hG1 hi hw hown
       (fun h => absurd (h1.symm.trans h) (by decide)) (fun _ h => List.mem_of_mem_drop h) trivial
       (fun _ _ => trivial) rfl rfl
   | c14 r h1 h2 =>
-    refine ⟨P, ?_⟩
+    refine ⟨P, List.prefix_refl _, ?_⟩
     rw [e_c14]
     exact G_release (s := { s with cur := i }) hG1 hi hw hown (fun _ => h2) (fun _ h => h)
       ⟨List.mem_append_right _ h1, rfl, rfl, .d1 _ _⟩ (fun _ _ => trivial) rfl rfl

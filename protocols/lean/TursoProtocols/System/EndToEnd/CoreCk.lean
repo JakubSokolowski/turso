@@ -267,9 +267,9 @@ theorem wckInv_det {s : Sys} {k j : Nat} {c : WalCkptCore} (h : WckInv s k j c f
 theorem G_wck_backfill {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .wck c false ret)
     (hp : c.phase = .AwaitBackfill) :
-    ∃ B' g' P', G sc z (wckStep gateOpts s i c ret).2 B' g' P' := by
+    ∃ B' g' P', GhStep s B P B' P' ∧ G sc z (wckStep gateOpts s i c ret).2 B' g' P' := by
   obtain ⟨hown, hret, k, j, -, -, -, hinv⟩ := wck_job hG hi hw hj
-  refine ⟨B, g, P, ?_⟩
+  refine ⟨B, g, P, gh_refl, ?_⟩
   obtain ⟨-, -, -, -, -, -, -, a8⟩ := hinv
   obtain ⟨hgh, -, -, -, -, -, -, -, -, hrh, -⟩ := a8 (by rw [hp]; simp)
   rcases c with ⟨ph, cfg, mn, mx, wm, gh, rh, res⟩
@@ -425,12 +425,12 @@ set_option maxHeartbeats 1000000 in
 theorem G_wck_start {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .wck c false ret)
     (hp : c.phase = .Start) :
-    ∃ B' g' P', G sc z (wckStep gateOpts s i c ret).2 B' g' P' := by
+    ∃ B' g' P', GhStep s B P B' P' ∧ G sc z (wckStep gateOpts s i c ret).2 B' g' P' := by
   obtain ⟨hown, hret, -⟩ := wck_job hG hi hw hj
   obtain ⟨k, j, d1, d2, d3, d4, d5, d6⟩ := hG.db
   have hinv := d6 i hi
   rw [hj] at hinv
-  refine ⟨B, g, P, ?_⟩
+  refine ⟨B, g, P, gh_refl, ?_⟩
   obtain ⟨a1, a2, a3, -, -, -, a7, -⟩ := hinv
   rcases c with ⟨ph, cfg, mn, mx, wm, gh, rh, res⟩
   obtain ⟨hres, hgh, hrh⟩ := a7 hp
@@ -613,9 +613,9 @@ theorem G_wck_start {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
 theorem G_wck_pages {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .wck c false ret)
     (hp : c.phase = .AwaitPages) :
-    ∃ B' g' P', G sc z (wckStep gateOpts s i c ret).2 B' g' P' := by
+    ∃ B' g' P', GhStep s B P B' P' ∧ G sc z (wckStep gateOpts s i c ret).2 B' g' P' := by
   obtain ⟨hown, hret, k, j, -, -, -, hinv⟩ := wck_job hG hi hw hj
-  refine ⟨B, g, P, ?_⟩
+  refine ⟨B, g, P, gh_refl, ?_⟩
   obtain ⟨hso, -, -, -, -, -, -, a8⟩ := hinv
   obtain ⟨hgh, -, -, -, -, -, -, -, -, hrh, -⟩ := a8 (by rw [hp]; simp)
   have hbf := G_bf hG hi hw hj (.inl hp)
@@ -671,9 +671,9 @@ theorem G_wck_pages {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
 theorem G_wck_syncWal {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .wck c false ret)
     (hp : c.phase = .AwaitSyncWal) :
-    ∃ B' g' P', G sc z (wckStep gateOpts s i c ret).2 B' g' P' := by
+    ∃ B' g' P', GhStep s B P B' P' ∧ G sc z (wckStep gateOpts s i c ret).2 B' g' P' := by
   obtain ⟨hown, hret, k, j, -, -, -, hinv⟩ := wck_job hG hi hw hj
-  refine ⟨B, g, P, ?_⟩
+  refine ⟨B, g, P, gh_refl, ?_⟩
   obtain ⟨-, -, -, -, -, -, -, a8⟩ := hinv
   obtain ⟨hgh, -, -, -, -, -, -, -, -, hrh, -⟩ := a8 (by rw [hp]; simp)
   have hbf := G_bf hG hi hw hj (.inr hp)
@@ -764,12 +764,12 @@ the restart lock (`lock_restart`, a loop over the read slots). -/
 theorem G_wck_determine_restart {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .wck c false ret)
     (hp : c.phase = .DetermineResult) (hr : restarts c.cfg.mode = true) :
-    ∃ B' g' P', G sc z (wckStep gateOpts s i c ret).2 B' g' P' := by
+    ∃ B' g' P', GhStep s B P B' P' ∧ G sc z (wckStep gateOpts s i c ret).2 B' g' P' := by
   obtain ⟨hown, hret, -⟩ := wck_job hG hi hw hj
   obtain ⟨k, j, d1, d2, d3, d4, d5, d6⟩ := hG.db
   have hinv := d6 i hi
   rw [hj] at hinv
-  refine ⟨B, g, P, ?_⟩
+  refine ⟨B, g, P, gh_refl, ?_⟩
   obtain ⟨a1, a2, a3, -, -, -, -, a8⟩ := hinv
   obtain ⟨hgh, b2, b3, b4, b5, -, -, -, b9, b10, -⟩ := a8 (by rw [hp]; simp)
   rcases c with ⟨ph, cfg, mn, mx, wm, gh, rh, res⟩
@@ -896,12 +896,12 @@ theorem G_wck_determine_restart {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z 
 theorem G_wck_determine {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .wck c false ret)
     (hp : c.phase = .DetermineResult) :
-    ∃ B' g' P', G sc z (wckStep gateOpts s i c ret).2 B' g' P' := by
+    ∃ B' g' P', GhStep s B P B' P' ∧ G sc z (wckStep gateOpts s i c ret).2 B' g' P' := by
   cases hr : restarts c.cfg.mode
   swap
   · exact G_wck_determine_restart hG hi hw hj hp hr
   obtain ⟨hown, hret, k, j, -, -, -, hinv⟩ := wck_job hG hi hw hj
-  refine ⟨B, g, P, ?_⟩
+  refine ⟨B, g, P, gh_refl, ?_⟩
   obtain ⟨-, -, -, -, -, -, -, a8⟩ := hinv
   obtain ⟨hgh, -, -, -, -, -, -, -, -, hrh, -⟩ := a8 (by rw [hp]; simp)
   rcases c with ⟨ph, cfg, mn, mx, wm, gh, rh, res⟩
@@ -946,12 +946,12 @@ theorem bf_ok (mx bm : U64) : ∃ bf : U64, (if bm.val < mx.val then mx - bm els
 theorem G_wck_finalize {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .wck c false ret)
     (hp : c.phase = .Finalize) :
-    ∃ B' g' P', G sc z (wckStep gateOpts s i c ret).2 B' g' P' := by
+    ∃ B' g' P', GhStep s B P B' P' ∧ G sc z (wckStep gateOpts s i c ret).2 B' g' P' := by
   obtain ⟨hown, hret, -⟩ := wck_job hG hi hw hj
   obtain ⟨k, j, d1, d2, d3, d4, d5, d6⟩ := hG.db
   have hinv := d6 i hi
   rw [hj] at hinv
-  refine ⟨B, g, P, ?_⟩
+  refine ⟨B, g, P, gh_refl, ?_⟩
   obtain ⟨a1, -, a3, -, -, -, -, a8⟩ := hinv
   obtain ⟨hgh, b2, b3, b4, b5, -, -, b8, b9, b10, -⟩ := a8 (by rw [hp]; simp)
   rcases c with ⟨ph, cfg, mn, mx, wm, gh, rh, res⟩
@@ -1022,7 +1022,7 @@ theorem G_wck_finalize {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
 /-- One step of the WAL checkpoint core keeps `G`. -/
 theorem G_wckStep {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .wck c false ret) :
-    ∃ B' g' P', G sc z (wckStep gateOpts s i c ret).2 B' g' P' := by
+    ∃ B' g' P', GhStep s B P B' P' ∧ G sc z (wckStep gateOpts s i c ret).2 B' g' P' := by
   obtain ⟨-, -, -, -, -, -, -, -, -, -, a4, a5, -⟩ := wck_job hG hi hw hj
   cases hp : c.phase
   · exact G_wck_start hG hi hw hj hp
@@ -1186,7 +1186,7 @@ theorem G_pckSync {sc z} {s : Sys} {B g P} {i c ret cfg w} (hG : G sc z s B g P)
       ok (some (.Emit .SyncDb), ⟨.AwaitSyncDb, cfg, w, none⟩, s.ck))
     (hinv : ∀ k j, k ≤ j → PckInv s k j c →
       PckInv s j j ⟨.AwaitSyncDb, cfg, w, some .Ok⟩ ∧ PckInv s k k ⟨.AwaitSyncDb, cfg, w, some .Err⟩) :
-    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', G sc z x.2 B' g' P' := by
+    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', GhStep s B P B' P' ∧ G sc z x.2 B' g' P' := by
   obtain ⟨hown, hret, k, j, d1, d2, d3, d4, d5, hinv0⟩ := pck_job hG hi hw hj
   obtain ⟨hok, herr⟩ := hinv k j d2 hinv0
   intro x hx
@@ -1195,14 +1195,14 @@ theorem G_pckSync {sc z} {s : Sys} {B g P} {i c ret cfg w} (hG : G sc z s B g P)
   have hl1 : (s.dbDur.zipWith (fun d v => v.getD d) s.dbVol).length = s.dbDur.length := by
     simp [List.length_zipWith, hG.vlen]
   rcases hx with rfl | hx
-  · refine ⟨B, g, P, G_pckDb hG hi hw hown hret hj hgh hgw hrw _ _ s.errs s.nbackfill
+  · refine ⟨B, g, P, gh_refl, G_pckDb hG hi hw hown hret hj hgh hgw hrw _ _ s.errs s.nbackfill
       (by rw [hl1]; simp [hG.vlen]) ⟨j, j, le_trans d1 d2, le_refl _, d3, d5, ?_, hok⟩⟩
     show merge (merge s.dbDur s.dbVol) _ = _
     rw [merge_none _ _ (by simp only [merge]; rw [hl1, hG.vlen]), d5]
   · by_cases hlt : s.errs > 0
     · rw [ite_cond_eq_true _ _ (eq_true hlt), List.mem_singleton] at hx
       subst hx
-      refine ⟨B, g, P, G_pckDb hG hi hw hown hret hj hgh hgw hrw _ _ (s.errs - 1) s.nbackfill
+      refine ⟨B, g, P, gh_refl, G_pckDb hG hi hw hown hret hj hgh hgw hrw _ _ (s.errs - 1) s.nbackfill
         (by simp [hG.vlen]) ⟨k, k, d1, le_refl _, d3.mono d2, d4, ?_, herr⟩⟩
       rw [merge_none _ _ hG.vlen.symm, d4]
     · rw [ite_cond_eq_false _ _ (eq_false hlt)] at hx; cases hx
@@ -1213,18 +1213,18 @@ theorem G_pckErr {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hgh : c.wal.guard_held = true)
     (he : ∃ c', PagerCkptCore.step_once pagerCkInst c s.ck =
       ok (some (.Failed .Io), c', releaseGuard (unlockRestart s.ck))) :
-    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', G sc z x.2 B' g' P' := by
+    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', GhStep s B P B' P' ∧ G sc z x.2 B' g' P' := by
   obtain ⟨hown, hret, -⟩ := pck_job hG hi hw hj
   obtain ⟨c', e⟩ := he
   intro x hx
   simp only [pckStep, e, Result.match.ok, List.mem_singleton] at hx
   subst hx
-  exact ⟨B, g, P, G_pckFail false hG hi hw hown hret (by rw [hj]; exact hgh)⟩
+  exact ⟨B, g, P, gh_refl, G_pckFail false hG hi hw hown hret (by rw [hj]; exact hgh)⟩
 
 theorem G_pck_start {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .pck c ret)
     (hp : c.phase = .Start) :
-    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', G sc z x.2 B' g' P' := by
+    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', GhStep s B P B' P' ∧ G sc z x.2 B' g' P' := by
   obtain ⟨-, -, k, j, -, -, -, -, -, hinv⟩ := pck_job hG hi hw hj
   rcases c with ⟨ph, cfg, w, res⟩
   simp only at hp
@@ -1239,7 +1239,7 @@ theorem G_pck_start {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     intro x hx
     simp only [pckStep, e, Result.match.ok, List.mem_singleton, setCk_ck] at hx
     subst hx
-    refine ⟨B, g, P, G_pckUpd hG hi hw hj rfl rfl fun k j h => ?_⟩
+    refine ⟨B, g, P, gh_refl, G_pckUpd hG hi hw hj rfl rfl fun k j h => ?_⟩
     obtain ⟨a1, a2, -, -, a5, -⟩ := h
     refine ⟨a1, a2, by simp, by simp, fun h => ?_, fun h => ?_⟩
     · obtain ⟨b1, b2, b3, -⟩ := a5 h; exact ⟨b1, b2, b3, .inr rfl⟩
@@ -1255,7 +1255,7 @@ theorem G_pck_start {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
       intro x hx
       simp only [pckStep, e, Result.match.ok, List.mem_singleton, setCk_ck, completeP_none] at hx
       subst hx
-      refine ⟨B, g, P, G_pckUpd hG hi hw hj rfl rfl fun k j h => ?_⟩
+      refine ⟨B, g, P, gh_refl, G_pckUpd hG hi hw hj rfl rfl fun k j h => ?_⟩
       obtain ⟨a1, a2, -, -, -, a6⟩ := h
       obtain ⟨b1, -, -, b4, b5, -, -⟩ := a6 hgh
       refine ⟨a1, a2, by simp, by simp, fun h => ?_, fun _ => ⟨fun _ => b1 (.inl rfl),
@@ -1276,7 +1276,7 @@ theorem G_pck_start {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
         intro x hx
         simp only [pckStep, e, Result.match.ok, List.mem_singleton, setCk_ck] at hx
         subst hx
-        exact ⟨B, g, P, G_pckUpd hG hi hw hj rfl rfl fun k j h =>
+        exact ⟨B, g, P, gh_refl, G_pckUpd hG hi hw hj rfl rfl fun k j h =>
           pckInv_after h hgh (.inr rfl) (((h.2.2.2.2.2 hgh).1 (.inl rfl)).2 hb)
             (fun _ h => by cases h) (fun h => by cases h)⟩
       · have hbf' : w.backfilled ≠ 0#u64 := by intro h; apply hb; scalar_tac
@@ -1290,7 +1290,7 @@ theorem G_pck_start {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
 theorem G_pck_truncDb {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .pck c ret)
     (hp : c.phase = .AwaitTruncateDb) :
-    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', G sc z x.2 B' g' P' := by
+    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', GhStep s B P B' P' ∧ G sc z x.2 B' g' P' := by
   obtain ⟨-, -, k, j, -, -, -, -, -, hinv⟩ := pck_job hG hi hw hj
   have hgh := pckInv_guard hinv (by rw [hp]; simp) (by rw [hp]; simp)
   rcases c with ⟨ph, cfg, w, res⟩
@@ -1303,7 +1303,7 @@ theorem G_pck_truncDb {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
         core.option.Option.expect]
     intro x hx
     simp only [pckStep, e, Result.match.fail, List.mem_singleton] at hx
-    subst hx; exact ⟨B, g, P, hG⟩
+    subst hx; exact ⟨B, g, P, gh_refl, hG⟩
   · have e : PagerCkptCore.step_once pagerCkInst ⟨.AwaitTruncateDb, cfg, w, some .Ok⟩ s.ck =
         ok (some (.Emit .SyncDb), ⟨.AwaitSyncDb, cfg, w, none⟩, s.ck) := by
       simp [PagerCkptCore.step_once, PagerCkptCore.take_result, core.option.Option.take,
@@ -1317,7 +1317,7 @@ theorem G_pck_truncDb {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
 theorem G_pck_syncDb {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .pck c ret)
     (hp : c.phase = .AwaitSyncDb) :
-    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', G sc z x.2 B' g' P' := by
+    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', GhStep s B P B' P' ∧ G sc z x.2 B' g' P' := by
   obtain ⟨-, -, k, j, -, -, -, -, -, hinv⟩ := pck_job hG hi hw hj
   have hgh := pckInv_guard hinv (by rw [hp]; simp) (by rw [hp]; simp)
   rcases c with ⟨ph, cfg, w, res⟩
@@ -1330,7 +1330,7 @@ theorem G_pck_syncDb {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
         core.option.Option.expect]
     intro x hx
     simp only [pckStep, e, Result.match.fail, List.mem_singleton] at hx
-    subst hx; exact ⟨B, g, P, hG⟩
+    subst hx; exact ⟨B, g, P, gh_refl, hG⟩
   · have b2 : ∀ k j, PckInv s k j ⟨.AwaitSyncDb, cfg, w, some .Ok⟩ → w.total.val ≤ k :=
       fun k j h => (h.2.2.2.2.2 hgh).2.1 rfl rfl
     by_cases hpp : w.backfilled.val ≠ 0 ∧ restarts cfg.mode = false
@@ -1341,7 +1341,7 @@ theorem G_pck_syncDb {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
       intro x hx
       simp only [pckStep, e, Result.match.ok, List.mem_singleton, setCk_ck, completeP_none] at hx
       subst hx
-      refine ⟨B, g, P, G_pckUpd hG hi hw hj rfl rfl fun k j h => ?_⟩
+      refine ⟨B, g, P, gh_refl, G_pckUpd hG hi hw hj rfl rfl fun k j h => ?_⟩
       have hk := b2 k j h
       obtain ⟨a1, a2, -, -, -, a6⟩ := h
       obtain ⟨-, -, -, b4, b5, -, -⟩ := a6 hgh
@@ -1356,11 +1356,11 @@ theorem G_pck_syncDb {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
           (q = .TruncateWal → isTrunc cfg.mode = true) →
           PagerCkptCore.step_once pagerCkInst ⟨.AwaitSyncDb, cfg, w, some .Ok⟩ s.ck =
             ok (none, ⟨q, cfg, w, none⟩, s.ck) →
-          ∀ x ∈ pckStep s i ⟨.AwaitSyncDb, cfg, w, some .Ok⟩ ret, ∃ B' g' P', G sc z x.2 B' g' P' := by
+          ∀ x ∈ pckStep s i ⟨.AwaitSyncDb, cfg, w, some .Ok⟩ ret, ∃ B' g' P', GhStep s B P B' P' ∧ G sc z x.2 B' g' P' := by
         intro q hq htr e x hx
         simp only [pckStep, e, Result.match.ok, List.mem_singleton, setCk_ck] at hx
         subst hx
-        exact ⟨B, g, P, G_pckUpd hG hi hw hj rfl rfl fun k j h => pckInv_after h hgh hq (b2 k j h)
+        exact ⟨B, g, P, gh_refl, G_pckUpd hG hi hw hj rfl rfl fun k j h => pckInv_after h hgh hq (b2 k j h)
           (fun hr _ => (h.2.2.2.2.2 hgh).2.2.2.2.1 hr (by simp) (by simp)) htr⟩
       have hbr : w.backfilled = 0#u64 ∨ restarts cfg.mode = true := by
         rcases not_and_or.mp hpp with h | h
@@ -1392,7 +1392,7 @@ theorem G_pck_syncDb {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
 theorem G_pck_proof {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .pck c ret)
     (hp : c.phase = .AwaitProof) :
-    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', G sc z x.2 B' g' P' := by
+    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', GhStep s B P B' P' ∧ G sc z x.2 B' g' P' := by
   obtain ⟨-, -, k, j, -, -, -, -, -, hinv⟩ := pck_job hG hi hw hj
   have hgh := pckInv_guard hinv (by rw [hp]; simp) (by rw [hp]; simp)
   rcases c with ⟨ph, cfg, w, res⟩
@@ -1405,7 +1405,7 @@ theorem G_pck_proof {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
         core.option.Option.expect]
     intro x hx
     simp only [pckStep, e, Result.match.fail, List.mem_singleton] at hx
-    subst hx; exact ⟨B, g, P, hG⟩
+    subst hx; exact ⟨B, g, P, gh_refl, hG⟩
   · obtain ⟨hown, hret, k, j, d1, d2, d3, d4, d5, hinv⟩ := pck_job hG hi hw hj
     have b3 : w.total.val ≤ k := (hinv.2.2.2.2.2 hgh).2.2.1 rfl
     by_cases hc : w.total.val ≤ w.wal_max.val ∧ s.nbackfill ≤ w.total.val ∧
@@ -1415,7 +1415,7 @@ theorem G_pck_proof {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
           PagerCkptCore.step_once pagerCkInst ⟨.AwaitProof, cfg, w, some .Ok⟩ s.ck =
             ok (none, ⟨q, cfg, w, none⟩,
               ⟨s.maxFrame, w.total.val, s.writer, s.ckptLock, s.ckW, s.marks, s.slotW, s.slotR⟩) →
-          ∀ x ∈ pckStep s i ⟨.AwaitProof, cfg, w, some .Ok⟩ ret, ∃ B' g' P', G sc z x.2 B' g' P' := by
+          ∀ x ∈ pckStep s i ⟨.AwaitProof, cfg, w, some .Ok⟩ ret, ∃ B' g' P', GhStep s B P B' P' ∧ G sc z x.2 B' g' P' := by
         intro q hq htr e x hx
         simp only [pckStep, e, Result.match.ok, List.mem_singleton] at hx
         subst hx
@@ -1423,7 +1423,7 @@ theorem G_pck_proof {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
           s.errs w.total.val
           hG.vlen ⟨k, j, b3, d2, d3, d4, d5, pckInv_after hinv hgh hq b3
             (fun hr _ => (hinv.2.2.2.2.2 hgh).2.2.2.2.1 hr (by simp) (by simp)) htr⟩
-        exact ⟨B, g, P, this⟩
+        exact ⟨B, g, P, gh_refl, this⟩
       cases ht : isTrunc cfg.mode
       · refine fin .Finalize (.inr rfl) (fun h => by cases h) ?_
         simp [PagerCkptCore.step_once, PagerCkptCore.take_result, core.option.Option.take,
@@ -1447,7 +1447,7 @@ theorem G_pck_proof {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
       obtain ⟨er, e⟩ := e
       intro x hx
       simp only [pckStep, e, Result.match.fail, List.mem_singleton] at hx
-      subst hx; exact ⟨B, g, P, hG⟩
+      subst hx; exact ⟨B, g, P, gh_refl, hG⟩
   · exact G_pckErr hG hi hw hj hgh (by
       cases hrh : w.restart_held <;>
         simp [PagerCkptCore.step_once, PagerCkptCore.take_result, core.option.Option.take,
@@ -1608,7 +1608,7 @@ theorem G_restart {sc z} {s : Sys} {B g P} {i : Nat} {J : Job} {wl : List Frame}
 theorem G_pck_truncWal {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .pck c ret)
     (hp : c.phase = .TruncateWal) :
-    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', G sc z x.2 B' g' P' := by
+    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', GhStep s B P B' P' ∧ G sc z x.2 B' g' P' := by
   obtain ⟨hown, hret, k, j, d1, d2, d3, d4, d5, hinv⟩ := pck_job hG hi hw hj
   have hgh := pckInv_guard hinv (by rw [hp]; simp) (by rw [hp]; simp)
   obtain ⟨a1, a2, -, -, -, a6⟩ := hinv
@@ -1631,7 +1631,7 @@ theorem G_pck_truncWal {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
   simp only [pckStep, e, Result.match.ok, List.mem_singleton] at hx
   subst hx
   simp only [completeP_none]
-  refine ⟨B ++ P, s.seq, [], G_restart hG hi hown (RetOk.congr hret fun t ht => by simpa using ht)
+  refine ⟨B ++ P, s.seq, [], .inr (G_restart_idle hG hi (by rw [hj]; exact hrh)), G_restart hG hi hown (RetOk.congr hret fun t ht => by simpa using ht)
     (by rw [hj]; exact hgh) (by rw [hj]; exact hrh) hgh rfl hcw hd hv (fun _ => ?_) (.inr rfl)⟩
   refine ⟨a1, a2, by simp, by simp, fun h => ?_, fun _ => ⟨fun h => by simp at h,
     fun h => by simp at h, fun h => by simp at h, fun h => by simp at h, fun _ h => absurd rfl h,
@@ -1642,7 +1642,7 @@ theorem G_pck_truncWal {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
 theorem G_pck_awaitTruncWal {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .pck c ret)
     (hp : c.phase = .AwaitTruncateWal) :
-    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', G sc z x.2 B' g' P' := by
+    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', GhStep s B P B' P' ∧ G sc z x.2 B' g' P' := by
   obtain ⟨hown, hret, k, j, -, -, -, -, -, hinv⟩ := pck_job hG hi hw hj
   obtain ⟨a1, a2, -, -, a5, a6⟩ := hinv
   have hgh : c.wal.guard_held = true := by
@@ -1657,7 +1657,7 @@ theorem G_pck_awaitTruncWal {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B 
   simp only at hp
   subst hp
   intro x hx
-  refine ⟨B, g, P, ?_⟩
+  refine ⟨B, g, P, gh_refl, ?_⟩
   rcases res with _ | _ | _
   · have e : PagerCkptCore.step_once pagerCkInst ⟨.AwaitTruncateWal, cfg, w, none⟩ s.ck = fail .panic := by
       simp [PagerCkptCore.step_once, PagerCkptCore.take_result, core.option.Option.take,
@@ -1694,7 +1694,7 @@ theorem G_pck_awaitTruncWal {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B 
 theorem G_pck_finalize {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .pck c ret)
     (hp : c.phase = .Finalize) :
-    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', G sc z x.2 B' g' P' := by
+    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', GhStep s B P B' P' ∧ G sc z x.2 B' g' P' := by
   obtain ⟨hown, hret, k, j, d1, d2, d3, d4, d5, hinv⟩ := pck_job hG hi hw hj
   obtain ⟨a1, a2, -, -, a5, a6⟩ := hinv
   rcases c with ⟨ph, cfg, w, res⟩
@@ -1708,7 +1708,7 @@ theorem G_pck_finalize {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
       simp [PagerCkptCore.step_once, PagerCkptCore.finish_restart, hrh, hgh]
     simp only [pckStep, e, Result.match.ok, List.mem_singleton, setCk_ck] at hx
     subst hx
-    refine ⟨B, g, P, G_upd hG hi hw hown (fun t ht => ht) ?_ ?_ ?_ ?_⟩
+    refine ⟨B, g, P, gh_refl, G_upd hG hi hw hown (fun t ht => ht) ?_ ?_ ?_ ?_⟩
     · rcases hret with rfl | ⟨tx, rg, pg, htx, rfl⟩
       · exact True.intro
       · exact ⟨htx, rfl, rfl, by rw [complete_none _ rfl]; exact .d2 _ _ _⟩
@@ -1722,7 +1722,7 @@ theorem G_pck_finalize {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
       simp [PagerCkptCore.step_once, PagerCkptCore.finish_restart, pagerCkInst, hrh, hgh]
     simp only [pckStep, e, Result.match.ok, List.mem_singleton] at hx
     subst hx
-    exact ⟨B, g, P, G_pckFail true hG hi hw hown hret (by rw [hj]; exact hgh)⟩
+    exact ⟨B, g, P, gh_refl, G_pckFail true hG hi hw hown hret (by rw [hj]; exact hgh)⟩
   obtain ⟨-, -, -, b4, -⟩ := a6 hgh
   obtain ⟨hmf, hcw, -, hk⟩ := b4 hrh
   have hk' := hk (.inr rfl)
@@ -1742,7 +1742,7 @@ theorem G_pck_finalize {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
       (fun k => { k with job := .pck c1 ret }) hi
     have := G_pckFail true hG1 (by rw [length_upd]; exact hi) hw hown
       (RetOk.congr hret fun t ht => by simpa using ht) (by rw [hc1]; exact hgh)
-    refine ⟨B ++ P, s.seq, [], ?_⟩
+    refine ⟨B ++ P, s.seq, [], .inr (G_restart_idle hG hi (by rw [hj]; exact hrh)), ?_⟩
     show G sc z (ckptEnd (s.setCk (releaseGuard (unlockRestart (unlockRestart (applyRestart s.ck)))))
       i ret true) _ _ _
     rw [← ckptEnd_restart s i ret true (unlockRestart (applyRestart s.ck))
@@ -1758,7 +1758,7 @@ theorem G_pck_finalize {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
 /-- One step of the pager checkpoint core keeps `G`. -/
 theorem G_pckStep {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .pck c ret) :
-    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', G sc z x.2 B' g' P' := by
+    ∀ x ∈ pckStep s i c ret, ∃ B' g' P', GhStep s B P B' P' ∧ G sc z x.2 B' g' P' := by
   obtain ⟨k, j, -, -, -, -, -, d6⟩ := hG.db
   have hinv : PckInv s k j c := by have := d6 i hi; rw [hj] at this; exact this
   obtain ⟨-, -, a3, a4, -⟩ := hinv

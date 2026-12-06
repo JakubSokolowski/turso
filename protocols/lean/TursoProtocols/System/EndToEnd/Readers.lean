@@ -21,46 +21,10 @@ open turso_protocols
 namespace TursoProtocols.System.EndToEnd
 open TursoProtocols.System TursoProtocols.System.Durability
 
-theorem rdr_mem {s : Sys} {r k m sn : Nat} (h : (s.rdr r).st = .active k m sn) : s.rdr r ∈ s.rdrs := by
-  by_cases hr : r < s.rdrs.length
-  · have e : s.rdr r = s.rdrs[r] := by simp [Sys.rdr, List.getD_eq_getElem?_getD, hr]
-    rw [e]; exact List.getElem_mem hr
-  · have e : s.rdr r = ⟨0, .idle⟩ := by simp [Sys.rdr, List.getD_eq_getElem?_getD, hr]
-    rw [e] at h; cases h
-
 theorem conn_job_of_ne_idle {s : Sys} {i : Nat} (h : (s.conn i).job ≠ .idle) : i < s.conns.length := by
   by_contra hi
   apply h
   simp [Sys.conn, List.getD_eq_getElem?_getD, hi]
-
-/-- In a state of `G`, no reader is active while a connection holds the read
-slots 1..4 for a restart: the restart also holds the guard, which holds read
-slot 0. -/
-theorem G_restart_idle {sc z} {s : Sys} {B g P} (hG : G sc z s B g P) {i : Nat}
-    (hi : i < s.conns.length) (hr : restartOf (s.conn i).job = true) : ∀ r, (s.rdr r).st = .idle := by
-  intro r
-  cases hst : (s.rdr r).st with
-  | idle => rfl
-  | active k m sn =>
-    exfalso
-    obtain ⟨hk, hpos⟩ := hG.rd.held (rdr_mem hst) hst
-    rcases Nat.eq_zero_or_pos k with rfl | hk1
-    · exact hpos (hG.rd.lock (hG.guard.lock.2 ⟨i, hi, hG.guard.rst i hi hr⟩))
-    · exact hpos (hG.rd.w k (hG.guard.rsl i hi hr k hk1 hk))
-
-/-- A step of the pager checkpoint core changes no reader. -/
-theorem pckStep_rdrs (s : Sys) (i c ret) : ∀ x ∈ pckStep s i c ret, x.2.rdrs = s.rdrs := by
-  intro x hx
-  unfold pckStep at hx
-  split at hx
-  · simp at hx; subst hx; rfl
-  · simp only [List.mem_append, List.mem_singleton] at hx
-    rcases hx with hx | hx
-    · subst hx; rfl
-    · split at hx
-      · simp at hx; subst hx; rfl
-      · simp at hx
-  all_goals (simp at hx; subst hx; rfl)
 
 /-- The step that starts a new WAL generation. `apply_restart` (Model.lean,
 `applyRestart`: max frame 0, backfill count 0, new read marks) runs only in

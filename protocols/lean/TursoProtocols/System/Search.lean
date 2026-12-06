@@ -3,8 +3,8 @@ import Std.Data.HashMap
 
 /-! # Bounded search (BFS) over `succs`
 
-Checks `durableOk` (a crash at the state) and the absence of core panics at
-every reachable state. Prints the first counterexample trace. -/
+Checks `durableOk` (a crash at the state), `readersOk` and the absence of core
+panics at every reachable state, and `viewsOk` at every new step. Prints the first counterexample trace. -/
 
 open TursoProtocols.System
 
@@ -51,6 +51,23 @@ def readersOk (s : Sys) : Bool :=
         !(w.restart_held && m > 0)
       | _ => true
 
+/-- The data that a reader with snapshot `sn` sees: the database file (durable
+pages under the page cache) with the WAL frames `1..sn` applied. Same as `view`
+(EndToEnd/View.lean). -/
+def viewOf (s : Sys) (sn : Nat) : List Nat :=
+  (s.wal.take sn).foldl (fun d f => d.set f.page f.val)
+    (List.zipWith (fun d v => v.getD d) s.dbDur s.dbVol)
+
+/-- The rule of `view_stable` (EndToEnd/View.lean) for one step `s → s'`: a
+reader on slot `k ≥ 1` that keeps its slot, mark and snapshot sees the same
+data before and after the step. -/
+def viewsOk (s s' : Sys) : Bool :=
+  (List.range s.rdrs.length).all fun r =>
+    match (s.rdr r).st, (s'.rdr r).st with
+    | .active k m sn, .active k' m' sn' =>
+      k == 0 || k != k' || m != m' || sn != sn' || viewOf s sn == viewOf s' sn
+    | _, _ => true
+
 def bad (c : Config) (l : Label) (s : Sys) : Bool :=
   (l matches .panic _) || (l matches .rpanic _) || !durableOk (c.scripts.flatten) c.pages s ||
   !readersOk s
@@ -62,6 +79,7 @@ def bfs (c : Config) (limit : Nat := 5000000) : Nat × Option (List (Label × Sy
   parent := parent.insert s0 none
   let mut frontier : Array Sys := #[s0]
   let mut found : Option Sys := none
+  let mut lastEdge : Option (Sys × Label) := none
   while !frontier.isEmpty && found.isNone && parent.size < limit do
     let mut next : Array Sys := #[]
     for s in frontier do
@@ -69,16 +87,23 @@ def bfs (c : Config) (limit : Nat := 5000000) : Nat × Option (List (Label × Sy
       for (l, s') in succs c.opts s do
         if !parent.contains s' then
           parent := parent.insert s' (some (s, l))
-          if bad c l s' then
+          if bad c l s' || !viewsOk s s' then
             found := some s'
             break
           next := next.push s'
+        else if !viewsOk s s' then
+          -- An edge to a seen state: the trace ends at `s` and appends this step.
+          found := some s'
+          lastEdge := some (s, l)
+          break
     frontier := next
   match found with
   | none => return (parent.size, none)
   | some s =>
     let mut tr : List (Label × Sys) := []
     let mut cur := s
+    if let some (p, l) := lastEdge then
+      tr := [(l, s)]; cur := p
     for _ in [0:10000] do
       match parent.getD cur none with
       | none => break

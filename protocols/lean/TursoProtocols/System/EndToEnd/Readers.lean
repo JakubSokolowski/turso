@@ -8,12 +8,10 @@ a backfill count of at most `m`, and the database file and every WAL checkpoint
 hold or copy no frame after `m`. `reader0_safe`: while a reader holds read slot
 0, no checkpoint holds the guard, so no checkpoint copies frames.
 
-The gap: these theorems bound counters (the backfill count, the read marks and
-the copy range of each checkpoint) and the frames that the database file holds
-in each state. They do not state that the view of a reader (the database file
-with the WAL frames `1..m` on top) stays the same across steps. That needs a
-step lemma that relates the ghost generations `B P` of `G` across one step, and
-`StepKeepsG` only gives some new `B' P'`. -/
+These theorems bound counters (the backfill count, the read marks and the copy
+range of each checkpoint) and the frames that the database file holds in each
+state. `view_stable` (View.lean) states that the view of a reader on a slot
+`k ≥ 1` stays the same across a run. -/
 
 open Aeneas Aeneas.Std Result
 open turso_protocols

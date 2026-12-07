@@ -205,7 +205,8 @@ theorem pck_up (s : Sys) (i c ret) (hj : (s.conn i).job = .pck c ret) :
       · simp at hx
   all_goals first
     | (rename_i h; have := hk (Result.match.isOk.1 h)
-       simp at hx; subst hx; simpa [Up, Sys.setCk, Sys.updConn, ckptEnd] using this)
+       cases hsf : s.syncFailed <;> simp [hsf] at hx <;> subst hx <;>
+       simpa [Up, Sys.setCk, Sys.updConn, ckptEnd, releaseGuard, unlockRestart] using this)
     | (simp at hx; subst hx; exact ⟨Nat.le_refl _, Nat.le_refl _⟩)
 
 section NbFrame

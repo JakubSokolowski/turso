@@ -525,7 +525,7 @@ theorem pckStep_mono (s : Sys) (i c ret) : ∀ x ∈ pckStep s i c ret, Mono s x
     · split at hx
       · obtain ⟨m, -, rfl⟩ := List.mem_map.1 hx; exact Mono.refl s
       · simp at hx
-  · simp at hx; subst hx; exact wipe_mono _ _ rfl rfl rfl rfl
+  · split at hx <;> (simp at hx; subst hx; exact wipe_mono _ _ rfl rfl rfl rfl)
   · simp at hx; subst hx; exact Mono.refl s
   · simp at hx; subst hx; exact Mono.refl s
   · simp at hx; subst hx; exact Mono.refl s

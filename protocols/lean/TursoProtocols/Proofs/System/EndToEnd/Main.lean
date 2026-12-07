@@ -208,7 +208,7 @@ theorem pckStep_rdrs (s : Sys) (i c ret) : ∀ x ∈ pckStep s i c ret, x.2.rdrs
     · split at hx
       · simp at hx; obtain ⟨_, _, rfl⟩ := hx; rfl
       · simp at hx
-  all_goals (simp at hx; subst hx; rfl)
+  all_goals (try split at hx) <;> (simp at hx; subst hx; rfl)
 
 /-- A step of the WAL checkpoint core changes no reader. -/
 theorem wckStep_rdrs (o : Opts) (s : Sys) (i c ret) : (wckStep o s i c ret).2.rdrs = s.rdrs := by

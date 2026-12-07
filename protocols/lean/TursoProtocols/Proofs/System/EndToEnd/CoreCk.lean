@@ -1534,6 +1534,20 @@ theorem ckptEnd_restart (s : Sys) (i : Nat) (ret : Option (Tx × CommitCore)) (o
       (s.setCk K).updConn i (fun k => { k with job := J }) by cases s; rfl, upd_upd]
   rfl
 
+/-- The end of a failed checkpoint after a restart step of the same connection
+that empties the WAL. -/
+theorem ckptEnd_restart_wal (s : Sys) (i : Nat) (ret : Option (Tx × CommitCore)) (ok : Bool)
+    (K0 : CkSh) (J : Job) :
+    ckptEnd ((({ s.setCk K0 with wal := [] } : Sys).updConn i fun k => { k with job := J }).setCk
+        (releaseGuard (unlockRestart K0))) i ret ok =
+      ckptEnd { s.setCk (releaseGuard (unlockRestart K0)) with wal := [] } i ret ok := by
+  unfold ckptEnd
+  rw [show (({ s.setCk K0 with wal := [] } : Sys).updConn i fun k => { k with job := J }).setCk
+        (releaseGuard (unlockRestart K0)) =
+      ({ s.setCk (releaseGuard (unlockRestart K0)) with wal := [] } : Sys).updConn i
+        (fun k => { k with job := J }) by cases s; rfl, upd_upd]
+  rfl
+
 /-- The restart of the WAL (`finish_restart`) by the checkpoint of `i` starts a
 new WAL generation: `B ++ P` moves to the earlier generations. The checkpoint
 holds the guard, and the database file holds all frames of the WAL. `J` is the
@@ -1688,17 +1702,37 @@ theorem G_pck_truncWal {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
         unlockRestart (applyRestart s.ck)) := by
     simp [PagerCkptCore.step_once, PagerCkptCore.finish_restart, PagerCkptCore.emit, pagerCkInst,
       wal_checkpoint.finish_restart, restartInst, hrh]
+  let c1 : PagerCkptCore := ⟨.AwaitTruncateWal, cfg, { w with restart_held := false }, none⟩
+  have hJ : ∀ (r : Option wal_checkpoint.PagerCkptEffectResult) (s' : Sys),
+      CkJ s' 0 0 (.pck ⟨.AwaitTruncateWal, cfg, { w with restart_held := false }, r⟩ ret) := by
+    intro _ _
+    refine ⟨a1, a2, by simp, by simp, fun h => ?_, fun _ => ⟨fun h => by simp at h,
+      fun h => by simp at h, fun h => by simp at h, fun h => by simp at h,
+      fun _ h => absurd rfl h, fun _ => rfl, fun h => by simp at h, fun h => by simp at h⟩⟩
+    have h' : w.guard_held = false := h
+    rw [h'] at hgh; cases hgh
   intro x hx
-  simp only [pckStep, e, Result.match.ok, List.mem_singleton] at hx
-  subst hx
-  simp only [completeP_none]
-  refine ⟨B ++ P, s.seq, [], .inr (G_restart_idle hG hi (by rw [hj]; exact hrh)), G_restart hG hi hown (RetOk.congr hret fun t ht => by simpa using ht)
-    (by rw [hj]; exact hgh) (by rw [hj]; exact hrh) hgh rfl hcw hd hv (fun _ => ?_) (.inr rfl)⟩
-  refine ⟨a1, a2, by simp, by simp, fun h => ?_, fun _ => ⟨fun h => by simp at h,
-    fun h => by simp at h, fun h => by simp at h, fun h => by simp at h, fun _ h => absurd rfl h,
-    fun _ => rfl, fun h => by simp at h, fun h => by simp at h⟩⟩
-  have h' : w.guard_held = false := h
-  rw [h'] at hgh; cases hgh
+  simp only [pckStep, e, Result.match.ok] at hx
+  split at hx
+  · simp only [List.mem_singleton] at hx
+    subst hx
+    have hG1 := G_restart (J := .pck c1 ret) (wl := []) hG hi hown
+      (RetOk.congr hret fun t ht => by simpa using ht) (by rw [hj]; exact hgh) (by rw [hj]; exact hrh) hgh
+      rfl hcw hd hv (hJ none) (.inr rfl)
+    have hc1 := conn_upd_self ({ s.setCk (unlockRestart (applyRestart s.ck)) with wal := [] }) i
+      (fun k => { k with job := .pck c1 ret }) hi
+    have := G_pckFail false hG1 (by rw [length_upd]; exact hi) hw hown
+      (RetOk.congr hret fun t ht => by simpa using ht) (by rw [hc1]; exact hgh)
+    refine ⟨B ++ P, s.seq, [], .inr (G_restart_idle hG hi (by rw [hj]; exact hrh)), ?_⟩
+    show G sc z (ckptEnd { s.setCk (releaseGuard (unlockRestart (unlockRestart (applyRestart s.ck))))
+      with wal := [] } i ret false) _ _ _
+    rw [← ckptEnd_restart_wal s i ret false (unlockRestart (applyRestart s.ck)) (.pck c1 ret)]
+    exact this
+  · simp only [List.mem_singleton] at hx
+    subst hx
+    simp only [completeP_none]
+    exact ⟨B ++ P, s.seq, [], .inr (G_restart_idle hG hi (by rw [hj]; exact hrh)), G_restart hG hi hown (RetOk.congr hret fun t ht => by simpa using ht)
+      (by rw [hj]; exact hgh) (by rw [hj]; exact hrh) hgh rfl hcw hd hv (hJ _) (.inr rfl)⟩
 
 theorem G_pck_awaitTruncWal {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .pck c ret)

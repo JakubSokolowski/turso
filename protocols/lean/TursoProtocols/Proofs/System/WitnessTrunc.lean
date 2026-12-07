@@ -154,17 +154,17 @@ theorem e_p3 (s : Sys) (i : Nat) ret (hck : s.ck = KR) :
   simp only [pckStep, hck, p3, Result.match.ok]
   exact ⟨_, List.mem_singleton_self _⟩
 
-theorem e_p4 (s : Sys) (i : Nat) ret (hck : s.ck = KR) :
+theorem e_p4 (s : Sys) (i : Nat) ret (hck : s.ck = KR) (hsf : s.syncFailed = false) :
     ∃ l, (l, setJob { s.setCk KA with wal := [] } i (.pck (completeP ptA .Ok) ret)) ∈
       pckStep s i (pt .TruncateWal none) ret := by
-  simp only [pckStep, hck, p4, Result.match.ok]
+  simp only [pckStep, hck, p4, Result.match.ok, hsf]
   exact ⟨_, List.mem_singleton_self _⟩
 
 /-- The run: commit `tx1`, then a TRUNCATE checkpoint up to the pager phase
 `TruncateWal`. -/
 theorem wit_t : ∃ s, Reach [[tx1]] 1 0 1 [] s ∧ (s.conn 0).job = .pck (pt .TruncateWal none) none ∧
-    s.ck = KR ∧ s.wal ≠ [] ∧ s.maxFrame = 1#u64 := by
-  refine ⟨?s, ?h, ?j, ?k, ?w, ?m⟩
+    s.ck = KR ∧ s.wal ≠ [] ∧ s.maxFrame = 1#u64 ∧ s.syncFailed = false := by
+  refine ⟨?s, ?h, ?j, ?k, ?w, ?m, ?f⟩
   case h =>
     refine .head (step0 _ (e_begin _ 0 tx1 rfl) rfl) ?_
     refine .head (step0 _ (e_c1 _ 0 tx1) rfl) ?_
@@ -199,20 +199,21 @@ theorem wit_t : ∃ s, Reach [[tx1]] 1 0 1 [] s ∧ (s.conn 0).job = .pck (pt .T
   case k => rfl
   case w => exact List.cons_ne_nil _ _
   case m => rfl
+  case f => rfl
 
 theorem good_tx1 : GoodScripts [[tx1]] := by
   unfold GoodScripts; simp [tx1, ids]
 
 theorem truncate_reachable_holds : TursoProtocols.Props.TruncateReachable := by
   unfold TursoProtocols.Props.TruncateReachable
-  obtain ⟨s, h, hj, hk, hw, -⟩ := wit_t
+  obtain ⟨s, h, hj, hk, hw, -, -⟩ := wit_t
   exact ⟨[[tx1]], 1, 0, 1, [], s, 0, pt .TruncateWal none, ptA, none, KA, good_tx1, h, hj,
     by rw [hk]; exact p4, hw⟩
 
 theorem restart_reachable_holds : TursoProtocols.Props.RestartReachable := by
   unfold TursoProtocols.Props.RestartReachable
-  obtain ⟨s, h, hj, hk, -, hm⟩ := wit_t
-  obtain ⟨l, hl⟩ := e_p4 s 0 none hk
+  obtain ⟨s, h, hj, hk, -, hm, hf⟩ := wit_t
+  obtain ⟨l, hl⟩ := e_p4 s 0 none hk hf
   exact ⟨[[tx1]], 1, 0, 1, [], s, _, good_tx1, h, ⟨0, pt .TruncateWal none, none, l, hj, rfl, .inl rfl, hl⟩,
     by rw [hm]; exact Nat.zero_lt_one⟩
 

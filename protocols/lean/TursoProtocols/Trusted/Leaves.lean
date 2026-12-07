@@ -69,9 +69,9 @@ def unlockRestart (s : CkSh) : CkSh :=
 
 `ckptLock` stands also for the exclusive lock on read slot 0 that the checkpoint
 guard takes (`acquire_checkpoint_guard`), so `try_read_slot 0` fails under the
-guard. A reader claims its slot in one step (`rbegin`), with the snapshot that
-it loads in the same step, so `snapshot_unchanged` is true. `register_reader`
-is true in one process. -/
+guard. `snapshot_unchanged` is true here: the checkpoint cores use this instance,
+and the read start uses `readSlotsInst`. `register_reader` is true in one
+process (core/storage/wal.rs:1378). -/
 leaf slotsInst (rust := "core/storage/wal.rs:301-331" "core/storage/wal.rs:545-716"
     "core/storage/wal.rs:1400-1409" "core/storage/wal.rs:1369-1382") :
     wal_read.ReadSlotsShared CkSh where
@@ -91,6 +91,17 @@ leaf slotsInst (rust := "core/storage/wal.rs:301-331" "core/storage/wal.rs:545-7
   set_slot_mark s i m := ok { s with marks := s.marks.set i.val m }
   snapshot_unchanged s := ok (true, s)
   register_reader s _ := ok (true, s)
+
+/-- The read slots of a read start (`InProcessWalCoordination::try_begin_read_tx`).
+The reader loaded its snapshot in an earlier step, so it can be stale.
+`snapshot_unchanged` compares it with the shared snapshot (core/storage/wal.rs:1377);
+`u` is the result of that comparison. The comparison runs under `shared.read()`
+(core/storage/wal.rs:1374), and `publish_commit` takes `shared.write()`
+(core/storage/wal.rs:1294-1295), so no commit changes the snapshot during the
+claim. The model runs the whole claim in one step. -/
+leaf readSlotsInst (rust := "core/storage/wal.rs:1369-1382") (u : Bool) :
+    wal_read.ReadSlotsShared CkSh :=
+  { slotsInst with snapshot_unchanged := fun s => ok (u, s) }
 
 /-- `CkptSlotsShared for WalCkptShell` in one process. -/
 leaf ckSlotsInst (rust := "core/storage/wal.rs:418-428") : wal_checkpoint.CkptSlotsShared CkSh where

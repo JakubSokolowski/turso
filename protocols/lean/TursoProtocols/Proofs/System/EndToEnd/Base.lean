@@ -36,7 +36,7 @@ theorem recover_gen (s : Sys) (P : List Tx) (L : Nat) (Y : List Cnt) (z : List N
     (hsh : (s.wal.take L).map cnt = flat P ++ Y) (hlk : linked 0 (s.wal.take L))
     (hdur : ∀ f ∈ s.wal.take (flat P).length, f.st = .durable)
     (hstop : ∀ h : L < s.wal.length,
-      s.wal[L].st ≠ .durable ∨ s.wal[L].prev ≠ lastSeq 0 (s.wal.take L))
+      s.wal[L].st ≠ .durable ∨ s.wal[L].prev ≠ Durability.lastSeq 0 (s.wal.take L))
     (hP : ∀ t ∈ P, t.pages ≠ [])
     (Q : Tx → Prop) (hY : (∀ x ∈ Y, x.2.2 = false) ∨ ∃ F, Y = segs F ∧ F.pages ≠ [] ∧ Q F)
     (hdb : applyC (flat P) s.dbDur = applyC (flat P) z) (hb : s.wal.length < 2^32) :
@@ -128,11 +128,73 @@ theorem applyC_drop_take (l : List Cnt) {a j m : Nat} (haj : a ≤ j) (hjm : j �
   conv_rhs => rw [em]
   rw [applyC_append]
 
+/-- `applyC` reads page `p` of the start database only at page `p`. -/
+theorem applyC_getElem?_congr (l : List Cnt) : ∀ {d e : List Nat} (p : Nat), d[p]? = e[p]? →
+    (applyC l d)[p]? = (applyC l e)[p]? := by
+  induction l with
+  | nil => intro d e p h; exact h
+  | cons x l ih =>
+    intro d e p h
+    rw [applyC_cons, applyC_cons]
+    apply ih
+    simp only [List.getElem?_set]
+    by_cases hp : x.1 = p
+    · subst hp
+      have hl : x.1 < d.length ↔ x.1 < e.length := by
+        rw [← not_le, ← not_le, ← List.getElem?_eq_none_iff, ← List.getElem?_eq_none_iff, h]
+      by_cases h1 : x.1 < d.length
+      · simp [h1, hl.1 h1]
+      · simp [h1, mt hl.2 h1]
+    · simp [hp, h]
+
+/-- When each page of `d` holds the frames up to some `a ≤ n` over `e`, the
+frames up to `n` over `d` and over `e` give the same database. -/
+theorem applyC_pp (l : List Cnt) {n : Nat} {d e : List Nat}
+    (h : ∀ p : Nat, ∃ a, a ≤ n ∧ d[p]? = (applyC (l.take a) e)[p]?) :
+    applyC (l.take n) d = applyC (l.take n) e := by
+  apply List.ext_getElem?
+  intro p
+  obtain ⟨a, ha, hp⟩ := h p
+  rw [applyC_getElem?_congr _ p hp, applyC_take_le _ ha]
+
+/-- The database file per page: page `p` of the durable file holds the frames
+up to `kp`, and page `p` of the page-cache view holds the frames up to `jp`,
+with `k ≤ kp ≤ jp ≤ j`. A failed database fsync makes only some pages durable,
+so `kp` and `jp` can differ between pages. -/
+def DbPP (F : List Cnt) (D : List Nat) (k j : Nat) (dd : List Nat) (dv : List (Option Nat)) : Prop :=
+  ∀ p : Nat, ∃ kp jp, k ≤ kp ∧ kp ≤ jp ∧ jp ≤ j ∧ dd[p]? = (applyC (F.take kp) D)[p]? ∧
+    (merge dd dv)[p]? = (applyC (F.take jp) D)[p]?
+
+theorem DbPP.of_exact {F D k j dd dv} (hkj : k ≤ j) (hd : dd = applyC (F.take k) D)
+    (hv : merge dd dv = applyC (F.take j) D) : DbPP F D k j dd dv :=
+  fun _ => ⟨k, j, le_rfl, hkj, le_rfl, by rw [hd], by rw [hv]⟩
+
+theorem DbPP.dur {F D k j dd dv} (h : DbPP F D k j dd dv) {n : Nat} (hn : j ≤ n) :
+    applyC (F.take n) dd = applyC (F.take n) D :=
+  applyC_pp F fun p => by
+    obtain ⟨kp, jp, -, h2, h3, h4, -⟩ := h p
+    exact ⟨kp, by omega, h4⟩
+
+theorem DbPP.file {F D k j dd dv} (h : DbPP F D k j dd dv) {n : Nat} (hn : j ≤ n) :
+    applyC (F.take n) (merge dd dv) = applyC (F.take n) D :=
+  applyC_pp F fun p => by
+    obtain ⟨kp, jp, -, -, h3, -, h5⟩ := h p
+    exact ⟨jp, by omega, h5⟩
+
+theorem DbPP.exact {F D k dd dv} (h : DbPP F D k k dd dv) :
+    dd = applyC (F.take k) D ∧ merge dd dv = applyC (F.take k) D := by
+  constructor <;> apply List.ext_getElem? <;> intro p <;>
+    obtain ⟨kp, jp, h1, h2, h3, h4, h5⟩ := h p
+  · obtain rfl : kp = k := by omega
+    exact h4
+  · obtain rfl : jp = k := by omega
+    exact h5
+
 /-! ## Writing frames -/
 
 theorem lastSeq_eq (p : Nat) (l : List Frame) (h : 0 < l.length) :
-    lastSeq p l = (l[l.length - 1]'(by omega)).seq := by
-  simp [lastSeq, List.getLast?_eq_getElem?, List.getElem?_eq_getElem (show l.length - 1 < l.length by omega)]
+    Durability.lastSeq p l = (l[l.length - 1]'(by omega)).seq := by
+  simp [Durability.lastSeq, List.getLast?_eq_getElem?, List.getElem?_eq_getElem (show l.length - 1 < l.length by omega)]
 
 theorem wf_aux (s : Sys) (a : Nat) (ps : List Nat) (v : Nat) (c : Bool) (ha : a ≤ s.wal.length) :
     ∀ m ≤ ps.length, ∃ nf : List Frame, nf.length = m ∧
@@ -193,7 +255,7 @@ theorem wf_aux (s : Sys) (a : Nat) (ps : List Nat) (v : Nat) (c : Bool) (ha : a 
       · rename_i h1
         have : a = 0 ∧ m = 0 := by omega
         obtain ⟨rfl, rfl⟩ := this
-        simp at hlen; subst hlen; simp [lastSeq]
+        simp at hlen; subst hlen; simp [Durability.lastSeq]
       · rw [lastSeq_eq _ _ (by omega), List.getD_eq_getElem?_getD,
           show a + 1 + m - 2 = (s.wal.take a ++ nf).length - 1 by omega,
           List.getElem?_append_left (by omega), List.getElem?_eq_getElem (by omega)]
@@ -368,18 +430,20 @@ def restartOf : Job → Bool
   | .pck c _ => c.wal.restart_held
   | _ => false
 
-/-- The frame `x` is at most the max frame and at most each read mark of slots
-1..4, so a reader on any of these slots reads no frame that the database file
-overwrote beyond `x`. -/
+/-- The frame `x` is at most the max frame and at most the read mark of each
+slot of 1..4 that a reader holds, so a reader on any of these slots reads no
+frame that the database file overwrote beyond `x`. A stale read start can write
+a mark on a free slot, so the bound does not cover free slots. -/
 def TgtLe (s : Sys) (x : Nat) : Prop :=
-  x ≤ mf s ∧ ∀ n, 1 ≤ n → n < 5 → x ≤ (s.marks.getD n wal_read.READMARK_NOT_USED).val
+  x ≤ mf s ∧ ∀ n, 1 ≤ n → n < 5 → s.slotR.getD n 0 ≠ 0 →
+    x ≤ (s.marks.getD n wal_read.READMARK_NOT_USED).val
 
 theorem TgtLe.mono {s : Sys} {x y : Nat} (h : TgtLe s x) (hy : y ≤ x) : TgtLe s y :=
-  ⟨le_trans hy h.1, fun n h1 h5 => le_trans hy (h.2 n h1 h5)⟩
+  ⟨le_trans hy h.1, fun n h1 h5 hr => le_trans hy (h.2 n h1 h5 hr)⟩
 
 theorem TgtLe.grow {s s' : Sys} {x : Nat} (h : TgtLe s x) (hm : mf s ≤ mf s')
-    (hmk : s'.marks = s.marks := by rfl) : TgtLe s' x :=
-  ⟨le_trans h.1 hm, fun n h1 h5 => by rw [hmk]; exact h.2 n h1 h5⟩
+    (hmk : s'.marks = s.marks := by rfl) (hsr : s'.slotR = s.slotR := by rfl) : TgtLe s' x :=
+  ⟨le_trans h.1 hm, fun n h1 h5 hr => by rw [hmk]; rw [hsr] at hr; exact h.2 n h1 h5 hr⟩
 
 /-- The WAL checkpoint core `c` of a connection; `waiting`: its `SyncWal` is in
 flight. `k j` are the indices of the database file in `G.db`. After `Start`
@@ -424,6 +488,21 @@ def PckInv (s : Sys) (k j : Nat) (c : PagerCkptCore) : Prop :=
     (c.phase = .AwaitTruncateWal → c.wal.restart_held = false) ∧
     (c.phase = .Start ∨ c.phase = .TruncateWal → c.result = none) ∧
     (c.phase = .TruncateWal → c.wal.restart_held = true))
+
+/-- The job ran the backfill of its checkpoint and did not sync the database
+file yet: the page cache holds the frames up to `j` of `G.db` on each page. -/
+def PostBf : Job → Prop
+  | .wck c _ _ => c.guard_held = true ∧
+      (c.phase = .AwaitBackfill ∨ c.phase = .DetermineResult ∨ c.phase = .Finalize)
+  | .pck c _ => c.wal.guard_held = true ∧ (c.phase = .Start ∨ c.phase = .AwaitTruncateDb)
+  | _ => False
+
+theorem PostBf.guard {J : Job} (h : PostBf J) : guardOf J = true := by
+  cases J with
+  | wck c _ _ => exact h.1
+  | pck c _ => exact h.1
+  | idle => exact h.elim
+  | core => exact h.elim
 
 /-- The checkpoint facts of a job. -/
 def CkJ (s : Sys) (k j : Nat) : Job → Prop
@@ -481,7 +560,7 @@ def TI (sc : List (List Tx)) (s : Sys) (B : List Tx) (g : Nat) (P : List Tx) : P
   ∃ L Y B1 Q, B ++ P = B1 ++ Q ∧ L ≤ s.wal.length ∧ (s.wal.take L).map cnt = flat Q ++ Y ∧
     linked 0 (s.wal.take L) ∧ (∀ f ∈ s.wal.take (flat Q).length, f.st = .durable) ∧
     (∀ h : L < s.wal.length,
-      s.wal[L].st ≠ .durable ∨ s.wal[L].prev ≠ lastSeq 0 (s.wal.take L)) ∧
+      s.wal[L].st ≠ .durable ∨ s.wal[L].prev ≠ Durability.lastSeq 0 (s.wal.take L)) ∧
     (Q = P ∨ (P = [] ∧ ∀ f ∈ s.wal.take L, f.seq ≤ g)) ∧
     ((∀ x ∈ Y, x.2.2 = false) ∨
       ∃ F, Y = segs F ∧ InS sc F ∧ ids (B ++ P) ++ [F.id] <+: s.written)
@@ -502,11 +581,14 @@ structure G (sc : List (List Tx)) (z : List Nat) (s : Sys) (B : List Tx) (g : Na
   wnew : ∀ w, s.writer = some w → ∀ f ∈ s.wal.take (wtop (s.conn w)), g < f.seq
   wr : ids (B ++ P) <+: s.written
   vlen : s.dbVol.length = s.dbDur.length
-  /-- The durable database file holds the frames up to `k`, the page cache the
-  frames up to `j`. -/
+  /-- Each page of the durable database file holds the frames up to some
+  index in `k .. j`, and the same page of the page cache holds the frames up to
+  a larger index in `k .. j`. After a backfill, each page of the page cache
+  holds the frames up to `j`. -/
   db : ∃ k j, s.nbackfill ≤ k ∧ k ≤ j ∧ TgtLe s j ∧
-    s.dbDur = applyC ((flat P).take k) (applyTxs z B) ∧
-    merge s.dbDur s.dbVol = applyC ((flat P).take j) (applyTxs z B) ∧
+    DbPP (flat P) (applyTxs z B) k j s.dbDur s.dbVol ∧
+    (∀ i < s.conns.length, PostBf (s.conn i).job →
+      merge s.dbDur s.dbVol = applyC ((flat P).take j) (applyTxs z B)) ∧
     ∀ i < s.conns.length, CkJ s k j (s.conn i).job
   ack : ∀ a ∈ s.acked, a ∈ ids (B ++ P)
   tail : TI sc s B g P
@@ -533,6 +615,7 @@ theorem recover_of_G {sc : List (List Tx)} {z : List Nat} {s : Sys} {B : List Tx
   have hpg : ∀ t, InS sc t → t.pages ≠ [] := fun t ⟨l, hl, ht⟩ => (hgd.1 l hl t ht).1
   obtain ⟨L, Y, B1, Q, hBQ, hL, hsh, hlk, hdur, hst, hQ, hY⟩ := hG.tail
   obtain ⟨k, j, -, hkj, hjm, hk, -, -⟩ := hG.db
+  have hjl : j ≤ (flat P).length := by rw [hG.lenP]; exact hjm.1
   have hY' : (∀ x ∈ Y, x.2.2 = false) ∨
       ∃ F, Y = segs F ∧ F.pages ≠ [] ∧ (InS sc F ∧ ids (B ++ P) ++ [F.id] <+: s.written) := by
     rcases hY with h | ⟨F, rfl, hF, hw⟩
@@ -547,12 +630,17 @@ theorem recover_of_G {sc : List (List Tx)} {z : List Nat} {s : Sys} {B : List Tx
   have hdb : applyC (flat Q) s.dbDur = applyC (flat Q) (applyTxs z B1) := by
     rcases hQ with rfl | ⟨rfl, -⟩
     · obtain rfl : B = B1 := List.append_cancel_right hBQ
-      rw [hk, applyC_take]
-    · have hk0 : (flat ([] : List Tx)).take k = [] := by simp [flat]
-      rw [hk, hk0, List.append_nil] at *
+      have := hk.dur hjl
+      rwa [List.take_length] at this
+    · have hk0 : s.dbDur = applyTxs z B := by
+        apply List.ext_getElem?; intro p
+        obtain ⟨kp, -, -, -, -, h4, -⟩ := hk p
+        rw [h4]; simp [flat, applyC]
+      rw [hk0]
+      rw [List.append_nil] at hBQ
       subst hBQ
-      have e : applyC [] (applyTxs z (B1 ++ Q)) = applyC (flat Q) (applyTxs z B1) := by
-        rw [applyTxs_append, ← applyC_flat]; rfl
+      have e : applyTxs z (B1 ++ Q) = applyC (flat Q) (applyTxs z B1) := by
+        rw [applyTxs_append, ← applyC_flat]
       rw [e]
       have := applyC_take (flat Q) (flat Q).length (applyTxs z B1)
       rwa [List.take_length] at this
@@ -603,8 +691,9 @@ theorem G_init (sc : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat)
       wnew := by intro w hw; simp [init] at hw
       wr := by simp [ids, init]
       vlen := by simp [init]
-      db := ⟨0, 0, by simp [init], le_rfl, ⟨by simp [h0], fun _ _ _ => Nat.zero_le _⟩, by simp [init, flat, applyC, applyTxs], ?_,
-        fun i _ => by rw [hj]; trivial⟩
+      db := ⟨0, 0, by simp [init], le_rfl, ⟨by simp [h0], fun _ _ _ _ => Nat.zero_le _⟩,
+        DbPP.of_exact le_rfl (by simp [init, flat, applyC, applyTxs]) ?_,
+        fun i _ h => by rw [hj] at h; exact h.elim, fun i _ => by rw [hj]; trivial⟩
       ack := by simp [init]
       tail := ⟨0, [], [], [], rfl, by simp, by simp [init, flat], by simp [init, linked],
         by simp [init], fun h => absurd h (by simp [init]), .inl rfl, .inl (by simp)⟩
@@ -651,12 +740,10 @@ theorem rdr_mem {s : Sys} {r k m sn : Nat} (h : (s.rdr r).st = .active k m sn) :
 slots 1..4 for a restart: the restart also holds the guard, which holds read
 slot 0. -/
 theorem G_restart_idle {sc z} {s : Sys} {B g P} (hG : G sc z s B g P) {i : Nat}
-    (hi : i < s.conns.length) (hr : restartOf (s.conn i).job = true) : ∀ r, (s.rdr r).st = .idle := by
-  intro r
-  cases hst : (s.rdr r).st with
-  | idle => rfl
-  | active k m sn =>
-    exfalso
+    (hi : i < s.conns.length) (hr : restartOf (s.conn i).job = true) :
+    ∀ r k m sn, (s.rdr r).st ≠ .active k m sn := by
+  intro r k m sn hst
+  · exfalso
     obtain ⟨hk, hpos⟩ := hG.rd.held (rdr_mem hst) hst
     rcases Nat.eq_zero_or_pos k with rfl | hk1
     · exact hpos (hG.rd.lock (hG.guard.lock.2 ⟨i, hi, hG.guard.rst i hi hr⟩))
@@ -665,7 +752,7 @@ theorem G_restart_idle {sc z} {s : Sys} {B g P} (hG : G sc z s B g P) {i : Nat}
 /-- The ghost generations of `G` across one step from `s`: the earlier generations
 `B` stay and the current generation `P` only grows, or no reader is active in `s`. -/
 def GhStep (s : Sys) (B P B' P' : List Tx) : Prop :=
-  (B' = B ∧ P <+: P') ∨ ∀ r, (s.rdr r).st = .idle
+  (B' = B ∧ P <+: P') ∨ ∀ r k m sn, (s.rdr r).st ≠ .active k m sn
 
 theorem gh_refl {s : Sys} {B P : List Tx} : GhStep s B P B P := .inl ⟨rfl, List.prefix_refl _⟩
 

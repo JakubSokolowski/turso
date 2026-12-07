@@ -46,12 +46,12 @@ theorem sameF_get {w w' : List Frame} (h : List.Forall₂ SameF w w') (i : Nat) 
   simpa using this
 
 theorem lastSeq_sameF {w w' : List Frame} (h : List.Forall₂ SameF w w') :
-    ∀ {p : Nat}, lastSeq p w' = lastSeq p w := by
+    ∀ {p : Nat}, Durability.lastSeq p w' = Durability.lastSeq p w := by
   induction h with
   | nil => intro p; rfl
   | cons hf _ ih => intro p; rw [lastSeq_cons, lastSeq_cons, hf.seq, ih]
 
-theorem lastSeq_mem {p : Nat} {l : List Frame} (h : l ≠ []) : ∃ f ∈ l, lastSeq p l = f.seq := by
+theorem lastSeq_mem {p : Nat} {l : List Frame} (h : l ≠ []) : ∃ f ∈ l, Durability.lastSeq p l = f.seq := by
   have hl : 0 < l.length := List.length_pos_iff.2 h
   exact ⟨_, List.getElem_mem _, lastSeq_eq p l hl⟩
 
@@ -195,7 +195,7 @@ theorem G_kfail {sc z} {s : Sys} {B g P} (hG : G sc z s B g P) :
     have hf := sameF_get hs L hL' h
     have hd' : (dropVolatile s.wal)[L].st = .durable → s.wal[L].st = .durable := by
       simp only [dropVolatile, List.getElem_map]; split <;> simp_all
-    show (dropVolatile s.wal)[L].st ≠ .durable ∨ (dropVolatile s.wal)[L].prev ≠ lastSeq 0 ((dropVolatile s.wal).take L)
+    show (dropVolatile s.wal)[L].st ≠ .durable ∨ (dropVolatile s.wal)[L].prev ≠ Durability.lastSeq 0 ((dropVolatile s.wal).take L)
     rw [lastSeq_sameF ht, hf.prev]
     rcases hst hL' with e | e
     · exact .inl fun h' => e (hd' h')
@@ -345,7 +345,13 @@ theorem G_wjob {sc z} {s : Sys} {B g P} {i : Nat} {f : Conn → Conn} (hG : G sc
     · rw [hc j hji]
   obtain ⟨k, j, d1, d2, d3, d4, d5, d6⟩ := hG.db
   refine { hG with
-    db := ⟨k, j, d1, d2, d3, d4, d5, fun n hn => ?_⟩
+    db := ⟨k, j, d1, d2, d3, d4, fun n hn hp => by
+      rw [hl] at hn
+      by_cases hni : n = i
+      · subst hni
+        obtain ⟨tx, sp, c, b, h1, -⟩ := hJ
+        rw [hci, h1] at hp; exact hp.elim
+      · rw [hc n hni] at hp; exact d5 n hn hp, fun n hn => ?_⟩
     wnew := ?_
     scr := ?_
     wtr := ?_
@@ -396,6 +402,7 @@ theorem G_ckptStart {sc z} {s : Sys} {B g P} {i : Nat} {m ret} (hG : G sc z s B 
     (hg : guardOf (s.conn i).job = false) (hr : restartOf (s.conn i).job = false) :
     G sc z (ckptStart s i m ret) B g P :=
   G_upd hG hi hw hown (fun t ht => ht) hret (fun k j _ => wckInv_new (s := s) (k := k) (j := j) hm) hg.symm hr.symm
+    (fun h => absurd h.2 (by simp [newWck]))
 
 /-! ## The delivery of an fsync result -/
 
@@ -453,12 +460,13 @@ theorem G_dlvTail {sc z} {s : Sys} {B g P} {w : Nat} {ok : Bool} (hG : G sc z s 
     unfold dlvTail
     rw [hj]
     dsimp only
-    refine G_upd hG hw hwr hown (fun t ht => ht) ?_ ?_ ?_ ?_
+    refine G_upd hG hw hwr hown (fun t ht => ht) ?_ ?_ ?_ ?_ ?_
     · show RetOk B P ret
       have := hG.oth w hw hwr; unfold NJob at this; rw [hj] at this; exact this
     · intro k j h; rw [hj] at h; exact wckInv_complete (s := s) (k := k) (j := j) h
     · rw [hj]; show (completeW c _).guard_held = c.guard_held; rw [completeW_none _ hres]
     · rw [hj]; show (completeW c _).restart_held = c.restart_held; rw [completeW_none _ hres]
+    · rw [hj]; intro h; rw [completeW_none _ hres] at h; exact h
 
 theorem G_deliver {sc z} {s : Sys} {B g P} {j : Nat} {op : Op} (ok : Bool) (hG : G sc z s B g P)
     (hj : j < s.ops.length) (hop : s.ops.getD j ⟨0, 0, none⟩ = op)
@@ -526,7 +534,11 @@ theorem G_begin {sc z} {s : Sys} {B g P} {i tx rest} {f : Conn → Conn} (hG : G
     · rw [hc j hji]
   obtain ⟨k, j, d1, d2, d3, d4, d5, d6⟩ := hG.db
   refine { hG with
-    db := ⟨k, j, d1, d2, d3, d4, d5, fun n hn => ?_⟩
+    db := ⟨k, j, d1, d2, d3, d4, fun n hn hp => by
+      rw [hl] at hn
+      by_cases hni : n = i
+      · subst hni; rw [hci, hfj] at hp; exact hp.elim
+      · rw [hc n hni] at hp; exact d5 n hn hp, fun n hn => ?_⟩
     wnew := ?_
     scr := ?_
     idle := fun h => absurd h (by simp)

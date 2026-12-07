@@ -61,8 +61,10 @@ property FsyncOkDurable (scripts : List (List Tx)) (pages errs ckpts : Nat) (rea
   ensures
     ∀ i (h : i < s'.wal.length), i < (s.fsync j).upto → s'.wal[i].st = .durable
 
-/-- The step that starts a new WAL generation begins and ends with every reader
-idle. -/
+/-- The step that starts a new WAL generation begins and ends with no reader on a
+read slot. A reader can have loaded the shared snapshot (`.loaded`) and hold no
+slot: its claim compares the snapshot again under `shared.read()` and retries when
+it changed (core/storage/wal.rs:1374-1377, `readSlotsInst`). -/
 property RestartSafe (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat)
     (s s' : Sys)
   requires
@@ -70,7 +72,7 @@ property RestartSafe (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads 
     Reach scripts pages errs ckpts reads s
     RestartStep s s'
   ensures
-    ∀ r, s.readerState r = .idle ∧ s'.readerState r = .idle
+    ∀ r k m sn, s.readerState r ≠ .active k m sn ∧ s'.readerState r ≠ .active k m sn
 
 /-- `RestartStep` covers each step that starts a new WAL generation: each step
 of the gated system that makes the max frame or the backfill count smaller is a
@@ -88,9 +90,11 @@ property RestartComplete (scripts : List (List Tx)) (pages errs ckpts : Nat) (re
 /-- A reader on read slot `k ≥ 1` with read mark `m`:
 - the slot still has mark `m`;
 - the backfill count is at most `m`;
-- the database file is the database after a prefix `B` of the written
-  transactions (the earlier WAL generations), with the frames of this WAL
-  generation on top only up to `j ≤ m` (page cache) and `kd ≤ j` (durable);
+- each page of the database file is the page of the database after a prefix
+  `B` of the written transactions (the earlier WAL generations), with the
+  frames of this WAL generation on top only up to `j ≤ m` (page cache) and
+  `kd ≤ j` (durable). `kd` and `j` can be different for each page, because a
+  failed database fsync makes only some pages durable (`syncDbFail`, Model.lean);
 - each WAL checkpoint copies no frame after `m`. -/
 property ReaderSafe (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat)
     (s : Sys) (r k m sn : Nat)
@@ -102,9 +106,10 @@ property ReaderSafe (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads :
   ensures
     s.readMark k = m
     s.nbackfill ≤ m
-    ∃ B kd j, ids B is_prefix_of s.written ∧ (∀ t ∈ B, InS scripts t) ∧ kd ≤ j ∧ j ≤ m ∧
-      s.dbDur = withFrames s kd (dbAfter pages B) ∧
-      s.dbFile = withFrames s j (dbAfter pages B)
+    ∃ B, ids B is_prefix_of s.written ∧ (∀ t ∈ B, InS scripts t) ∧
+      ∀ p : Nat, ∃ kd j, kd ≤ j ∧ j ≤ m ∧
+        s.dbDur[p]? = (withFrames s kd (dbAfter pages B))[p]? ∧
+        s.dbFile[p]? = (withFrames s j (dbAfter pages B))[p]?
     ∀ i c w ret, (s.conn i).job = .wck c w ret → c.phase ≠ .Start →
       c.min_frame.val = s.nbackfill + 1 ∧ c.max_frame.val ≤ m
 

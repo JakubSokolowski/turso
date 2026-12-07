@@ -99,19 +99,28 @@ theorem wit_a : ∃ s, Reach [[tx1]] 1 0 0 [] s ∧ s.acked ≠ [] := by
   case p => decide
 
 theorem crs_db0 (c : CkSh) (hw : c.slotW.getD 0 false = false) (hl : c.ckptLock = false) :
-    wal_read.claim_read_slot slotsInst c 0#u64 0#u64 =
+    wal_read.claim_read_slot (readSlotsInst true) c 0#u64 0#u64 =
       ok (some .DbFile, { c with slotR := c.slotR.modify 0 (· + 1) }) := by
   have hw' : c.slotW[0]?.getD false = false := by simpa [List.getD_eq_getElem?_getD] using hw
   unfold wal_read.claim_read_slot
-  simp [lift, massert, slotsInst, hw', hl]
+  simp [lift, massert, readSlotsInst, slotsInst, hw', hl]
+
+theorem step_rload {s : Sys} {i r : Nat}
+    (h : (succs gateOpts s)[i]? = some (.rload r, rloadStep s r)) :
+    Step gateOpts s (rloadStep s r) :=
+  step_of _ rfl h
 
 theorem e_rb0 (s : Sys) (r : Nat) (hm : s.maxFrame = 0#u64) (hn : s.nbackfill = 0)
     (hw : s.slotW.getD 0 false = false) (hl : s.ckptLock = false) :
-    rbeginStep s r = (.rbegin r, (s.setCk { s.ck with slotR := s.slotR.modify 0 (· + 1) }).updRdr r
+    rbeginStep s r 0 0 0 = (.rbegin r, (s.setCk { s.ck with slotR := s.slotR.modify 0 (· + 1) }).updRdr r
       fun d => { d with st := .active 0 0 0 }) := by
+  have hls : lastSeq s = 0 := by simp [lastSeq, hm]
   unfold rbeginStep
   rw [show s.ck = { s.ck with maxFrame := 0#u64 } by simp [Sys.ck, hm]]
-  rw [hm, hn, show u64 0 = 0#u64 from rfl, crs_db0 _ hw hl]
+  rw [hm, hn, hls, show ((0#u64 : U64).val == 0 && (0 : Nat) == 0 && (0 : Nat) == 0) = true from rfl,
+    show u64 0 = 0#u64 from rfl]
+  dsimp only
+  rw [crs_db0 _ hw hl]
   simp [Sys.ck]
 
 theorem stepA_of {r k m sn : Nat} {s t : Sys} (h : Step gateOpts s t)
@@ -122,6 +131,7 @@ theorem wit_c : ∃ s s', Reach [[tx1]] 1 0 0 [1] s ∧ s.readerState 0 = .activ
     ActiveRun 0 0 0 s s' ∧ s.written.length < s'.written.length := by
   refine ⟨?s, ?s', ?h, ?a, ?r, ?p⟩
   case h =>
+    refine .head (step_rload (i := 1) (r := 0) rfl) ?_
     refine .head (step_of (i := 1) _ (congrArg Prod.snd (e_rb0 _ 0 rfl rfl rfl rfl)) rfl) ?_
     exact .refl
   case a => rfl
@@ -152,7 +162,7 @@ attribute [local simp] u32_0 u32_1 u64_0 U32.rMax NU_val c32_1 c32_2 c64_0 c64_1
 
 
 theorem crs_mark1 (w : Option Nat) :
-    wal_read.claim_read_slot slotsInst
+    wal_read.claim_read_slot (readSlotsInst true)
       ⟨1#u64, 0, w, false, false, restartMarks, List.replicate 5 false, List.replicate 5 0⟩ 1#u64 (u64 0) =
       ok (some (.Mark 1#usize),
         ⟨1#u64, 0, w, false, false, [u32 0, u32 1, NU, NU, NU], List.replicate 5 false, [0, 1, 0, 0, 0]⟩) := by
@@ -160,18 +170,20 @@ theorem crs_mark1 (w : Option Nat) :
   simp [lift, massert, wal_read.claim_read_slot_loop3, wal_read.claim_read_slot_loop4]
   repeat
     rw [loop]
-    simp [wal_read.claim_read_slot_loop3.body, wal_read.claim_read_slot_loop4.body, slotsInst,
+    simp [wal_read.claim_read_slot_loop3.body, wal_read.claim_read_slot_loop4.body, readSlotsInst, slotsInst,
       wal_read.READ_SLOTS, restartMarks, add_1_1, add_2_1, add_3_1, add_4_1]
 
 
 
-theorem e_rb1 (s : Sys) (r : Nat)
+theorem e_rb1 (s : Sys) (r ls : Nat)
     (hck : s.ck = ⟨1#u64, 0, s.writer, false, false, restartMarks, List.replicate 5 false, List.replicate 5 0⟩)
-    (hm : s.maxFrame = 1#u64) (hn : s.nbackfill = 0) :
-    rbeginStep s r = (.rbegin r, (s.setCk ⟨1#u64, 0, s.writer, false, false, [u32 0, u32 1, NU, NU, NU],
+    (hm : s.maxFrame = 1#u64) (hn : s.nbackfill = 0) (hls : lastSeq s = ls) :
+    rbeginStep s r 1 0 ls = (.rbegin r, (s.setCk ⟨1#u64, 0, s.writer, false, false, [u32 0, u32 1, NU, NU, NU],
       List.replicate 5 false, [0, 1, 0, 0, 0]⟩).updRdr r fun d => { d with st := .active 1 1 1 }) := by
   unfold rbeginStep
-  rw [hck, hm, hn, crs_mark1]
+  rw [hck, hm, hn, hls, show u64 1 = 1#u64 from rfl]
+  simp only [show ((1#u64 : U64).val == 1) = true from rfl, beq_self_eq_true, Bool.and_self]
+  rw [crs_mark1]
   simp
 
 def tx2 : Tx := ⟨2, [], [0]⟩
@@ -350,7 +362,8 @@ theorem wit_d : ∃ s s', Reach [[tx1, tx2]] 1 0 0 [1] s ∧ s.readerState 0 = .
     refine .head (step0 _ (e_c14 _ 0 tx1 r1) rfl) ?_
     refine .head (step0 _ (e_d1' _ 0 tx1 _ _ (by decide)) rfl) ?_
     refine .head (step0 _ (e_d3 _ 0 tx1 _ _ _ _) rfl) ?_
-    refine .head (step_of (i := 1) _ (congrArg Prod.snd (e_rb1 _ 0 (by rfl) (by rfl) (by rfl))) rfl) ?_
+    refine .head (step_rload (i := 1) (r := 0) rfl) ?_
+    refine .head (step_of (i := 1) _ (congrArg Prod.snd (e_rb1 _ 0 _ (by rfl) (by rfl) (by rfl) (by rfl))) rfl) ?_
     exact .refl
   case a => rfl
   case r =>

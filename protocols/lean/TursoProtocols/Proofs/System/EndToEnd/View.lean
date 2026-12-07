@@ -110,31 +110,48 @@ theorem rdr_updRdr (s : Sys) (r r' : Nat) (f : Rdr → Rdr) :
     · simp [Sys.updRdr, Sys.rdr, setAt, List.getD_eq_getElem?_getD, hl]
   · simp [Sys.updRdr, Sys.rdr, setAt, List.getD_eq_getElem?_getD, h]
 
-/-- After `rbeginStep s r'`, an active reader was active with the same state, or
-it is `r'`, which has just started: its snapshot is the max frame of `s`, and the
-mark of a slot `k ≥ 1` is at most the snapshot (`CrsPost`). -/
-theorem rbegin_rdr {sc z} {s : Sys} {B g P} (hG : G sc z s B g P) {r' r k m sn : Nat}
-    (hid : (s.rdr r').st = .idle) (h : ((rbeginStep s r').2.rdr r).st = .active k m sn) :
-    (s.rdr r).st = .active k m sn ∨ ((s.rdr r).st = .idle ∧ sn = mf s ∧ (k ≠ 0 → m ≤ sn)) := by
+/-- After `rbeginStep s r'` on a loaded snapshot, an active reader was active
+with the same state, or it is `r'`, which has just started: the claim succeeds
+only on a snapshot that is still the shared one, so its snapshot is the max
+frame of `s`, and the mark of a slot `k ≥ 1` is at most the snapshot
+(`CrsPost`). -/
+theorem rbegin_rdr {sc z} {s : Sys} {B g P} (hG : G sc z s B g P) {r' r k m sn mf0 nb0 ls0 : Nat}
+    (hld : (s.rdr r').st = .loaded mf0 nb0 ls0)
+    (h : ((rbeginStep s r' mf0 nb0 ls0).2.rdr r).st = .active k m sn) :
+    (s.rdr r).st = .active k m sn ∨
+      ((∃ a b c, (s.rdr r).st = .loaded a b c) ∧ sn = mf s ∧ (k ≠ 0 → m ≤ sn)) := by
   unfold rbeginStep at h
-  cases e : wal_read.claim_read_slot slotsInst s.ck s.maxFrame (u64 s.nbackfill) with
+  dsimp only at h
+  generalize hu : (s.maxFrame.val == mf0 && s.nbackfill == nb0 && lastSeq s == ls0) = u at h
+  have hmf : u = true → mf0 = s.maxFrame.val := by
+    intro h1
+    rw [← hu] at h1
+    simp only [Bool.and_eq_true, beq_iff_eq] at h1
+    exact h1.1.1.symm
+  cases e : wal_read.claim_read_slot (readSlotsInst u) s.ck (u64 mf0) (u64 nb0) with
   | ret v =>
     obtain ⟨res, k'⟩ := v
-    have hk := CkLoops.claim_read_slot_spec _ _ _ _ _ hG.guard.len.1 hG.guard.len.2 e
+    have hk := CkLoops.claim_read_slot_spec u _ _ _ _ _ hG.guard.len.1 hG.guard.len.2 e
     rw [e] at h
     rcases res with _ | _ | i
-    · exact .inl h
     · simp only [Result.match.ok, rdr_updRdr] at h
       split at h
-      · rename_i hc
-        obtain ⟨rfl, rfl, rfl⟩ := RSt.active.inj h
-        exact .inr ⟨hc.1 ▸ hid, rfl, fun h0 => absurd rfl h0⟩
+      · cases h
       · exact .inl h
-    · simp only [Result.match.ok, rdr_updRdr] at h
+    · obtain ⟨-, -, -, -, hut⟩ := hk.2.2.2.2.2.2.2
+      simp only [Result.match.ok, rdr_updRdr] at h
       split at h
       · rename_i hc
         obtain ⟨rfl, rfl, rfl⟩ := RSt.active.inj h
-        exact .inr ⟨hc.1 ▸ hid, rfl, fun _ => hk.2.2.2.2.2.2.2.2.2.2.2⟩
+        exact .inr ⟨⟨_, _, _, hc.1 ▸ hld⟩, hmf hut, fun h0 => absurd rfl h0⟩
+      · exact .inl h
+    · obtain ⟨-, -, -, -, hle, -, hut⟩ := hk.2.2.2.2.2.2.2
+      have hv : (u64 mf0).val = mf0 := by rw [hmf hut, u64_val_self]
+      simp only [Result.match.ok, rdr_updRdr] at h
+      split at h
+      · rename_i hc
+        obtain ⟨rfl, rfl, rfl⟩ := RSt.active.inj h
+        exact .inr ⟨⟨_, _, _, hc.1 ▸ hld⟩, hmf hut, fun _ => hv ▸ hle⟩
       · exact .inl h
   | vis _ _ => rw [e] at h; exact .inl h
   | div => rw [e] at h; exact .inl h
@@ -144,15 +161,22 @@ snapshot, or it has just started: its snapshot is the max frame of the earlier
 state, and the mark of a slot `k ≥ 1` is at most the snapshot. -/
 theorem succs_rdr {sc z} {s : Sys} {B g P} (hG : G sc z s B g P) {x : Label × Sys}
     (hx : x ∈ succs gateOpts s) {r k m sn : Nat} (h : (x.2.rdr r).st = .active k m sn) :
-    (s.rdr r).st = .active k m sn ∨ ((s.rdr r).st = .idle ∧ sn = mf s ∧ (k ≠ 0 → m ≤ sn)) := by
+    (s.rdr r).st = .active k m sn ∨
+      ((∃ a b c, (s.rdr r).st = .loaded a b c) ∧ sn = mf s ∧ (k ≠ 0 → m ≤ sn)) := by
   rcases succs_rdrs hx with hx | e
   · simp only [rdrSuccs, List.mem_flatMap, List.mem_range] at hx
     obtain ⟨r', -, hx⟩ := hx
     split at hx
-    · rename_i hid
-      split at hx
+    · split at hx
       · simp at hx
-      · rw [List.mem_singleton] at hx; subst hx; exact rbegin_rdr hG hid h
+      · rw [List.mem_singleton] at hx; subst hx
+        left
+        simp only [rloadStep, rdr_updRdr] at h
+        split at h
+        · cases h
+        · exact h
+    · rename_i hld
+      rw [List.mem_singleton] at hx; subst hx; exact rbegin_rdr hG hld h
     · rw [List.mem_singleton] at hx; subst hx
       left
       simp only [rendStep, rdr_updRdr] at h
@@ -188,18 +212,18 @@ theorem snap_reach {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads : 
       · obtain ⟨a, Q, hQ, hq⟩ := hS r k m sn h0
         exact ⟨a, Q, hQ.trans hp, hq⟩
       · exact ⟨hm, P, hp, by rw [hG.lenP, hsn]⟩
-    · rw [(hid r).2] at hst; cases hst
+    · exact absurd hst ((hid r k m sn).2)
 
 /-- In a state with `G`, the view of a reader on slot `k ≥ 1` with mark `m ≤ sn`,
 whose snapshot `sn` ends the frames of a prefix `Q` of `P`, is the database after
 the transactions `B ++ Q`. The database file holds the frames up to `j ≤ m`
 (`TgtLe`), so the WAL frames `1..sn` cover each page that it changed. -/
 theorem view_of_G {sc z} {s : Sys} {B g P} (hG : G sc z s B g P) {k m sn : Nat}
-    (hk : k ≠ 0) (h5 : k < 5) (hmk : (s.marks.getD k wal_read.READMARK_NOT_USED).val = m)
-    (hmsn : m ≤ sn) {Q : List Tx} (hQ : Q <+: P) (hsn : (flat Q).length = sn) :
+    (hk : k ≠ 0) (h5 : k < 5) (hpos : s.slotR.getD k 0 ≠ 0)
+    (hmk : (s.marks.getD k wal_read.READMARK_NOT_USED).val = m) (hmsn : m ≤ sn) {Q : List Tx} (hQ : Q <+: P) (hsn : (flat Q).length = sn) :
     view s sn = applyTxs z (B ++ Q) := by
   obtain ⟨kd, j, d1, d2, d3, d4, d5, d6⟩ := hG.db
-  have hjm : j ≤ m := hmk ▸ d3.2 k (Nat.pos_of_ne_zero hk) h5
+  have hjm : j ≤ m := hmk ▸ d3.2 k (Nat.pos_of_ne_zero hk) h5 hpos
   have hfq : flat Q <+: flat P := by
     obtain ⟨t, rfl⟩ := hQ; exact ⟨flat t, by simp [flat]⟩
   have hsnP : sn ≤ mf s := hG.lenP ▸ hsn ▸ hfq.length_le
@@ -207,7 +231,7 @@ theorem view_of_G {sc z} {s : Sys} {B g P} (hG : G sc z s B g P) {k m sn : Nat}
     rw [← hG.shape, ← List.map_take, List.take_take, Nat.min_eq_left hsnP]
   have hq : (flat P).take sn = flat Q := by rw [← hsn]; exact (List.prefix_iff_eq_take.1 hfq).symm
   unfold view
-  rw [d5, ← htake, applyC_take_le _ (by omega), hq, applyC_flat, applyTxs_append]
+  rw [← htake, d4.file (by omega : j ≤ sn), hq, applyC_flat, applyTxs_append]
 
 /-- View stability: take a reachable state `s` with a reader `r` on read slot
 `k ≥ 1` with read mark `m` and snapshot `sn`, and a run from `s` to `s'` in which
@@ -234,21 +258,21 @@ theorem view_stable {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads :
       obtain ⟨hr, ha, g', P', hp, hG'⟩ := ih
       obtain ⟨⟨l, hl⟩, sn', ha'⟩ := hn
       have e : sn' = sn := by
-        rcases succs_rdr hG' hl ha' with h0 | ⟨h0, -⟩
+        rcases succs_rdr hG' hl ha' with h0 | ⟨⟨_, _, _, h0⟩, -⟩
         · rw [ha] at h0; cases h0; rfl
         · rw [ha] at h0; cases h0
       subst e
       obtain ⟨B'', g'', P'', hgh, hG''⟩ := step_keeps_gh hgd _ B g' P' _ (gate_reach hr) hG' hl
       rcases hgh with ⟨rfl, hp'⟩ | hid
       · exact ⟨hr.tail ⟨l, hl⟩, ha', g'', P'', hp.trans hp', hG''⟩
-      · rw [(hid r).1] at ha; cases ha
+      · exact absurd ha ((hid r k m _).1)
   have vw : ∀ t, Relation.ReflTransGen (StepA r k m) s t →
       view t sn = applyTxs (List.replicate pages 0) (B ++ Q) := fun t ht => by
     obtain ⟨-, ha, g', P', hp, hG'⟩ := key t ht
     have hok := hG'.rd.ok _ (rdr_mem ha)
     rw [ha] at hok
     obtain ⟨h5, -, hm⟩ := hok
-    exact view_of_G hG' hk h5 (hm hk) (hmsn hk) (hQ.trans hp) hsn
+    exact view_of_G hG' hk h5 (hG'.rd.held (rdr_mem ha) ha).2 (hm hk) (hmsn hk) (hQ.trans hp) hsn
   refine ⟨(key s' hseg).2.1, by rw [vw s' hseg, vw s .refl], B ++ Q, vw s .refl, ?_, ?_⟩
   · exact (((List.prefix_append_right_inj B).2 hQ).map _).trans hG.wr
   · exact fun t ht => hG.pin t (by
@@ -342,7 +366,8 @@ theorem succs_db {s : Sys} {x : Label × Sys} (hx : x ∈ succs gateOpts s) :
     split at hx
     · split at hx
       · simp at hx
-      · rw [List.mem_singleton] at hx; subst hx; unfold rbeginStep; split <;> rfl
+      · rw [List.mem_singleton] at hx; subst hx; rfl
+    · rw [List.mem_singleton] at hx; subst hx; unfold rbeginStep; dsimp only; split <;> rfl
     · rw [List.mem_singleton] at hx; subst hx; rfl
 
 /-- A WAL checkpoint core at `Start` keeps the database file while a reader
@@ -436,7 +461,7 @@ theorem view0_stable {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads 
       obtain ⟨⟨l, hl⟩, sn', ha'⟩ := hn
       obtain ⟨B, g, P, hG⟩ := G_reach (step_keeps hgd) hr
       have e : sn' = sn := by
-        rcases succs_rdr hG hl ha' with h0 | ⟨h0, -⟩
+        rcases succs_rdr hG hl ha' with h0 | ⟨⟨_, _, _, h0⟩, -⟩
         · rw [ha] at h0; cases h0; rfl
         · rw [ha] at h0; cases h0
       subst e

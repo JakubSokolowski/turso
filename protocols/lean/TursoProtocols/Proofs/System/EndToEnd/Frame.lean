@@ -204,9 +204,9 @@ theorem mem_take_mono {α} {l : List α} {a b : Nat} {x : α} (h : a ≤ b) (hx 
 
 theorem CkJ.congr {s s' : Sys} {k j : Nat} {J : Job} (h : CkJ s k j J)
     (hnb : s'.nbackfill = s.nbackfill) (hm : s'.maxFrame = s.maxFrame) (hc : s'.ckW = s.ckW)
-    (hmk : s'.marks = s.marks := by rfl) :
+    (hmk : s'.marks = s.marks := by rfl) (hsr : s'.slotR = s.slotR := by rfl) :
     CkJ s' k j J := by
-  cases J <;> simp only [CkJ, WckInv, PckInv, TgtLe, mf, hnb, hm, hc, hmk] at h ⊢ <;> exact h
+  cases J <;> simp only [CkJ, WckInv, PckInv, TgtLe, mf, hnb, hm, hc, hmk, hsr] at h ⊢ <;> exact h
 
 theorem conn_upd_job (s : Sys) (i j : Nat) (f : Conn → Conn) (hi : i < s.conns.length)
     (h : j = i → (f (s.conn i)).job = (s.conn i).job) : ((s.updConn i f).conn j).job = (s.conn j).job := by
@@ -223,7 +223,9 @@ theorem G_upd {sc z} {s : Sys} {B g P} {i : Nat} {f : Conn → Conn} (hG : G sc 
     (hJ : NJ B P (f (s.conn i)).job)
     (hck : ∀ k j, CkJ s k j (s.conn i).job → CkJ s k j (f (s.conn i)).job)
     (hg : guardOf (f (s.conn i)).job = guardOf (s.conn i).job)
-    (hr : restartOf (f (s.conn i)).job = restartOf (s.conn i).job) : G sc z (s.updConn i f) B g P := by
+    (hr : restartOf (f (s.conn i)).job = restartOf (s.conn i).job)
+    (hpb : PostBf (f (s.conn i)).job → PostBf (s.conn i).job := by intro h; simp_all [PostBf]) :
+    G sc z (s.updConn i f) B g P := by
   have hc : ∀ j, j ≠ i → (s.updConn i f).conn j = s.conn j := fun j h => conn_upd_ne s i j f h
   have hci : (s.updConn i f).conn i = f (s.conn i) := conn_upd_self s i f hi
   have hl := length_upd s i f
@@ -237,7 +239,7 @@ theorem G_upd {sc z} {s : Sys} {B g P} {i : Nat} {f : Conn → Conn} (hG : G sc 
     · rw [hc j hji]
   obtain ⟨k, j, d1, d2, d3, d4, d5, d6⟩ := hG.db
   refine { hG with
-    db := ⟨k, j, d1, d2, d3, d4, d5, fun n hn => ?_⟩
+    db := ⟨k, j, d1, d2, d3, d4, fun n hn hp => ?_, fun n hn => ?_⟩
     wnew := fun w hw' => by
       have hwi : w ≠ i := by rintro rfl; exact hw hw'
       show ∀ x ∈ List.take (wtop (Sys.conn _ w)) s.wal, g < x.seq
@@ -247,6 +249,10 @@ theorem G_upd {sc z} {s : Sys} {B g P} {i : Nat} {f : Conn → Conn} (hG : G sc 
     oth := ?_
     ops := ?_
     guard := hG.guard.congr hl hgj hrj rfl rfl (fun _ => rfl) rfl }
+  · rw [hl] at hn
+    by_cases hni : n = i
+    · subst hni; rw [hci] at hp; exact d5 n hn (hpb hp)
+    · rw [hc n hni] at hp; exact d5 n hn hp
   · rw [hl] at hn
     by_cases hni : n = i
     · subst hni; show CkJ s k j _; rw [hci]; exact hck k j (d6 n hn)

@@ -523,7 +523,7 @@ theorem pckStep_mono (s : Sys) (i c ret) : ∀ x ∈ pckStep s i c ret, Mono s x
     rcases hx with hx | hx
     · subst hx; exact Mono.refl s
     · split at hx
-      · simp at hx; subst hx; exact Mono.refl s
+      · obtain ⟨m, -, rfl⟩ := List.mem_map.1 hx; exact Mono.refl s
       · simp at hx
   · simp at hx; subst hx; exact wipe_mono _ _ rfl rfl rfl rfl
   · simp at hx; subst hx; exact Mono.refl s
@@ -599,8 +599,11 @@ theorem rdrSuccs_mono {s : Sys} {x : Label × Sys} (hx : x ∈ rdrSuccs s) :
   · split at hx
     · simp at hx
     · simp only [List.mem_singleton] at hx; subst hx
-      unfold rbeginStep
-      split <;> exact ⟨⟨id, rfl, id, fun _ h => h⟩, by simp⟩
+      exact ⟨⟨id, rfl, id, fun _ h => h⟩, by simp⟩
+  · simp only [List.mem_singleton] at hx; subst hx
+    unfold rbeginStep
+    dsimp only
+    split <;> exact ⟨⟨id, rfl, id, fun _ h => h⟩, by simp⟩
   · simp only [List.mem_singleton] at hx; subst hx
     exact ⟨⟨id, rfl, id, fun _ h => h⟩, by simp⟩
 

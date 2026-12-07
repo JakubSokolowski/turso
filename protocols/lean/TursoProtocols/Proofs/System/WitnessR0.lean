@@ -145,19 +145,21 @@ theorem e_q4 (s : Sys) (i : Nat) ret (hck : s.ck = { J0L with nbackfill := 1 }) 
   exact ⟨_, List.mem_singleton_self _⟩
 
 theorem crs_db1 (c : CkSh) (hw : c.slotW.getD 0 false = false) (hl : c.ckptLock = false) :
-    wal_read.claim_read_slot slotsInst c 1#u64 1#u64 =
+    wal_read.claim_read_slot (readSlotsInst true) c 1#u64 1#u64 =
       ok (some .DbFile, { c with slotR := c.slotR.modify 0 (· + 1) }) := by
   have hw' : c.slotW[0]?.getD false = false := by simpa [List.getD_eq_getElem?_getD] using hw
   unfold wal_read.claim_read_slot
-  simp [lift, massert, slotsInst, hw', hl]
+  simp [lift, massert, readSlotsInst, slotsInst, hw', hl]
 
-theorem e_rb01 (s : Sys) (r : Nat) (hm : s.maxFrame = 1#u64) (hn : s.nbackfill = 1)
-    (hw : s.slotW.getD 0 false = false) (hl : s.ckptLock = false) :
-    rbeginStep s r = (.rbegin r, (s.setCk { s.ck with slotR := s.slotR.modify 0 (· + 1) }).updRdr r
+theorem e_rb01 (s : Sys) (r ls : Nat) (hm : s.maxFrame = 1#u64) (hn : s.nbackfill = 1)
+    (hw : s.slotW.getD 0 false = false) (hl : s.ckptLock = false) (hls : lastSeq s = ls) :
+    rbeginStep s r 1 1 ls = (.rbegin r, (s.setCk { s.ck with slotR := s.slotR.modify 0 (· + 1) }).updRdr r
       fun d => { d with st := .active 0 1 1 }) := by
   unfold rbeginStep
   rw [show s.ck = { s.ck with maxFrame := 1#u64 } by simp [Sys.ck, hm]]
-  rw [hm, hn, u64_1, crs_db1 _ hw hl]
+  rw [hm, hn, hls, u64_1]
+  simp only [show ((1#u64 : U64).val == 1) = true from rfl, beq_self_eq_true, Bool.and_self]
+  rw [crs_db1 _ hw hl]
   simp [Sys.ck]
 
 theorem reader0_backfill_reachable_holds : TursoProtocols.Props.Reader0BackfillReachable := by
@@ -192,7 +194,8 @@ theorem reader0_backfill_reachable_holds : TursoProtocols.Props.Reader0BackfillR
     refine .head (step_pck (i := 0) Nat.one_pos rfl (e_q2 _ 0 _ (by rfl))) ?_
     refine .head (step_pck (i := 0) Nat.one_pos rfl (e_q3 _ 0 _ (by rfl))) ?_
     refine .head (step_pck (i := 0) Nat.one_pos rfl (e_q4 _ 0 _ (by rfl))) ?_
-    refine .head (step0 _ (congrArg Prod.snd (e_rb01 _ 0 rfl rfl rfl rfl)) rfl) ?_
+    refine .head (step_rload (i := 0) (r := 0) rfl) ?_
+    refine .head (step0 _ (congrArg Prod.snd (e_rb01 _ 0 _ rfl rfl rfl rfl rfl)) rfl) ?_
     exact .refl
   case a => rfl
   case p => exact Nat.one_pos

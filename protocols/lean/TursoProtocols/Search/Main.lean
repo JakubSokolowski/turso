@@ -54,6 +54,7 @@ checkpoint holds the guard (which takes slot 0 exclusively). -/
 def readersOk (s : Sys) : Bool :=
   s.rdrs.all fun d => match d.st with
   | .idle => true
+  | .loaded _ _ _ => true
   | .active 0 _ _ => !s.ckptLock
   | .active k m snap =>
     (s.marks.getD k turso_protocols.wal_read.READMARK_NOT_USED).val == m && s.nbackfill ≤ m && m ≤ snap &&
@@ -137,6 +138,7 @@ def labelStr : Label → String
   | .pck i e => s!"conn{i}: PagerCkptCore.step_once {e}"
   | .ckDb i ok => s!"conn{i}: checkpoint DB fsync {if ok then "Ok" else "Err"}"
   | .panic i => s!"conn{i}: CORE PANIC"
+  | .rload r => s!"reader{r}: load snapshot"
   | .rbegin r => s!"reader{r}: claim_read_slot"
   | .rend r => s!"reader{r}: end read tx"
   | .rpanic r => s!"reader{r}: READ CORE PANIC"

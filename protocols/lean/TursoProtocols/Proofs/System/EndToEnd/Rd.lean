@@ -16,6 +16,9 @@ open TursoProtocols.System
 def onSlot (n : Nat) : RSt → Bool
   | .active k _ _ => k == n
   | .idle => false
+  | .loaded _ _ _ => false
+
+@[simp] theorem onSlot_loaded (n mf nb ls : Nat) : onSlot n (.loaded mf nb ls) = false := rfl
 
 @[simp] theorem onSlot_idle (n : Nat) : onSlot n .idle = false := rfl
 
@@ -29,6 +32,7 @@ its mark is `nb`, the backfill count. On another slot its mark is the read mark
 of the slot. -/
 def RdOk (marks : List Std.U32) (nb : Nat) : RSt → Prop
   | .idle => True
+  | .loaded _ _ _ => True
   | .active k m _ => k < 5 ∧ (k = 0 → m = nb) ∧
       (k ≠ 0 → (marks.getD k wal_read.READMARK_NOT_USED).val = m)
 
@@ -71,6 +75,7 @@ theorem RdP.frame {mk nb cl sw sr rd mk' nb' cl' sw'} (h : RdP mk nb cl sw sr rd
   have hok := h.ok d hd
   cases hst : d.st with
   | idle => trivial
+  | loaded => trivial
   | active k m sn =>
     rw [hst] at hok
     obtain ⟨h5, h0, h1⟩ := hok
@@ -112,9 +117,9 @@ theorem getD_modify (l : List Nat) (k n : Nat) (f : Nat → Nat) :
   simp only [List.getD_eq_getElem?_getD, List.getElem?_modify]
   split <;> simp
 
-/-- A reader that was idle takes slot `k` with mark `m`. -/
+/-- A reader that holds no slot takes slot `k` with mark `m`. -/
 theorem RdP.take {mk nb cl sw sr rd} {mk' : List Std.U32} {r k m sn : Nat}
-    (h : RdP mk nb cl sw sr rd) (hr : r < rd.length) (hid : rd[r].st = .idle) (hk : k < 5)
+    (h : RdP mk nb cl sw sr rd) (hr : r < rd.length) (hid : ∀ n, onSlot n rd[r].st = false) (hk : k < 5)
     (hlen : sr.length = 5) (hsw : sw.getD k false = false) (hcl : k = 0 → cl = false)
     (hnb : k = 0 → m = nb) (hm : k ≠ 0 → (mk'.getD k wal_read.READMARK_NOT_USED).val = m)
     (hmk : ∀ n, n ≠ 0 → n < 5 → sr.getD n 0 ≠ 0 →
@@ -125,9 +130,9 @@ theorem RdP.take {mk nb cl sw sr rd} {mk' : List Std.U32} {r k m sn : Nat}
   have hc' : ∀ n, n ≠ k → nOn (setAt rd r fun d => { d with st := .active k m sn }) n = nOn rd n :=
     fun n hn => by
       have := countP_modify (fun d : Rdr => onSlot n d.st) (fun d => { d with st := .active k m sn }) rd r hr
-      simp only [hid, onSlot_idle, onSlot_active, Bool.false_eq_true, ↓reduceIte, beq_iff_eq, Ne.symm hn] at this
+      simp only [hid, onSlot_active, Bool.false_eq_true, ↓reduceIte, beq_iff_eq, Ne.symm hn] at this
       unfold nOn setAt; omega
-  simp only [hid, onSlot_idle, onSlot_active, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true] at hc
+  simp only [hid, onSlot_active, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true] at hc
   refine ⟨fun d hd => ?_, fun n hn => ?_, fun n hn => ?_, fun hl => ?_⟩
   · rcases mem_modify hd with hd | ⟨x, -, rfl⟩
     · exact h'.ok d hd
@@ -145,6 +150,19 @@ theorem RdP.take {mk nb cl sw sr rd} {mk' : List Std.U32} {r k m sn : Nat}
     rw [getD_modify]; simp only [hkn, ↓reduceIte]; exact h.w n hn
   · have hk0 : k ≠ 0 := by rintro rfl; rw [hcl rfl] at hl; cases hl
     rw [getD_modify]; simp only [hk0, ↓reduceIte]; exact h.lock hl
+
+/-- A reader that holds no slot changes to a state that holds no slot. -/
+theorem RdP.swap {mk nb cl sw sr rd} {r : Nat} (h : RdP mk nb cl sw sr rd) (hr : r < rd.length)
+    (hid : ∀ n, onSlot n rd[r].st = false) (f : Rdr → Rdr) (hf : ∀ d n, onSlot n (f d).st = false)
+    (hok : ∀ d, RdOk mk nb (f d).st) : RdP mk nb cl sw sr (setAt rd r f) := by
+  have hc : ∀ n, nOn (setAt rd r f) n = nOn rd n := fun n => by
+    have := countP_modify (fun d : Rdr => onSlot n d.st) f rd r hr
+    simp only [hid, hf, Bool.false_eq_true, ↓reduceIte] at this
+    unfold nOn setAt; omega
+  refine ⟨fun d hd => ?_, fun n hn => by rw [hc]; exact h.cnt n hn, h.w, h.lock⟩
+  rcases mem_modify hd with hd | ⟨x, -, rfl⟩
+  · exact h.ok d hd
+  · exact hok x
 
 /-- A reader that holds slot `k` drops it. -/
 theorem RdP.drop {mk nb cl sw sr rd} {r k m sn : Nat} (h : RdP mk nb cl sw sr rd)

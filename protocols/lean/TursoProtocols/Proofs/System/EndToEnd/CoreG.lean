@@ -165,8 +165,14 @@ theorem G_wf {sc z} {s V : Sys} {B g P} {i : Nat} {f : Conn → Conn} {tx sp c b
     wnew := ?_
     wr := hG.wr.trans hwt
     vlen := by show V.dbVol.length = V.dbDur.length; rw [hdd, hdv]; exact hG.vlen
-    db := ⟨k, j, by show V.nbackfill ≤ k; rw [hnb]; exact d1, d2, by unfold TgtLe; rw [hmV, show u.marks = s.marks from hmk]; exact d3,
-      by show V.dbDur = _; rw [hdd]; exact d4, by show merge V.dbDur V.dbVol = _; rw [hdd, hdv]; exact d5,
+    db := ⟨k, j, by show V.nbackfill ≤ k; rw [hnb]; exact d1, d2, by unfold TgtLe; rw [hmV, show u.marks = s.marks from hmk, show u.slotR = s.slotR from hsr]; exact d3,
+      by show DbPP _ _ _ _ V.dbDur V.dbVol; rw [hdd, hdv]; exact d4,
+      fun n hn hp => by
+        show merge V.dbDur V.dbVol = _; rw [hdd, hdv]
+        rw [hl] at hn
+        by_cases hni : n = i
+        · rw [hni, hci] at hp; exact hp.elim
+        · rw [hcj n hni] at hp; exact d5 n hn hp,
       fun n hn => ?_⟩
     ack := by show ∀ x ∈ V.acked, _; rw [hak]; exact hG.ack
     tail := TI_write hG.tail hpg hG.lenP ha1 ha2 hga hn hv hwV hwt
@@ -202,7 +208,7 @@ theorem G_wf {sc z} {s V : Sys} {B g P} {i : Nat} {f : Conn → Conn} {tx sp c b
   · rw [hl] at hn
     by_cases hni : n = i
     · rw [hni]; show CkJ u k j (u.conn i).job; rw [hci]; trivial
-    · show CkJ u k j (u.conn n).job; rw [hcj n hni]; exact (d6 n hn).congr hnb hm hck hmk
+    · show CkJ u k j (u.conn n).job; rw [hcj n hni]; exact (d6 n hn).congr hnb hm hck hmk hsr
   · intro j hj t ht
     rw [hl] at hj
     by_cases hji : j = i
@@ -252,7 +258,11 @@ theorem G_release {sc z} {s : Sys} {B g P} {i : Nat} {f : Conn → Conn} (hG : G
     · have := (hG.guard.ckw h).2; rw [hw] at this; cases this
   obtain ⟨k, j, d1, d2, d3, d4, d5, d6⟩ := hG.db
   refine { hG with
-    db := ⟨k, j, d1, d2, d3, d4, d5, fun n hn => ?_⟩
+    db := ⟨k, j, d1, d2, d3, d4, fun n hn hp => by
+        rw [hl] at hn
+        by_cases hni : n = i
+        · rw [hni, hci] at hp; have := hp.guard; rw [hgf] at this; cases this
+        · rw [hc n hni] at hp; exact d5 n hn hp, fun n hn => ?_⟩
     wnew := fun w h => by simp [Sys.updConn] at h
     scr := ?_
     idle := fun _ => hN

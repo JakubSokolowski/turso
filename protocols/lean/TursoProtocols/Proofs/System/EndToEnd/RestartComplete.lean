@@ -201,7 +201,7 @@ theorem pck_up (s : Sys) (i c ret) (hj : (s.conn i).job = .pck c ret) :
     rcases hx with hx | hx
     · subst hx; simpa [Up, Sys.setCk, Sys.updConn] using this
     · split at hx
-      · simp at hx; subst hx; simpa [Up, Sys.setCk, Sys.updConn] using this
+      · simp at hx; obtain ⟨_, _, rfl⟩ := hx; simpa [Up, Sys.setCk, Sys.updConn, syncDbFail] using this
       · simp at hx
   all_goals first
     | (rename_i h; have := hk (Result.match.isOk.1 h)
@@ -279,15 +279,17 @@ theorem succs_up {sc z} {s : Sys} {B g P} (hgd : GoodScripts sc) (hG : G sc z s 
     split at hx
     · split at hx
       · simp at hx
-      · rw [List.mem_singleton] at hx; subst hx
-        unfold rbeginStep
-        split
-        all_goals first
-          | (rename_i h
-             have hk := CkLoops.claim_read_slot_spec _ _ _ _ _ hG.guard.len.1 hG.guard.len.2
-               (Result.match.isOk.1 h)
-             simp [Up, Sys.setCk, Sys.updRdr, hk.1, hk.2.1, Sys.ck])
-          | exact ⟨Nat.le_refl _, Nat.le_refl _⟩
+      · rw [List.mem_singleton] at hx; subst hx; simp [Up, rloadStep, Sys.updRdr]
+    · rw [List.mem_singleton] at hx; subst hx
+      unfold rbeginStep
+      dsimp only
+      split
+      all_goals first
+        | (rename_i h
+           have hk := CkLoops.claim_read_slot_spec _ _ _ _ _ _ hG.guard.len.1 hG.guard.len.2
+             (Result.match.isOk.1 h)
+           simp [Up, Sys.setCk, Sys.updRdr, hk.1, hk.2.1, Sys.ck])
+        | exact ⟨Nat.le_refl _, Nat.le_refl _⟩
     · rw [List.mem_singleton] at hx; subst hx; simp [Up, rendStep, Sys.updRdr]
   swap
   · left

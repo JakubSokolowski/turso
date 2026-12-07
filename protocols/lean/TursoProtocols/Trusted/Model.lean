@@ -74,9 +74,10 @@ Each name is the Aeneas translation of the Rust item in `protocols/src/`:
 
 ## Why some failures are modeled as they are
 
-- A failed database fsync (`ckDb i false`) drops the page-cache values
-  (`dbVol`). After a writeback error Linux marks the pages clean and can evict
-  them, so a later read can give the old disk value. The model takes this case.
+- A failed database fsync (`ckDb i false`) makes some dirty pages durable and
+  drops the page-cache values (`dbVol`) of the others (`syncDbFail`). After a
+  writeback error Linux marks the pages clean and can evict them, so a later
+  read can give the old disk value.
 - A failed WAL writeback (`kfail`) marks the volatile frames `lost` but keeps
   their bytes, as Linux keeps the clean pages in the cache. A reader does not
   read a lost frame: each frame up to the max frame is durable (invariant
@@ -140,7 +141,9 @@ inductive Label
   | ckDb (i : Nat) (ok : Bool)
   /-- A core of connection `i` panics. -/
   | panic (i : Nat)
-  /-- Reader `r` starts a read transaction. -/
+  /-- Reader `r` loads the shared snapshot. -/
+  | rload (r : Nat)
+  /-- Reader `r` claims a read slot for its snapshot, or goes back to idle to retry. -/
   | rbegin (r : Nat)
   /-- Reader `r` ends its read transaction. -/
   | rend (r : Nat)
@@ -239,6 +242,27 @@ def wckStep (o : Opts) (s : Sys) (i : Nat) (c : WalCkptCore) (ret : Option (Tx �
   | .ok (some (.Failed _), _, k) => (.wck i "failed", ckptEnd (s.setCk k) i ret false)
   | _ => (.panic i, s)
 
+/-- Each list of `n` booleans. -/
+def boolMasks : Nat → List (List Bool)
+  | 0 => [[]]
+  | n + 1 => (boolMasks n).flatMap fun m => [false :: m, true :: m]
+
+/-- The state after a failed database fsync. The kernel wrote some dirty pages
+before the error: page `p` is durable when `m[p]` is true. It marks the other
+dirty pages clean, and the model drops them from the page cache. Such a page
+can also stay in the cache, clean: then a read gives the new value, but no
+later fsync writes it. The model does not take that case, because no read and
+no recovery can see the difference: the page holds the value of a frame `f`
+after `nbackfill`, and the failed checkpoint does not move `nbackfill`. Until a
+later backfill writes the page again, frame `f` stays in the WAL, each reader
+and recovery apply the WAL frames up to their snapshot on top of the database
+file (`view`, `recover`), and their snapshot includes `f` (a checkpoint
+copies no frame past the read mark of a reader). -/
+def syncDbFail (s : Sys) (m : List Bool) : Sys :=
+  { s with dbDur := List.zipWith (fun d (vb : Option Nat × Bool) => if vb.2 then vb.1.getD d else d)
+                      s.dbDur (s.dbVol.zip m),
+           dbVol := s.dbVol.map fun _ => none, errs := s.errs - 1 }
+
 /-- One `step_once` of the pager checkpoint core of connection `i`, with the
 effect leaves (`checkpoint_effect_phase`). -/
 leaf pckStep (rust := "core/storage/pager.rs:5198-5231")
@@ -251,12 +275,15 @@ leaf pckStep (rust := "core/storage/pager.rs:5198-5231")
     let s' := s.setCk k
     let okS := { s' with dbDur := s'.dbDur.zipWith (fun d v => v.getD d) s'.dbVol,
                          dbVol := s'.dbVol.map fun _ => none }
-    let errS := { s' with dbVol := s'.dbVol.map fun _ => none, errs := s'.errs - 1 }
     (.ckDb i true ⟶ set okS (completeP c' .Ok)) ++
-      (if s'.errs > 0 then .ckDb i false ⟶ set errS (completeP c' .Err) else no_step)
+      (if s'.errs > 0 then
+        (boolMasks s'.dbVol.length).map fun m => (.ckDb i false, set (syncDbFail s' m) (completeP c' .Err))
+       else no_step)
   | .ok (some (.Emit .TruncateWal), c', k) =>
-    -- `checkpoint_truncate_wal_file`: truncate the WAL file to 0 and sync it.
-    -- `ops` stays: the property `TruncateNoFsyncInFlight` (Props.lean) proves
+    -- `checkpoint_truncate_wal_file` (pager.rs:5409-5426) truncates the WAL
+    -- file to 0 and syncs it. The model makes the empty WAL durable in this one
+    -- step: it has no separate sync step, and no error of the truncate or of its
+    -- sync ("Not modeled" above). `ops` stays: the property `TruncateNoFsyncInFlight` (Props.lean) proves
     -- that `ops` is empty here.
     .pck i "TruncateWal" ⟶ set { s.setCk k with wal := [] } (completeP c' .Ok)
   | .ok (some (.Emit e), c', k) =>
@@ -321,18 +348,35 @@ def Job.isCkpt : Job → Bool
   | .wck .. | .pck .. => true
   | _ => false
 
-/-- Reader `r` starts a read transaction (`WalFile::try_begin_read_tx`): it
-loads the snapshot and runs the extracted `claim_read_slot` on it in one step.
-`none` is a retry (`begin_read_tx`): the reader stays idle. -/
+/-- The `seq` of the last committed frame, or 0 when the max frame is 0. The
+snapshot comparison uses it in place of `last_checksum` and `checkpoint_seq`
+(core/storage/wal.rs:1232-1241): the model has no checksums and no WAL header,
+and each frame write gets a new `seq`. When the max frame is 0 before and after
+a restart, the model sees no change and Rust sees a new `checkpoint_seq`; then
+the reader keeps a snapshot that equals the shared one. -/
+def lastSeq (s : Sys) : Nat := ((s.wal.take s.maxFrame.val).getLast?.map (·.seq)).getD 0
+
+/-- Reader `r` loads the shared snapshot (`load_coordination_snapshot` in
+`WalFile::try_begin_read_tx`). It takes no lock. -/
+leaf rloadStep (rust := "core/storage/wal.rs:3654-3656") (s : Sys) (r : Nat) : Sys :=
+  s.updRdr r fun d => { d with st := .loaded s.maxFrame.val s.nbackfill (lastSeq s) }
+
+/-- Reader `r` runs the extracted `claim_read_slot` on the snapshot `mf`, `nb`,
+`ls` that it loaded in an earlier step (`WalFile::try_begin_read_tx`). Other
+connections can take steps between the load and the claim, so the snapshot can
+be stale; `snapshot_unchanged` compares it with the shared snapshot now.
+`none` is a retry (`begin_read_tx`): the reader goes back to idle and loads
+the snapshot again. -/
 leaf rbeginStep (rust := "core/storage/wal.rs:3632-3714" "core/storage/wal.rs:3718-3740")
-    (s : Sys) (r : Nat) : Label × Sys :=
-  match (wal_read.claim_read_slot slotsInst s.ck s.maxFrame (u64 s.nbackfill)).match with
+    (s : Sys) (r mf nb ls : Nat) : Label × Sys :=
+  let u := s.maxFrame.val == mf && s.nbackfill == nb && lastSeq s == ls
+  match (wal_read.claim_read_slot (readSlotsInst u) s.ck (u64 mf) (u64 nb)).match with
   | .ok (some .DbFile, k) =>
-    (.rbegin r, (s.setCk k).updRdr r fun d => { d with st := .active 0 s.nbackfill s.maxFrame.val })
+    (.rbegin r, (s.setCk k).updRdr r fun d => { d with st := .active 0 nb mf })
   | .ok (some (.Mark i), k) =>
     (.rbegin r, (s.setCk k).updRdr r fun d =>
-      { d with st := .active i.val (k.marks.getD i.val wal_read.READMARK_NOT_USED).val s.maxFrame.val })
-  | .ok (none, k) => (.rbegin r, s.setCk k)
+      { d with st := .active i.val (k.marks.getD i.val wal_read.READMARK_NOT_USED).val mf })
+  | .ok (none, k) => (.rbegin r, (s.setCk k).updRdr r fun d => { d with st := .idle })
   | _ => (.rpanic r, s)
 
 /-- Reader `r` ends its read transaction (`end_read_tx`): it unlocks its slot,
@@ -347,7 +391,8 @@ leaf rendStep (rust := "core/storage/wal.rs:3749-3766" "core/storage/wal.rs:1384
 def rdrSuccs (s : Sys) : List (Label × Sys) :=
   for r < s.rdrs.length,
     match (s.rdr r).st with
-    | .idle => if (s.rdr r).left = 0 then no_step else [rbeginStep s r]
+    | .idle => if (s.rdr r).left = 0 then no_step else .rload r ⟶ rloadStep s r
+    | .loaded mf nb ls => [rbeginStep s r mf nb ls]
     | .active slot _ _ => .rend r ⟶ rendStep s r slot
 
 /-- Every next state of `s`. -/

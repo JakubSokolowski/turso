@@ -116,6 +116,10 @@ structure Conn where
 inductive RSt
   /-- The reader has no read transaction. -/
   | idle
+  /-- The reader loaded the shared snapshot (`load_coordination_snapshot`,
+  core/storage/wal.rs:3656) and holds no slot yet. `mf`: the max frame, `nb`:
+  the backfill count, `ls`: `lastSeq` (Model.lean) of the snapshot. -/
+  | loaded (mf nb ls : Nat)
   /-- The reader holds read slot `slot` in shared mode. `mark`: the read mark of
   the slot when the reader took it. `snap`: the max frame of its snapshot. -/
   | active (slot mark snap : Nat)

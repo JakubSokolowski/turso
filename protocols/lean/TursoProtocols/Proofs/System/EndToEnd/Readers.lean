@@ -30,14 +30,15 @@ connection holds the read slots 1..4 for a restart, no reader holds a read slot
 new WAL generation begins and ends with every reader idle. -/
 theorem restart_safe {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads : List Nat}
     {s s' : Sys} (hgd : GoodScripts scripts) (h : Reach scripts pages errs ckpts reads s)
-    (hx : RestartStep s s') : ∀ r, (s.rdr r).st = .idle ∧ (s'.rdr r).st = .idle := by
+    (hx : RestartStep s s') :
+    ∀ r k m sn, (s.rdr r).st ≠ .active k m sn ∧ (s'.rdr r).st ≠ .active k m sn := by
   obtain ⟨B, g, P, hG⟩ := G_reach (step_keeps hgd) h
   obtain ⟨i, c, ret, l, hj, hrh, -, hl⟩ := hx
   have hi : i < s.conns.length := conn_job_of_ne_idle (by rw [hj]; simp)
   have hidle := G_restart_idle hG hi (by rw [hj]; exact hrh)
   have e : s'.rdrs = s.rdrs := pckStep_rdrs s i c ret _ hl
-  intro r
-  exact ⟨hidle r, by simp only [Sys.rdr, e]; exact hidle r⟩
+  intro r k m sn
+  exact ⟨hidle r k m sn, by simp only [Sys.rdr, e]; exact hidle r k m sn⟩
 
 /-- A reader on read slot `k ≥ 1` with read mark `m`, in every reachable state:
 the slot still has mark `m`, the backfill count is at most `m`, the database
@@ -50,9 +51,10 @@ theorem reader_safe {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads :
     {s : Sys} (hgd : GoodScripts scripts) (h : Reach scripts pages errs ckpts reads s)
     {r k m sn : Nat} (hst : (s.rdr r).st = .active k m sn) (hk : k ≠ 0) :
     (s.marks.getD k wal_read.READMARK_NOT_USED).val = m ∧ s.nbackfill ≤ m ∧
-    (∃ B kd j, ids B <+: s.written ∧ (∀ t ∈ B, InS scripts t) ∧ kd ≤ j ∧ j ≤ m ∧
-      s.dbDur = applyC ((s.wal.take kd).map cnt) (applyTxs (List.replicate pages 0) B) ∧
-      merge s.dbDur s.dbVol = applyC ((s.wal.take j).map cnt) (applyTxs (List.replicate pages 0) B)) ∧
+    (∃ B, ids B <+: s.written ∧ (∀ t ∈ B, InS scripts t) ∧ ∀ p : Nat, ∃ kd j, kd ≤ j ∧ j ≤ m ∧
+      s.dbDur[p]? = (applyC ((s.wal.take kd).map cnt) (applyTxs (List.replicate pages 0) B))[p]? ∧
+      (merge s.dbDur s.dbVol)[p]? =
+        (applyC ((s.wal.take j).map cnt) (applyTxs (List.replicate pages 0) B))[p]?) ∧
     ∀ i c w ret, (s.conn i).job = .wck c w ret → c.phase ≠ .Start →
       c.min_frame.val = s.nbackfill + 1 ∧ c.max_frame.val ≤ m := by
   obtain ⟨B, g, P, hG⟩ := G_reach (step_keeps hgd) h
@@ -62,23 +64,25 @@ theorem reader_safe {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads :
   have hm := hm hk
   have hk1 : 1 ≤ k := Nat.pos_of_ne_zero hk
   obtain ⟨kd, j, d1, d2, d3, d4, d5, d6⟩ := hG.db
-  have hjm : j ≤ m := hm ▸ d3.2 k hk1 h5
+  have hpos := (hG.rd.held (rdr_mem hst) hst).2
+  have hjm : j ≤ m := hm ▸ d3.2 k hk1 h5 hpos
   have htake : ∀ x ≤ mf s, (flat P).take x = (s.wal.take x).map cnt := fun x hx => by
     rw [← hG.shape, ← List.map_take, List.take_take, Nat.min_eq_left hx]
   have hwB : ids B <+: s.written := by
     have hw := hG.wr
     simp only [ids, List.map_append] at hw ⊢
     exact (List.prefix_append _ _).trans hw
-  refine ⟨hm, by omega, ⟨B, kd, j, hwB, fun t ht => hG.pin t (List.mem_append_left _ ht), d2, hjm,
-    ?_, ?_⟩, fun i c w ret hj hp => ?_⟩
-  · rw [d4, htake kd (by have := d3.1; omega)]
-  · rw [d5, htake j d3.1]
+  refine ⟨hm, by omega, ⟨B, hwB, fun t ht => hG.pin t (List.mem_append_left _ ht), fun p => ?_⟩,
+    fun i c w ret hj hp => ?_⟩
+  · obtain ⟨kp, jp, -, h2, h3, h4, h5⟩ := d4 p
+    exact ⟨kp, jp, h2, by omega, by rw [h4, htake kp (by have := d3.1; omega)],
+      by rw [h5, htake jp (by have := d3.1; omega)]⟩
   · have hi : i < s.conns.length := conn_job_of_ne_idle (by rw [hj]; simp)
     have hinv := d6 i hi
     rw [hj] at hinv
     obtain ⟨-, -, -, -, -, -, -, a8⟩ := hinv
     obtain ⟨-, b2, -, b4, -⟩ := a8 hp
-    exact ⟨b2, hm ▸ b4.2 k hk1 h5⟩
+    exact ⟨b2, hm ▸ b4.2 k hk1 h5 hpos⟩
 
 /-- A reader on read slot 0 reads only the database file, with mark equal to the
 backfill count. In every reachable state while it holds slot 0, the checkpoint

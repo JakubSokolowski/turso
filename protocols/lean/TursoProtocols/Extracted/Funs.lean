@@ -46,6 +46,810 @@ def core.option.Option.Insts.CoreCmpPartialEqOption {T : Type _}
   eq := core.option.Option.Insts.CoreCmpPartialEqOption.eq cmpPartialEqInst
 }
 
+/-- [turso_protocols::mvcc_visibility::{impl core::clone::Clone for turso_protocols::mvcc_visibility::TxState}::clone]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 13:9-13:14
+    Visibility: public -/
+def mvcc_visibility.TxState.Insts.CoreCloneClone.clone
+  (self : mvcc_visibility.TxState) : Result mvcc_visibility.TxState := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::clone::Clone for turso_protocols::mvcc_visibility::TxState}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 13:9-13:14 -/
+@[reducible]
+def mvcc_visibility.TxState.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_visibility.TxState := {
+  clone := mvcc_visibility.TxState.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::marker::Copy for turso_protocols::mvcc_visibility::TxState}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 13:16-13:20 -/
+@[reducible]
+def mvcc_visibility.TxState.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_visibility.TxState := {
+  cloneInst := mvcc_visibility.TxState.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::fmt::Debug for turso_protocols::mvcc_visibility::TxState}::fmt]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 13:22-13:27
+    Visibility: public -/
+def mvcc_visibility.TxState.Insts.CoreFmtDebug.fmt
+  (self : mvcc_visibility.TxState) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_visibility.TxState.Active =>
+    core.fmt.Formatter.write_str f (toStr "Active")
+  | mvcc_visibility.TxState.Preparing __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Preparing")
+      __self_01
+  | mvcc_visibility.TxState.Aborted =>
+    core.fmt.Formatter.write_str f (toStr "Aborted")
+  | mvcc_visibility.TxState.Terminated =>
+    core.fmt.Formatter.write_str f (toStr "Terminated")
+  | mvcc_visibility.TxState.Committed __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Committed")
+      __self_01
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::fmt::Debug for turso_protocols::mvcc_visibility::TxState}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 13:22-13:27 -/
+@[reducible]
+def mvcc_visibility.TxState.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_visibility.TxState := {
+  fmt := mvcc_visibility.TxState.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::TxState> for turso_protocols::mvcc_visibility::TxState}::eq]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 13:29-13:38
+    Visibility: public -/
+def mvcc_visibility.TxState.Insts.CoreCmpPartialEqTxState.eq
+  (self : mvcc_visibility.TxState) (other : mvcc_visibility.TxState) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | mvcc_visibility.TxState.Active => ok true
+    | mvcc_visibility.TxState.Preparing __self_0 =>
+      match other with
+      | mvcc_visibility.TxState.Active => ok true
+      | mvcc_visibility.TxState.Preparing __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU64.eq __self_0 __arg1_0)
+      | mvcc_visibility.TxState.Aborted => ok true
+      | mvcc_visibility.TxState.Terminated => ok true
+      | mvcc_visibility.TxState.Committed _ => ok true
+    | mvcc_visibility.TxState.Aborted => ok true
+    | mvcc_visibility.TxState.Terminated => ok true
+    | mvcc_visibility.TxState.Committed __self_0 =>
+      match other with
+      | mvcc_visibility.TxState.Active => ok true
+      | mvcc_visibility.TxState.Preparing _ => ok true
+      | mvcc_visibility.TxState.Aborted => ok true
+      | mvcc_visibility.TxState.Terminated => ok true
+      | mvcc_visibility.TxState.Committed __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU64.eq __self_0 __arg1_0)
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::TxState> for turso_protocols::mvcc_visibility::TxState}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 13:29-13:38 -/
+@[reducible]
+def mvcc_visibility.TxState.Insts.CoreCmpPartialEqTxState : core.cmp.PartialEq
+  mvcc_visibility.TxState mvcc_visibility.TxState := {
+  eq := mvcc_visibility.TxState.Insts.CoreCmpPartialEqTxState.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_visibility::TxState}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 13:29-13:38 -/
+@[reducible]
+def mvcc_visibility.TxState.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_visibility.TxState := {
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::cmp::Eq for turso_protocols::mvcc_visibility::TxState}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 13:40-13:42
+    Visibility: public -/
+def mvcc_visibility.TxState.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_visibility.TxState) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::cmp::Eq for turso_protocols::mvcc_visibility::TxState}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 13:40-13:42 -/
+@[reducible]
+def mvcc_visibility.TxState.Insts.CoreCmpEq : core.cmp.Eq
+  mvcc_visibility.TxState := {
+  partialEqInst := mvcc_visibility.TxState.Insts.CoreCmpPartialEqTxState
+  assert_fields_are_eq :=
+    mvcc_visibility.TxState.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::clone::Clone for turso_protocols::mvcc_visibility::Owner}::clone]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 24:9-24:14
+    Visibility: public -/
+def mvcc_visibility.Owner.Insts.CoreCloneClone.clone
+  (self : mvcc_visibility.Owner) : Result mvcc_visibility.Owner := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::clone::Clone for turso_protocols::mvcc_visibility::Owner}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 24:9-24:14 -/
+@[reducible]
+def mvcc_visibility.Owner.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_visibility.Owner := {
+  clone := mvcc_visibility.Owner.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::marker::Copy for turso_protocols::mvcc_visibility::Owner}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 24:16-24:20 -/
+@[reducible]
+def mvcc_visibility.Owner.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_visibility.Owner := {
+  cloneInst := mvcc_visibility.Owner.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::fmt::Debug for turso_protocols::mvcc_visibility::Owner}::fmt]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 24:22-24:27
+    Visibility: public -/
+def mvcc_visibility.Owner.Insts.CoreFmtDebug.fmt
+  (self : mvcc_visibility.Owner) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_visibility.Owner.Live __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared
+        mvcc_visibility.TxState.Insts.CoreFmtDebug) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Live") __self_01
+  | mvcc_visibility.Owner.Finalized __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared
+        mvcc_visibility.TxState.Insts.CoreFmtDebug) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Finalized")
+      __self_01
+  | mvcc_visibility.Owner.Gone => core.fmt.Formatter.write_str f (toStr "Gone")
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::fmt::Debug for turso_protocols::mvcc_visibility::Owner}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 24:22-24:27 -/
+@[reducible]
+def mvcc_visibility.Owner.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_visibility.Owner := {
+  fmt := mvcc_visibility.Owner.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::Owner> for turso_protocols::mvcc_visibility::Owner}::eq]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 24:29-24:38
+    Visibility: public -/
+def mvcc_visibility.Owner.Insts.CoreCmpPartialEqOwner.eq
+  (self : mvcc_visibility.Owner) (other : mvcc_visibility.Owner) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | mvcc_visibility.Owner.Live __self_0 =>
+      match other with
+      | mvcc_visibility.Owner.Live __arg1_0 =>
+        mvcc_visibility.TxState.Insts.CoreCmpPartialEqTxState.eq __self_0
+          __arg1_0
+      | mvcc_visibility.Owner.Finalized _ => ok true
+      | mvcc_visibility.Owner.Gone => ok true
+    | mvcc_visibility.Owner.Finalized __self_0 =>
+      match other with
+      | mvcc_visibility.Owner.Live _ => ok true
+      | mvcc_visibility.Owner.Finalized __arg1_0 =>
+        mvcc_visibility.TxState.Insts.CoreCmpPartialEqTxState.eq __self_0
+          __arg1_0
+      | mvcc_visibility.Owner.Gone => ok true
+    | mvcc_visibility.Owner.Gone => ok true
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::Owner> for turso_protocols::mvcc_visibility::Owner}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 24:29-24:38 -/
+@[reducible]
+def mvcc_visibility.Owner.Insts.CoreCmpPartialEqOwner : core.cmp.PartialEq
+  mvcc_visibility.Owner mvcc_visibility.Owner := {
+  eq := mvcc_visibility.Owner.Insts.CoreCmpPartialEqOwner.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_visibility::Owner}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 24:29-24:38 -/
+@[reducible]
+def mvcc_visibility.Owner.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_visibility.Owner := {
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::cmp::Eq for turso_protocols::mvcc_visibility::Owner}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 24:40-24:42
+    Visibility: public -/
+def mvcc_visibility.Owner.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_visibility.Owner) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::cmp::Eq for turso_protocols::mvcc_visibility::Owner}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 24:40-24:42 -/
+@[reducible]
+def mvcc_visibility.Owner.Insts.CoreCmpEq : core.cmp.Eq mvcc_visibility.Owner
+  := {
+  partialEqInst := mvcc_visibility.Owner.Insts.CoreCmpPartialEqOwner
+  assert_fields_are_eq :=
+    mvcc_visibility.Owner.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::clone::Clone for turso_protocols::mvcc_visibility::Mark}::clone]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 36:9-36:14
+    Visibility: public -/
+def mvcc_visibility.Mark.Insts.CoreCloneClone.clone
+  (self : mvcc_visibility.Mark) : Result mvcc_visibility.Mark := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::clone::Clone for turso_protocols::mvcc_visibility::Mark}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 36:9-36:14 -/
+@[reducible]
+def mvcc_visibility.Mark.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_visibility.Mark := {
+  clone := mvcc_visibility.Mark.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::marker::Copy for turso_protocols::mvcc_visibility::Mark}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 36:16-36:20 -/
+@[reducible]
+def mvcc_visibility.Mark.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_visibility.Mark := {
+  cloneInst := mvcc_visibility.Mark.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::fmt::Debug for turso_protocols::mvcc_visibility::Mark}::fmt]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 36:22-36:27
+    Visibility: public -/
+def mvcc_visibility.Mark.Insts.CoreFmtDebug.fmt
+  (self : mvcc_visibility.Mark) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_visibility.Mark.Unset =>
+    core.fmt.Formatter.write_str f (toStr "Unset")
+  | mvcc_visibility.Mark.Ts __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Ts") __self_01
+  | mvcc_visibility.Mark.Tx __self_0 __self_1 =>
+    let __self_01 := Dyn.mk _ core.fmt.DebugU64 __self_0
+    let __self_11 :=
+      Dyn.mk _ (core.fmt.DebugShared mvcc_visibility.Owner.Insts.CoreFmtDebug)
+        __self_1
+    core.fmt.Formatter.debug_struct_field2_finish f (toStr "Tx id owner")
+      __self_01 __self_11
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::fmt::Debug for turso_protocols::mvcc_visibility::Mark}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 36:22-36:27 -/
+@[reducible]
+def mvcc_visibility.Mark.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_visibility.Mark := {
+  fmt := mvcc_visibility.Mark.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::Mark> for turso_protocols::mvcc_visibility::Mark}::eq]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 36:29-36:38
+    Visibility: public -/
+def mvcc_visibility.Mark.Insts.CoreCmpPartialEqMark.eq
+  (self : mvcc_visibility.Mark) (other : mvcc_visibility.Mark) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | mvcc_visibility.Mark.Unset => ok true
+    | mvcc_visibility.Mark.Ts __self_0 =>
+      match other with
+      | mvcc_visibility.Mark.Unset => ok true
+      | mvcc_visibility.Mark.Ts __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU64.eq __self_0 __arg1_0)
+      | mvcc_visibility.Mark.Tx _ _ => ok true
+    | mvcc_visibility.Mark.Tx __self_0 __self_1 =>
+      match other with
+      | mvcc_visibility.Mark.Unset => ok true
+      | mvcc_visibility.Mark.Ts _ => ok true
+      | mvcc_visibility.Mark.Tx __arg1_0 __arg1_1 =>
+        let b ← lift (core.cmp.impls.PartialEqU64.eq __self_0 __arg1_0)
+        if b
+        then
+          mvcc_visibility.Owner.Insts.CoreCmpPartialEqOwner.eq __self_1
+            __arg1_1
+        else ok false
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::Mark> for turso_protocols::mvcc_visibility::Mark}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 36:29-36:38 -/
+@[reducible]
+def mvcc_visibility.Mark.Insts.CoreCmpPartialEqMark : core.cmp.PartialEq
+  mvcc_visibility.Mark mvcc_visibility.Mark := {
+  eq := mvcc_visibility.Mark.Insts.CoreCmpPartialEqMark.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_visibility::Mark}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 36:29-36:38 -/
+@[reducible]
+def mvcc_visibility.Mark.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_visibility.Mark := {
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::cmp::Eq for turso_protocols::mvcc_visibility::Mark}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 36:40-36:42
+    Visibility: public -/
+def mvcc_visibility.Mark.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_visibility.Mark) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::cmp::Eq for turso_protocols::mvcc_visibility::Mark}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 36:40-36:42 -/
+@[reducible]
+def mvcc_visibility.Mark.Insts.CoreCmpEq : core.cmp.Eq mvcc_visibility.Mark
+  := {
+  partialEqInst := mvcc_visibility.Mark.Insts.CoreCmpPartialEqMark
+  assert_fields_are_eq :=
+    mvcc_visibility.Mark.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::clone::Clone for turso_protocols::mvcc_visibility::Reader}::clone]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 49:9-49:14
+    Visibility: public -/
+def mvcc_visibility.Reader.Insts.CoreCloneClone.clone
+  (self : mvcc_visibility.Reader) : Result mvcc_visibility.Reader := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::clone::Clone for turso_protocols::mvcc_visibility::Reader}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 49:9-49:14 -/
+@[reducible]
+def mvcc_visibility.Reader.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_visibility.Reader := {
+  clone := mvcc_visibility.Reader.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::marker::Copy for turso_protocols::mvcc_visibility::Reader}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 49:16-49:20 -/
+@[reducible]
+def mvcc_visibility.Reader.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_visibility.Reader := {
+  cloneInst := mvcc_visibility.Reader.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::fmt::Debug for turso_protocols::mvcc_visibility::Reader}::fmt]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 49:22-49:27
+    Visibility: public -/
+def mvcc_visibility.Reader.Insts.CoreFmtDebug.fmt
+  (self : mvcc_visibility.Reader) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugU64 self.tx_id
+  let dyn1 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) self.begin_ts
+  core.fmt.Formatter.debug_struct_field2_finish f (toStr
+    "Reader tx_id begin_ts") dyn dyn1
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::fmt::Debug for turso_protocols::mvcc_visibility::Reader}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 49:22-49:27 -/
+@[reducible]
+def mvcc_visibility.Reader.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_visibility.Reader := {
+  fmt := mvcc_visibility.Reader.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::Reader> for turso_protocols::mvcc_visibility::Reader}::eq]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 49:29-49:38
+    Visibility: public -/
+def mvcc_visibility.Reader.Insts.CoreCmpPartialEqReader.eq
+  (self : mvcc_visibility.Reader) (other : mvcc_visibility.Reader) :
+  Result Bool
+  := do
+  if self.tx_id = other.tx_id
+  then ok (self.begin_ts = other.begin_ts)
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::Reader> for turso_protocols::mvcc_visibility::Reader}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 49:29-49:38 -/
+@[reducible]
+def mvcc_visibility.Reader.Insts.CoreCmpPartialEqReader : core.cmp.PartialEq
+  mvcc_visibility.Reader mvcc_visibility.Reader := {
+  eq := mvcc_visibility.Reader.Insts.CoreCmpPartialEqReader.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_visibility::Reader}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 49:29-49:38 -/
+@[reducible]
+def mvcc_visibility.Reader.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_visibility.Reader := {
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::cmp::Eq for turso_protocols::mvcc_visibility::Reader}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 49:40-49:42
+    Visibility: public -/
+def mvcc_visibility.Reader.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_visibility.Reader) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::cmp::Eq for turso_protocols::mvcc_visibility::Reader}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 49:40-49:42 -/
+@[reducible]
+def mvcc_visibility.Reader.Insts.CoreCmpEq : core.cmp.Eq mvcc_visibility.Reader
+  := {
+  partialEqInst := mvcc_visibility.Reader.Insts.CoreCmpPartialEqReader
+  assert_fields_are_eq :=
+    mvcc_visibility.Reader.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::clone::Clone for turso_protocols::mvcc_visibility::Violation}::clone]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 56:9-56:14
+    Visibility: public -/
+def mvcc_visibility.Violation.Insts.CoreCloneClone.clone
+  (self : mvcc_visibility.Violation) : Result mvcc_visibility.Violation := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::clone::Clone for turso_protocols::mvcc_visibility::Violation}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 56:9-56:14 -/
+@[reducible]
+def mvcc_visibility.Violation.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_visibility.Violation := {
+  clone := mvcc_visibility.Violation.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::marker::Copy for turso_protocols::mvcc_visibility::Violation}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 56:16-56:20 -/
+@[reducible]
+def mvcc_visibility.Violation.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_visibility.Violation := {
+  cloneInst := mvcc_visibility.Violation.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::fmt::Debug for turso_protocols::mvcc_visibility::Violation}::fmt]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 56:22-56:27
+    Visibility: public -/
+def mvcc_visibility.Violation.Insts.CoreFmtDebug.fmt
+  (self : mvcc_visibility.Violation) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_visibility.Violation.EqualTimestamps =>
+    core.fmt.Formatter.write_str f (toStr "EqualTimestamps")
+  | mvcc_visibility.Violation.OwnVersionWhilePreparing =>
+    core.fmt.Formatter.write_str f (toStr "OwnVersionWhilePreparing")
+  | mvcc_visibility.Violation.LiveStateInFinalizedCache =>
+    core.fmt.Formatter.write_str f (toStr "LiveStateInFinalizedCache")
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::fmt::Debug for turso_protocols::mvcc_visibility::Violation}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 56:22-56:27 -/
+@[reducible]
+def mvcc_visibility.Violation.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_visibility.Violation := {
+  fmt := mvcc_visibility.Violation.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::Violation> for turso_protocols::mvcc_visibility::Violation}::eq]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 56:29-56:38
+    Visibility: public -/
+def mvcc_visibility.Violation.Insts.CoreCmpPartialEqViolation.eq
+  (self : mvcc_visibility.Violation) (other : mvcc_visibility.Violation) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::Violation> for turso_protocols::mvcc_visibility::Violation}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 56:29-56:38 -/
+@[reducible]
+def mvcc_visibility.Violation.Insts.CoreCmpPartialEqViolation :
+  core.cmp.PartialEq mvcc_visibility.Violation mvcc_visibility.Violation := {
+  eq := mvcc_visibility.Violation.Insts.CoreCmpPartialEqViolation.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_visibility::Violation}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 56:29-56:38 -/
+@[reducible]
+def mvcc_visibility.Violation.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_visibility.Violation := {
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::cmp::Eq for turso_protocols::mvcc_visibility::Violation}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 56:40-56:42 -/
+@[reducible]
+impl_def mvcc_visibility.Violation.Insts.CoreCmpEq : core.cmp.Eq
+  mvcc_visibility.Violation := {
+  partialEqInst := mvcc_visibility.Violation.Insts.CoreCmpPartialEqViolation
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    mvcc_visibility.Violation.Insts.CoreCmpEq
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::clone::Clone for turso_protocols::mvcc_visibility::Verdict}::clone]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 68:9-68:14
+    Visibility: public -/
+def mvcc_visibility.Verdict.Insts.CoreCloneClone.clone
+  (self : mvcc_visibility.Verdict) : Result mvcc_visibility.Verdict := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::clone::Clone for turso_protocols::mvcc_visibility::Verdict}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 68:9-68:14 -/
+@[reducible]
+def mvcc_visibility.Verdict.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_visibility.Verdict := {
+  clone := mvcc_visibility.Verdict.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::marker::Copy for turso_protocols::mvcc_visibility::Verdict}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 68:16-68:20 -/
+@[reducible]
+def mvcc_visibility.Verdict.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_visibility.Verdict := {
+  cloneInst := mvcc_visibility.Verdict.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::fmt::Debug for turso_protocols::mvcc_visibility::Verdict}::fmt]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 68:22-68:27
+    Visibility: public -/
+def mvcc_visibility.Verdict.Insts.CoreFmtDebug.fmt
+  (self : mvcc_visibility.Verdict) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_visibility.Verdict.Visible =>
+    core.fmt.Formatter.write_str f (toStr "Visible")
+  | mvcc_visibility.Verdict.Hidden =>
+    core.fmt.Formatter.write_str f (toStr "Hidden")
+  | mvcc_visibility.Verdict.VisibleWithDependency __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr
+      "VisibleWithDependency") __self_01
+  | mvcc_visibility.Verdict.HiddenWithDependency __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr
+      "HiddenWithDependency") __self_01
+  | mvcc_visibility.Verdict.Impossible __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared
+        mvcc_visibility.Violation.Insts.CoreFmtDebug) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Impossible")
+      __self_01
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::fmt::Debug for turso_protocols::mvcc_visibility::Verdict}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 68:22-68:27 -/
+@[reducible]
+def mvcc_visibility.Verdict.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_visibility.Verdict := {
+  fmt := mvcc_visibility.Verdict.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::Verdict> for turso_protocols::mvcc_visibility::Verdict}::eq]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 68:29-68:38
+    Visibility: public -/
+def mvcc_visibility.Verdict.Insts.CoreCmpPartialEqVerdict.eq
+  (self : mvcc_visibility.Verdict) (other : mvcc_visibility.Verdict) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | mvcc_visibility.Verdict.Visible => ok true
+    | mvcc_visibility.Verdict.Hidden => ok true
+    | mvcc_visibility.Verdict.VisibleWithDependency __self_0 =>
+      match other with
+      | mvcc_visibility.Verdict.Visible => ok true
+      | mvcc_visibility.Verdict.Hidden => ok true
+      | mvcc_visibility.Verdict.VisibleWithDependency __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU64.eq __self_0 __arg1_0)
+      | mvcc_visibility.Verdict.HiddenWithDependency _ => ok true
+      | mvcc_visibility.Verdict.Impossible _ => ok true
+    | mvcc_visibility.Verdict.HiddenWithDependency __self_0 =>
+      match other with
+      | mvcc_visibility.Verdict.Visible => ok true
+      | mvcc_visibility.Verdict.Hidden => ok true
+      | mvcc_visibility.Verdict.VisibleWithDependency _ => ok true
+      | mvcc_visibility.Verdict.HiddenWithDependency __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU64.eq __self_0 __arg1_0)
+      | mvcc_visibility.Verdict.Impossible _ => ok true
+    | mvcc_visibility.Verdict.Impossible __self_0 =>
+      match other with
+      | mvcc_visibility.Verdict.Visible => ok true
+      | mvcc_visibility.Verdict.Hidden => ok true
+      | mvcc_visibility.Verdict.VisibleWithDependency _ => ok true
+      | mvcc_visibility.Verdict.HiddenWithDependency _ => ok true
+      | mvcc_visibility.Verdict.Impossible __arg1_0 =>
+        mvcc_visibility.Violation.Insts.CoreCmpPartialEqViolation.eq __self_0
+          __arg1_0
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::Verdict> for turso_protocols::mvcc_visibility::Verdict}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 68:29-68:38 -/
+@[reducible]
+def mvcc_visibility.Verdict.Insts.CoreCmpPartialEqVerdict : core.cmp.PartialEq
+  mvcc_visibility.Verdict mvcc_visibility.Verdict := {
+  eq := mvcc_visibility.Verdict.Insts.CoreCmpPartialEqVerdict.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_visibility::Verdict}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 68:29-68:38 -/
+@[reducible]
+def mvcc_visibility.Verdict.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_visibility.Verdict := {
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::cmp::Eq for turso_protocols::mvcc_visibility::Verdict}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 68:40-68:42
+    Visibility: public -/
+def mvcc_visibility.Verdict.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_visibility.Verdict) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::cmp::Eq for turso_protocols::mvcc_visibility::Verdict}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 68:40-68:42 -/
+@[reducible]
+def mvcc_visibility.Verdict.Insts.CoreCmpEq : core.cmp.Eq
+  mvcc_visibility.Verdict := {
+  partialEqInst := mvcc_visibility.Verdict.Insts.CoreCmpPartialEqVerdict
+  assert_fields_are_eq :=
+    mvcc_visibility.Verdict.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_visibility::visible_after]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 128:0-136:1 -/
+def mvcc_visibility.visible_after
+  (reader : mvcc_visibility.Reader) (ts : Std.U64) :
+  Result mvcc_visibility.Verdict
+  := do
+  if reader.begin_ts = ts
+  then
+    ok (mvcc_visibility.Verdict.Impossible
+      mvcc_visibility.Violation.EqualTimestamps)
+  else
+    if reader.begin_ts > ts
+    then ok mvcc_visibility.Verdict.Visible
+    else ok mvcc_visibility.Verdict.Hidden
+
+/-- [turso_protocols::mvcc_visibility::begin_visible]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 83:0-124:1
+    Visibility: public -/
+def mvcc_visibility.begin_visible
+  (reader : mvcc_visibility.Reader) (begin : mvcc_visibility.Mark)
+  (end_unset : Bool) :
+  Result mvcc_visibility.Verdict
+  := do
+  match begin with
+  | mvcc_visibility.Mark.Unset => ok mvcc_visibility.Verdict.Hidden
+  | mvcc_visibility.Mark.Ts ts => mvcc_visibility.visible_after reader ts
+  | mvcc_visibility.Mark.Tx id owner =>
+    match owner with
+    | mvcc_visibility.Owner.Live state =>
+      match state with
+      | mvcc_visibility.TxState.Active =>
+        if reader.tx_id = id
+        then
+          if end_unset
+          then ok mvcc_visibility.Verdict.Visible
+          else ok mvcc_visibility.Verdict.Hidden
+        else ok mvcc_visibility.Verdict.Hidden
+      | mvcc_visibility.TxState.Preparing end_ts =>
+        if reader.tx_id = id
+        then
+          ok (mvcc_visibility.Verdict.Impossible
+            mvcc_visibility.Violation.OwnVersionWhilePreparing)
+        else
+          if reader.begin_ts = end_ts
+          then
+            ok (mvcc_visibility.Verdict.Impossible
+              mvcc_visibility.Violation.EqualTimestamps)
+          else
+            if reader.begin_ts > end_ts
+            then ok (mvcc_visibility.Verdict.VisibleWithDependency id)
+            else ok mvcc_visibility.Verdict.Hidden
+      | mvcc_visibility.TxState.Aborted => ok mvcc_visibility.Verdict.Hidden
+      | mvcc_visibility.TxState.Terminated => ok mvcc_visibility.Verdict.Hidden
+      | mvcc_visibility.TxState.Committed ts =>
+        mvcc_visibility.visible_after reader ts
+    | mvcc_visibility.Owner.Finalized state =>
+      match state with
+      | mvcc_visibility.TxState.Active =>
+        ok (mvcc_visibility.Verdict.Impossible
+          mvcc_visibility.Violation.LiveStateInFinalizedCache)
+      | mvcc_visibility.TxState.Preparing _ =>
+        ok (mvcc_visibility.Verdict.Impossible
+          mvcc_visibility.Violation.LiveStateInFinalizedCache)
+      | mvcc_visibility.TxState.Aborted => ok mvcc_visibility.Verdict.Hidden
+      | mvcc_visibility.TxState.Terminated => ok mvcc_visibility.Verdict.Hidden
+      | mvcc_visibility.TxState.Committed ts =>
+        mvcc_visibility.visible_after reader ts
+    | mvcc_visibility.Owner.Gone => ok mvcc_visibility.Verdict.Hidden
+
+/-- [turso_protocols::mvcc_visibility::hidden_after]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 185:0-191:1 -/
+def mvcc_visibility.hidden_after
+  (reader : mvcc_visibility.Reader) (ts : Std.U64) :
+  Result mvcc_visibility.Verdict
+  := do
+  if reader.begin_ts < ts
+  then ok mvcc_visibility.Verdict.Visible
+  else ok mvcc_visibility.Verdict.Hidden
+
+/-- [turso_protocols::mvcc_visibility::end_visible]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 141:0-181:1
+    Visibility: public -/
+def mvcc_visibility.end_visible
+  (reader : mvcc_visibility.Reader) («end» : mvcc_visibility.Mark) :
+  Result mvcc_visibility.Verdict
+  := do
+  match «end» with
+  | mvcc_visibility.Mark.Unset => ok mvcc_visibility.Verdict.Visible
+  | mvcc_visibility.Mark.Ts ts => mvcc_visibility.hidden_after reader ts
+  | mvcc_visibility.Mark.Tx id owner =>
+    match owner with
+    | mvcc_visibility.Owner.Live state =>
+      match state with
+      | mvcc_visibility.TxState.Active =>
+        if reader.tx_id != id
+        then ok mvcc_visibility.Verdict.Visible
+        else ok mvcc_visibility.Verdict.Hidden
+      | mvcc_visibility.TxState.Preparing end_ts =>
+        if reader.tx_id = id
+        then
+          ok (mvcc_visibility.Verdict.Impossible
+            mvcc_visibility.Violation.OwnVersionWhilePreparing)
+        else
+          if reader.begin_ts < end_ts
+          then ok mvcc_visibility.Verdict.Visible
+          else ok (mvcc_visibility.Verdict.HiddenWithDependency id)
+      | mvcc_visibility.TxState.Aborted => ok mvcc_visibility.Verdict.Visible
+      | mvcc_visibility.TxState.Terminated =>
+        ok mvcc_visibility.Verdict.Visible
+      | mvcc_visibility.TxState.Committed ts =>
+        mvcc_visibility.hidden_after reader ts
+    | mvcc_visibility.Owner.Finalized state =>
+      match state with
+      | mvcc_visibility.TxState.Active =>
+        ok (mvcc_visibility.Verdict.Impossible
+          mvcc_visibility.Violation.LiveStateInFinalizedCache)
+      | mvcc_visibility.TxState.Preparing _ =>
+        ok (mvcc_visibility.Verdict.Impossible
+          mvcc_visibility.Violation.LiveStateInFinalizedCache)
+      | mvcc_visibility.TxState.Aborted => ok mvcc_visibility.Verdict.Visible
+      | mvcc_visibility.TxState.Terminated =>
+        ok mvcc_visibility.Verdict.Visible
+      | mvcc_visibility.TxState.Committed ts =>
+        mvcc_visibility.hidden_after reader ts
+    | mvcc_visibility.Owner.Gone => ok mvcc_visibility.Verdict.Visible
+
+/-- [turso_protocols::mvcc_visibility::write_write_conflict]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 197:0-218:1
+    Visibility: public -/
+def mvcc_visibility.write_write_conflict
+  (writer : mvcc_visibility.Reader) («end» : mvcc_visibility.Mark) :
+  Result Bool
+  := do
+  match «end» with
+  | mvcc_visibility.Mark.Unset => ok false
+  | mvcc_visibility.Mark.Ts end_ts => ok (end_ts > writer.begin_ts)
+  | mvcc_visibility.Mark.Tx id owner =>
+    if id = writer.tx_id
+    then ok false
+    else
+      match owner with
+      | mvcc_visibility.Owner.Live state =>
+        match state with
+        | mvcc_visibility.TxState.Active => ok true
+        | mvcc_visibility.TxState.Preparing _ => ok true
+        | mvcc_visibility.TxState.Aborted => ok false
+        | mvcc_visibility.TxState.Terminated => ok false
+        | mvcc_visibility.TxState.Committed _ => ok true
+      | mvcc_visibility.Owner.Finalized state =>
+        match state with
+        | mvcc_visibility.TxState.Active => ok true
+        | mvcc_visibility.TxState.Preparing _ => ok true
+        | mvcc_visibility.TxState.Aborted => ok false
+        | mvcc_visibility.TxState.Terminated => ok false
+        | mvcc_visibility.TxState.Committed _ => ok true
+      | mvcc_visibility.Owner.Gone => ok true
+
 /-- [turso_protocols::wal_checkpoint::{impl core::fmt::Debug for turso_protocols::wal_checkpoint::CkptMode}::fmt]:
     Source: 'protocols/src/wal_checkpoint.rs', lines 20:9-20:14
     Visibility: public -/

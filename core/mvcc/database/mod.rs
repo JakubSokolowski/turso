@@ -51,7 +51,10 @@ use crate::Result;
 #[cfg(feature = "conn_raw_api")]
 use crate::Value;
 use crate::{io::FileSyncType, io_yield_one, return_if_io};
-use crate::{turso_assert, turso_assert_eq, turso_assert_less_than, turso_assert_reachable};
+use crate::{
+    turso_assert, turso_assert_eq, turso_assert_less_than, turso_assert_reachable,
+    turso_assert_unreachable,
+};
 use crate::{Connection, Pager, SyncMode};
 use rustc_hash::FxHashMap as HashMap;
 use rustc_hash::FxHashSet as HashSet;
@@ -65,6 +68,7 @@ use strum::EnumCount;
 use tracing::instrument;
 use tracing::Level;
 use turso_macros::spec;
+use turso_protocols::mvcc_visibility as vis;
 
 pub mod checkpoint;
 #[cfg(not(nightly))]
@@ -11129,35 +11133,25 @@ fn is_write_write_conflict<A: ConcurrentAllocator>(
     tx: &Transaction<A>,
     rv: &RowVersion,
 ) -> bool {
-    match rv.end() {
-        Some(TxTimestampOrID::TxID(rv_end)) => {
-            if rv_end == tx.tx_id {
-                return false;
+    let end = match rv.end() {
+        None => vis::Mark::Unset,
+        Some(TxTimestampOrID::Timestamp(ts)) => vis::Mark::Ts(ts),
+        Some(TxTimestampOrID::TxID(id)) => {
+            let owner = match lookup_tx_state(txs, finalized_tx_states, id) {
+                Some(state) => vis::Owner::Live(core_tx_state(state)),
+                None => vis::Owner::Gone,
+            };
+            if owner == vis::Owner::Gone && id != tx.tx_id {
+                tracing::debug!(
+                    "is_write_write_conflict: missing tx {} for row version {:?}; treating as conflict",
+                    id,
+                    rv
+                );
             }
-            match lookup_tx_state(txs, finalized_tx_states, rv_end) {
-                Some(TransactionState::Aborted) | Some(TransactionState::Terminated) => false,
-                Some(TransactionState::Active)
-                | Some(TransactionState::Preparing(_))
-                | Some(TransactionState::Committed(_)) => true,
-                None => {
-                    tracing::debug!(
-                        "is_write_write_conflict: missing tx {} for row version {:?}; treating as conflict",
-                        rv_end,
-                        rv
-                    );
-                    true
-                }
-            }
+            vis::Mark::Tx { id, owner }
         }
-        // A non-"infinity" end timestamp (here modeled by Some(ts)) functions as a write lock
-        // on the row version, so it cannot be updated by another transaction that still sees it.
-        // Ref: https://www.cs.cmu.edu/~15721-f24/papers/Hekaton.pdf , page 301,
-        // 2.6. Updating a Version.
-        // B-tree deletion markers also reach this check. A deletion committed before
-        // our snapshot does not conflict; one committed after our snapshot does.
-        Some(TxTimestampOrID::Timestamp(end_ts)) => end_ts > tx.begin_ts,
-        None => false,
-    }
+    };
+    vis::write_write_conflict(core_reader(tx), end)
 }
 
 impl RowVersion {
@@ -11474,89 +11468,14 @@ fn is_begin_visible<A: ConcurrentAllocator>(
     tx: &Transaction<A>,
     rv: &RowVersion,
 ) -> bool {
-    match rv.begin() {
-        Some(TxTimestampOrID::Timestamp(rv_begin_ts)) => {
-            turso_assert!(
-                tx.begin_ts != rv_begin_ts,
-                "begin_ts and committed rv_begin_ts cannot be equal: txn timestamps are strictly monotonic"
-            );
-            tx.begin_ts > rv_begin_ts
-        }
-        Some(TxTimestampOrID::TxID(rv_begin)) => {
-            let visible = match txs.get(&rv_begin) {
-                Some(tb_entry) => {
-                    let tb = tb_entry.value();
-                    let visible = match tb.state.load() {
-                        TransactionState::Active => tx.tx_id == tb.tx_id && rv.end().is_none(),
-                        TransactionState::Preparing(end_ts) => {
-                            // Hekaton Table 1 / Section 2.5: speculative read of TB.
-                            // If begin_ts > end_ts, the version would be visible once TB
-                            // commits. Speculatively return true and register a dependency.
-                            // Fixes partial commit visibility (Bug #8).
-                            turso_assert!(
-                                tx.tx_id != tb.tx_id,
-                                "a txn cannot read its own row versions during prepare"
-                            );
-                            turso_assert!(
-                                tx.begin_ts != end_ts,
-                                "begin_ts and preparing end_ts cannot be equal: txn timestamps are strictly monotonic"
-                            );
-                            if tx.begin_ts > end_ts {
-                                register_commit_dependency(txs, tx, rv_begin);
-                                true
-                            } else {
-                                false
-                            }
-                        }
-                        TransactionState::Committed(committed_ts) => {
-                            turso_assert!(
-                                tx.begin_ts != committed_ts,
-                                "begin_ts and committed_ts cannot be equal: txn timestamps are strictly monotonic"
-                            );
-                            tx.begin_ts > committed_ts
-                        }
-                        TransactionState::Aborted => false,
-                        TransactionState::Terminated => {
-                            tracing::debug!(
-                                "TODO: should reread rv's end field - it should have updated the timestamp in the row version by now"
-                            );
-                            false
-                        }
-                    };
-                    tracing::trace!(
-                        "is_begin_visible: tx={tx}, tb={tb} rv = {:?}-{:?} visible = {visible}",
-                        rv.begin(),
-                        rv.end()
-                    );
-                    visible
-                }
-                None => match lookup_finalized_tx_state(finalized_tx_states, rv_begin) {
-                    Some(TransactionState::Committed(committed_ts)) => {
-                        turso_assert!(
-                            tx.begin_ts != committed_ts,
-                            "begin_ts and committed_ts cannot be equal: txn timestamps are strictly monotonic"
-                        );
-                        tx.begin_ts > committed_ts
-                    }
-                    Some(TransactionState::Aborted) | Some(TransactionState::Terminated) => false,
-                    Some(TransactionState::Active) | Some(TransactionState::Preparing(_)) => {
-                        unreachable!(
-                            "is_begin_visible: live tx {} missing from txs but present in finalized cache",
-                            rv_begin
-                        );
-                    }
-                    None => {
-                        // Transaction was removed from the map after converting its TxID refs
-                        // to Timestamps. The begin field should have been updated but we still
-                        // see the stale TxID. Conservative fallback.
-                        false
-                    }
-                },
-            };
-            visible
-        }
-        None => false,
-    }
+    let begin = visibility_mark(txs, finalized_tx_states, rv.begin());
+    let verdict = vis::begin_visible(core_reader(tx), begin, rv.end().is_none());
+    tracing::trace!(
+        "is_begin_visible: tx={tx}, begin={begin:?} rv = {:?}-{:?} verdict = {verdict:?}",
+        rv.begin(),
+        rv.end()
+    );
+    run_verdict(txs, tx, verdict)
 }
 
 fn is_end_visible<A: ConcurrentAllocator>(
@@ -11565,66 +11484,86 @@ fn is_end_visible<A: ConcurrentAllocator>(
     current_tx: &Transaction<A>,
     row_version: &RowVersion,
 ) -> bool {
-    match row_version.end() {
-        Some(TxTimestampOrID::Timestamp(rv_end_ts)) => current_tx.begin_ts < rv_end_ts,
-        Some(TxTimestampOrID::TxID(rv_end)) => {
-            let visible = match txs.get(&rv_end) {
-                Some(other_tx_entry) => {
-                    let other_tx = other_tx_entry.value();
-                    let visible = match other_tx.state.load() {
-                        // V's sharp mind discovered an issue with the hekaton paper which basically states that a
-                        // transaction can see a row version if the end is a TXId only if it isn't the same transaction.
-                        // Source: https://avi.im/blag/2023/hekaton-paper-typo/
-                        TransactionState::Active => current_tx.tx_id != other_tx.tx_id,
-                        // Hekaton Table 2: speculative ignore of TE. If end_ts < begin_ts,
-                        // we speculatively ignore V (treat deletion as committed). Register a
-                        // dependency in case TE aborts (then V should have been visible).
-                        TransactionState::Preparing(end_ts) => {
-                            turso_assert!(
-                                current_tx.tx_id != other_tx.tx_id,
-                                "a txn is reading itself while preparing"
-                            );
-                            let visible = current_tx.begin_ts < end_ts;
-                            if !visible {
-                                register_commit_dependency(txs, current_tx, rv_end);
-                            }
-                            visible
-                        }
-                        TransactionState::Committed(committed_ts) => {
-                            current_tx.begin_ts < committed_ts
-                        }
-                        TransactionState::Aborted => true,
-                        // Table 2 (Hekaton): Reread V's End field. In this codebase Terminated is only
-                        // reachable from Aborted, and abort rollback resets end to None → visible.
-                        TransactionState::Terminated => true,
-                    };
-                    tracing::trace!(
-                        "is_end_visible: tx={current_tx}, te={other_tx} rv = {:?}-{:?}  visible = {visible}",
-                        row_version.begin(),
-                        row_version.end()
-                    );
-                    visible
-                }
-                None => match lookup_finalized_tx_state(finalized_tx_states, rv_end) {
-                    Some(TransactionState::Committed(committed_ts)) => {
-                        current_tx.begin_ts < committed_ts
-                    }
-                    Some(TransactionState::Aborted) | Some(TransactionState::Terminated) => true,
-                    Some(TransactionState::Active) | Some(TransactionState::Preparing(_)) => {
-                        unreachable!(
-                            "is_end_visible: live tx {rv_end} missing from txs but present in finalized cache"
-                        );
-                    }
-                    None => {
-                        // Transaction was removed after converting its TxID refs to Timestamps.
-                        // The end field should have been updated. Conservative fallback.
-                        true
-                    }
+    let end = visibility_mark(txs, finalized_tx_states, row_version.end());
+    let verdict = vis::end_visible(core_reader(current_tx), end);
+    tracing::trace!(
+        "is_end_visible: tx={current_tx}, end={end:?} rv = {:?}-{:?} verdict = {verdict:?}",
+        row_version.begin(),
+        row_version.end()
+    );
+    run_verdict(txs, current_tx, verdict)
+}
+
+/// Gives the begin or end field of a row version to the visibility core, with
+/// the state of its transaction from the live map, else from the finalized cache.
+fn visibility_mark<A: ConcurrentAllocator>(
+    txs: &SkipMap<TxID, Transaction<A>, BasicComparator, A>,
+    finalized_tx_states: &SkipMap<TxID, TransactionState, BasicComparator, A>,
+    field: Option<TxTimestampOrID>,
+) -> vis::Mark {
+    match field {
+        None => vis::Mark::Unset,
+        Some(TxTimestampOrID::Timestamp(ts)) => vis::Mark::Ts(ts),
+        Some(TxTimestampOrID::TxID(id)) => {
+            let owner = match txs.get(&id) {
+                Some(entry) => vis::Owner::Live(core_tx_state(entry.value().state.load())),
+                None => match lookup_finalized_tx_state(finalized_tx_states, id) {
+                    Some(state) => vis::Owner::Finalized(core_tx_state(state)),
+                    None => vis::Owner::Gone,
                 },
             };
-            visible
+            vis::Mark::Tx { id, owner }
         }
-        None => true,
+    }
+}
+
+/// Runs the effect of a visibility verdict and returns the decision.
+fn run_verdict<A: ConcurrentAllocator>(
+    txs: &SkipMap<TxID, Transaction<A>, BasicComparator, A>,
+    tx: &Transaction<A>,
+    verdict: vis::Verdict,
+) -> bool {
+    match verdict {
+        vis::Verdict::Visible => true,
+        vis::Verdict::Hidden => false,
+        vis::Verdict::VisibleWithDependency(id) => {
+            register_commit_dependency(txs, tx, id);
+            true
+        }
+        vis::Verdict::HiddenWithDependency(id) => {
+            register_commit_dependency(txs, tx, id);
+            false
+        }
+        vis::Verdict::Impossible(vis::Violation::EqualTimestamps) => {
+            turso_assert_unreachable!(
+                "begin_ts and a commit or end ts cannot be equal: txn timestamps are strictly monotonic"
+            )
+        }
+        vis::Verdict::Impossible(vis::Violation::OwnVersionWhilePreparing) => {
+            turso_assert_unreachable!("a txn cannot read its own row versions during prepare")
+        }
+        vis::Verdict::Impossible(vis::Violation::LiveStateInFinalizedCache) => {
+            turso_assert_unreachable!(
+                "a live tx is missing from txs but present in the finalized cache"
+            )
+        }
+    }
+}
+
+fn core_reader<A: ConcurrentAllocator>(tx: &Transaction<A>) -> vis::Reader {
+    vis::Reader {
+        tx_id: tx.tx_id,
+        begin_ts: tx.begin_ts,
+    }
+}
+
+fn core_tx_state(state: TransactionState) -> vis::TxState {
+    match state {
+        TransactionState::Active => vis::TxState::Active,
+        TransactionState::Preparing(ts) => vis::TxState::Preparing(ts),
+        TransactionState::Aborted => vis::TxState::Aborted,
+        TransactionState::Terminated => vis::TxState::Terminated,
+        TransactionState::Committed(ts) => vis::TxState::Committed(ts),
     }
 }
 

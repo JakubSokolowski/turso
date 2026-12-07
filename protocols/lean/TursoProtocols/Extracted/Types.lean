@@ -21,6 +21,62 @@ set_option maxRecDepth 2048
 
 namespace turso_protocols
 
+/-- [turso_protocols::mvcc_visibility::TxState]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 14:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_visibility.TxState where
+| Active : mvcc_visibility.TxState
+| Preparing : Std.U64 → mvcc_visibility.TxState
+| Aborted : mvcc_visibility.TxState
+| Terminated : mvcc_visibility.TxState
+| Committed : Std.U64 → mvcc_visibility.TxState
+
+/-- [turso_protocols::mvcc_visibility::Owner]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 25:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_visibility.Owner where
+| Live : mvcc_visibility.TxState → mvcc_visibility.Owner
+| Finalized : mvcc_visibility.TxState → mvcc_visibility.Owner
+| Gone : mvcc_visibility.Owner
+
+/-- [turso_protocols::mvcc_visibility::Mark]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 37:0-46:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_visibility.Mark where
+| Unset : mvcc_visibility.Mark
+| Ts : Std.U64 → mvcc_visibility.Mark
+| Tx : Std.U64 → mvcc_visibility.Owner → mvcc_visibility.Mark
+
+/-- [turso_protocols::mvcc_visibility::Reader]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 50:0-53:1
+    Visibility: public -/
+structure mvcc_visibility.Reader where
+  tx_id : Std.U64
+  begin_ts : Std.U64
+
+/-- [turso_protocols::mvcc_visibility::Violation]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 57:0-65:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_visibility.Violation where
+| EqualTimestamps : mvcc_visibility.Violation
+| OwnVersionWhilePreparing : mvcc_visibility.Violation
+| LiveStateInFinalizedCache : mvcc_visibility.Violation
+
+/-- [turso_protocols::mvcc_visibility::Verdict]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 69:0-79:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_visibility.Verdict where
+| Visible : mvcc_visibility.Verdict
+| Hidden : mvcc_visibility.Verdict
+| VisibleWithDependency : Std.U64 → mvcc_visibility.Verdict
+| HiddenWithDependency : Std.U64 → mvcc_visibility.Verdict
+| Impossible : mvcc_visibility.Violation → mvcc_visibility.Verdict
+
 /-- [turso_protocols::wal_checkpoint::CkptMode]
     Source: 'protocols/src/wal_checkpoint.rs', lines 21:0-26:1
     Visibility: public -/

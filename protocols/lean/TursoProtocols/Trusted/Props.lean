@@ -164,11 +164,31 @@ property View0Stable (rust := "protocols/src/wal_read.rs:66" "protocols/src/wal_
 /-- A witness for the system properties: some scripts with at least one
 transaction meet `GoodScripts`. So
 the `requires` line `GoodScripts scripts` does not make the system properties
-true only because nothing meets it. (This property and `ValidEnvExists` make
-the count 16, not 14.) -/
+true only because nothing meets it. (This property, `ValidEnvExists`,
+`AckReachable` and `Reader0CommitReachable` make the count 18, not 14.) -/
 property GoodScriptsExist
   ensures
     ∃ scripts : List (List Tx), (∃ l ∈ scripts, l ≠ []) ∧ GoodScripts scripts
+
+/-- A witness for the durability properties: some run with `GoodScripts` acks a
+transaction. So the `∀ a ∈ s.acked` line of `DurableReach` is not true only
+because no run acks a transaction. -/
+property AckReachable
+  ensures
+    ∃ (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat) (s : Sys),
+      GoodScripts scripts ∧ Reach scripts pages errs ckpts reads s ∧ s.acked ≠ []
+
+/-- A witness for `View0Stable`: while a reader holds read slot 0, a writer
+can write frames to the WAL. So `View0Stable` is not true only because no
+frame is written while a slot-0 reader is active.
+The witness has reader 0 active with `m = 0` and `sn = 0`. -/
+property Reader0CommitReachable
+  ensures
+    ∃ (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat) (s s' : Sys)
+      (r m sn : Nat),
+      GoodScripts scripts ∧ Reach scripts pages errs ckpts reads s ∧
+      s.readerState r = .active 0 m sn ∧ ActiveRun r 0 m s s' ∧
+      s.written.length < s'.written.length
 
 /-! ## The WAL commit core alone
 

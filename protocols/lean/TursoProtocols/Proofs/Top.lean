@@ -1,6 +1,7 @@
 import TursoProtocols.Trusted.Props
 import TursoProtocols.Proofs.System.EndToEnd.View
 import TursoProtocols.Proofs.Theorems
+import TursoProtocols.Proofs.System.Witness
 
 /-! # The proofs of the properties in `Trusted/Props.lean`
 
@@ -61,5 +62,13 @@ theorem valid_env_exists_holds : Props.ValidEnvExists :=
     | .LoadDirtyPages => .Pages (Aeneas.Std.U32.ofNat 0)
     | _ => .Ok,
    fun _ e => by cases e <;> rfl⟩
+
+theorem ack_reachable_holds : Props.AckReachable := by
+  obtain ⟨s, h, hp⟩ := Witness.wit_a
+  exact ⟨_, _, _, _, _, s, by unfold GoodScripts; decide, h, hp⟩
+
+theorem reader0_commit_reachable_holds : Props.Reader0CommitReachable := by
+  obtain ⟨s, s', h, ha, hr, hp⟩ := Witness.wit_c
+  exact ⟨_, _, _, _, _, s, s', 0, 0, 0, by unfold GoodScripts; decide, h, ha, hr, hp⟩
 
 end TursoProtocols.Proofs

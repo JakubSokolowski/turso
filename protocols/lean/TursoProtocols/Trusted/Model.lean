@@ -93,7 +93,7 @@ def completeP (c : PagerCkptCore) (r : wal_checkpoint.PagerCkptEffectResult) : P
 def frameRange (s : Sys) (mn mx : Nat) : List Frame := (s.wal.take mx).drop (mn - 1)
 
 /-- Handles effect `e` that the WAL checkpoint core of connection `i` emitted
-(`run_checkpoint_effect`, core/storage/wal.rs:5249-5292). -/
+(`run_checkpoint_effect`, core/storage/wal.rs:5261-5312). -/
 def wckEffect (s : Sys) (i : Nat) (c : WalCkptCore) (ret : Option (Tx × CommitCore))
     (e : wal_checkpoint.WalCkptEffect) : Sys :=
   let set (s : Sys) (c : WalCkptCore) (w : Bool) := s.updConn i fun k => { k with job := .wck c w ret }
@@ -112,7 +112,7 @@ def wckEffect (s : Sys) (i : Nat) (c : WalCkptCore) (ret : Option (Tx × CommitC
       (fun db f => db.set f.page (some f.val)) s.dbVol
     set { s with dbVol := db } (completeW c .Ok) false
 
-/-- A fresh pager checkpoint core (`Pager::checkpoint`, core/storage/pager.rs:5081-5087). -/
+/-- A fresh pager checkpoint core (`Pager::checkpoint_inner`, core/storage/pager.rs:5081-5087). -/
 def newPck (m : CkptMode) (r : wal_checkpoint.CkptResult) : PagerCkptCore :=
   { phase := .Start, cfg := { mode := m, sync_off := false }, wal := r, result := none }
 
@@ -139,7 +139,7 @@ def wckStep (o : Opts) (s : Sys) (i : Nat) (c : WalCkptCore) (ret : Option (Tx �
   | _ => (.panic i, s)
 
 /-- One `step_once` of the pager checkpoint core of connection `i`, with the
-effect leaves (`checkpoint_effect_phase`, core/storage/pager.rs:5197-5231). -/
+effect leaves (`checkpoint_effect_phase`, core/storage/pager.rs:5198-5231). -/
 def pckStep (s : Sys) (i : Nat) (c : PagerCkptCore) (ret : Option (Tx × CommitCore)) :
     List (Label × Sys) :=
   let set (s : Sys) (c : PagerCkptCore) := s.updConn i fun k => { k with job := .pck c ret }

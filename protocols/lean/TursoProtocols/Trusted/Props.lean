@@ -91,8 +91,8 @@ def ViewStable : Prop :=
       ∀ t ∈ S, InS scripts t
 
 /-- View stability on read slot 0: a reader takes slot 0 only when the max frame
-equals the backfill count (protocols/src/wal_read.rs:62), and then it reads only
-the database file (`ReadSlot::DbFile`, :69). A checkpoint takes slot 0
+equals the backfill count (protocols/src/wal_read.rs:66), and then it reads only
+the database file (`ReadSlot::DbFile`, :74). A checkpoint takes slot 0
 exclusively (`acquire_guard`, protocols/src/wal_checkpoint.rs:311). So in a run
 in which a reader stays active on slot 0 with mark `m`, the reader keeps its
 snapshot `sn` and the database file that it reads stays the same. -/

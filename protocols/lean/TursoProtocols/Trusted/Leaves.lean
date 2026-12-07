@@ -26,7 +26,7 @@ def inst : WalCommitShared Sys where
   publish_frames s r := ok (s.updConn s.cur fun c => { c with localMax := r.last })
   publish_commit s := ok { s with maxFrame := (s.conn s.cur).localMax }
   release_locks s := ok { s with writer := none }
-  -- core/storage/wal.rs:4263-4269
+  -- `should_checkpoint`, core/storage/wal.rs:4376-4382
   should_checkpoint s t := ok (t.bv.toNat > 0 && s.maxFrame.bv.toNat > t.bv.toNat + s.nbackfill, s)
   sync_failed s := ok (s.syncFailed, s)
   mark_sync_failed s := ok { s with syncFailed := true }
@@ -34,7 +34,7 @@ def inst : WalCommitShared Sys where
 /-! ## The shared state of the checkpoint cores
 
 The shell side of `protocols/src/wal_checkpoint.rs`: `WalCkptShell`,
-`RestartShell` and `PagerCkptShell` (core/storage/wal.rs:385-490,
+`RestartShell` and `PagerCkptShell` (core/storage/wal.rs:385-494,
 core/storage/pager.rs:1267-1285) over the in-process coordination. -/
 
 /-- The read marks after a WAL restart (`restart_wal_header`,
@@ -103,7 +103,7 @@ def applyRestart (s : CkSh) : CkSh :=
   { s with maxFrame := u64 0, nbackfill := 0, marks := restartMarks }
 
 
-/-- `RestartShared for RestartShell` (core/storage/wal.rs:478-492). -/
+/-- `RestartShared for RestartShell` (core/storage/wal.rs:478-494). -/
 def restartInst : wal_checkpoint.RestartShared CkSh where
   apply_restart s := ok (applyRestart s)
   bump_epoch s := ok s
@@ -177,7 +177,7 @@ def recover (s : Sys) : List Nat :=
   else s.dbDur
 
 /-- Submits a WAL fsync for connection `i`. `none`: the shell refuses it
-because an earlier WAL fsync failed (`sync_wal_file`, core/storage/wal.rs:5526-5539). -/
+because an earlier WAL fsync failed (`sync_wal_file`, core/storage/wal.rs:5570-5574). -/
 def submitSync (s : Sys) (i : Nat) : Option Sys :=
   if s.syncFailed then none
   else some { s with ops := s.ops ++ [⟨i, s.wal.length, none⟩] }

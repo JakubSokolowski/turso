@@ -159,7 +159,7 @@ structure Sys where
 mutations and the candidate fixes. -/
 structure Opts where
   /-- The completion of a failed checkpoint WAL fsync calls `mark_sync_failed`
-  (`start_sync`, core/storage/wal.rs:4898-4902). -/
+  (`start_sync`, core/storage/wal.rs:5013-5036, the call at :5022). -/
   ckptMarks : Bool := true
   /-- The kernel error check and the completion callback are separate steps
   (two threads, or io_uring). With false, they are one atomic step. -/

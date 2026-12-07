@@ -62,7 +62,7 @@ def viewOf (s : Sys) (sn : Nat) : List Nat :=
 for one step `s → s'`: a reader that keeps its slot, mark and snapshot sees the
 same data before and after the step. A reader on slot `k ≥ 1` sees the database
 file with the WAL frames `1..snapshot`. A reader on slot 0 reads only the
-database file (`ReadSlot::DbFile`, protocols/src/wal_read.rs:69). -/
+database file (`ReadSlot::DbFile`, protocols/src/wal_read.rs:74). -/
 def viewsOk (s s' : Sys) : Bool :=
   (List.range s.rdrs.length).all fun r =>
     match (s.rdr r).st, (s'.rdr r).st with

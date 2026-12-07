@@ -158,7 +158,7 @@ theorem e_p4 (s : Sys) (i : Nat) ret (hck : s.ck = KR) (hsf : s.syncFailed = fal
     ∃ l, (l, setJob { s.setCk KA with wal := [] } i (.pck (completeP ptA .Ok) ret)) ∈
       pckStep s i (pt .TruncateWal none) ret := by
   simp only [pckStep, hck, p4, Result.match.ok, hsf]
-  exact ⟨_, List.mem_singleton_self _⟩
+  exact ⟨_, List.mem_append_left _ (List.mem_singleton_self _)⟩
 
 /-- The run: commit `tx1`, then a TRUNCATE checkpoint up to the pager phase
 `TruncateWal`. -/

@@ -454,7 +454,20 @@ open turso_protocols.wal_commit in
 two states agree after it on `dirty` and `syncFailed`. So each step of the
 commit core in the system is a step that the commit-core properties above
 cover. The matching state takes `should_checkpoint` from the system and any log
-`l`. -/
+`l`.
+
+This property is about one step. No property here says that each commit core
+of a reachable state started from `CommitCore.new` with an empty log, because
+such a property does not let the run properties above apply to the system:
+- The system makes each core with `newCore`, that is `CommitCore.new`
+  (`beginTx` and the spill step in Model.lean), and changes a core only by
+  `step_once` and by `complete`. So the start of a core is already fresh.
+- The run properties need `ValidEnv env` and an `Ends` run of `CommitEnv.inst`.
+  In the system, the effect results come from the system, not from an `env`, and
+  other connections change `syncFailed`, `maxFrame` and the WAL between two steps
+  of a core. A `CommitEnv.St` changes only by the calls of its own core.
+- The system properties (`DurableReach` and the others) are proved on the
+  system model directly. No proof of them uses a property of `CommitEnv`. -/
 property CommitRefines (s s' : Sys) (i : Nat) (c c' : CommitCore) (t : Option Step)
     (l : List CommitEnv.Call)
   requires

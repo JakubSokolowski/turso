@@ -1714,8 +1714,21 @@ theorem G_pck_truncWal {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
   intro x hx
   simp only [pckStep, e, Result.match.ok] at hx
   split at hx
-  · simp only [List.mem_singleton] at hx
-    subst hx
+  · simp only [List.mem_append, List.mem_singleton] at hx
+    rcases hx with hx | hx <;> subst hx
+    · have hG1 := G_restart (J := .pck c1 ret) (wl := s.wal) hG hi hown
+        (RetOk.congr hret fun t ht => by simpa using ht) (by rw [hj]; exact hgh) (by rw [hj]; exact hrh) hgh
+        rfl hcw hd hv (hJ none) (.inl rfl)
+      have hc1 := conn_upd_self ({ s.setCk (unlockRestart (applyRestart s.ck)) with wal := s.wal }) i
+        (fun k => { k with job := .pck c1 ret }) hi
+      have := G_pckFail false hG1 (by rw [length_upd]; exact hi) hw hown
+        (RetOk.congr hret fun t ht => by simpa using ht) (by rw [hc1]; exact hgh)
+      refine ⟨B ++ P, s.seq, [], .inr (G_restart_idle hG hi (by rw [hj]; exact hrh)), ?_⟩
+      show G sc z (ckptEnd (s.setCk (releaseGuard (unlockRestart (unlockRestart (applyRestart s.ck)))))
+        i ret false) _ _ _
+      rw [← ckptEnd_restart s i ret false (unlockRestart (applyRestart s.ck))
+        (releaseGuard (unlockRestart (unlockRestart (applyRestart s.ck)))) (.pck c1 ret)]
+      exact this
     have hG1 := G_restart (J := .pck c1 ret) (wl := []) hG hi hown
       (RetOk.congr hret fun t ht => by simpa using ht) (by rw [hj]; exact hgh) (by rw [hj]; exact hrh) hgh
       rfl hcw hd hv (hJ none) (.inr rfl)
@@ -1728,11 +1741,40 @@ theorem G_pck_truncWal {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
       with wal := [] } i ret false) _ _ _
     rw [← ckptEnd_restart_wal s i ret false (unlockRestart (applyRestart s.ck)) (.pck c1 ret)]
     exact this
-  · simp only [List.mem_singleton] at hx
-    subst hx
-    simp only [completeP_none]
-    exact ⟨B ++ P, s.seq, [], .inr (G_restart_idle hG hi (by rw [hj]; exact hrh)), G_restart hG hi hown (RetOk.congr hret fun t ht => by simpa using ht)
-      (by rw [hj]; exact hgh) (by rw [hj]; exact hrh) hgh rfl hcw hd hv (hJ _) (.inr rfl)⟩
+  · simp only [List.mem_append, List.mem_singleton] at hx
+    rcases hx with hx | hx
+    · subst hx
+      simp only [completeP_none]
+      exact ⟨B ++ P, s.seq, [], .inr (G_restart_idle hG hi (by rw [hj]; exact hrh)), G_restart hG hi hown (RetOk.congr hret fun t ht => by simpa using ht)
+        (by rw [hj]; exact hgh) (by rw [hj]; exact hrh) hgh rfl hcw hd hv (hJ _) (.inr rfl)⟩
+    split at hx
+    · let sf : Sys := { s with syncFailed := true, errs := s.errs - 1 }
+      have hGf : G sc z sf B g P := G_ops hG (fun _ => rfl) (by cases s; rfl) hG.ops
+      have hgf : guardOf (sf.conn i).job = true := by show guardOf (s.conn i).job = true; rw [hj]; exact hgh
+      have hrf : restartOf (sf.conn i).job = true := by show restartOf (s.conn i).job = true; rw [hj]; exact hrh
+      refine ⟨B ++ P, s.seq, [], .inr (G_restart_idle hG hi (by rw [hj]; exact hrh)), ?_⟩
+      simp only [List.mem_append, List.mem_singleton] at hx
+      rcases hx with hx | hx <;> subst hx
+      · have hG1 := G_restart (J := .pck c1 ret) (wl := sf.wal) hGf hi hown (RetOk.congr hret fun t ht => by simpa using ht) hgf hrf hgh
+          rfl hcw hd hv (hJ none) (.inl rfl)
+        have hc1 := conn_upd_self ({ sf.setCk (unlockRestart (applyRestart sf.ck)) with wal := sf.wal }) i
+          (fun k => { k with job := .pck c1 ret }) hi
+        have := G_pckFail false hG1 (by rw [length_upd]; exact hi) hw hown (RetOk.congr hret fun t ht => by simpa using ht) (by rw [hc1]; exact hgh)
+        show G sc z (ckptEnd (sf.setCk (releaseGuard (unlockRestart (unlockRestart (applyRestart s.ck)))))
+          i ret false) _ _ _
+        rw [← ckptEnd_restart sf i ret false (unlockRestart (applyRestart s.ck))
+          (releaseGuard (unlockRestart (unlockRestart (applyRestart s.ck)))) (.pck c1 ret)]
+        exact this
+      · have hG1 := G_restart (J := .pck c1 ret) (wl := []) hGf hi hown (RetOk.congr hret fun t ht => by simpa using ht) hgf hrf hgh
+          rfl hcw hd hv (hJ none) (.inr rfl)
+        have hc1 := conn_upd_self ({ sf.setCk (unlockRestart (applyRestart sf.ck)) with wal := [] }) i
+          (fun k => { k with job := .pck c1 ret }) hi
+        have := G_pckFail false hG1 (by rw [length_upd]; exact hi) hw hown (RetOk.congr hret fun t ht => by simpa using ht) (by rw [hc1]; exact hgh)
+        show G sc z (ckptEnd { sf.setCk (releaseGuard (unlockRestart (unlockRestart (applyRestart s.ck))))
+          with wal := [] } i ret false) _ _ _
+        rw [← ckptEnd_restart_wal sf i ret false (unlockRestart (applyRestart s.ck)) (.pck c1 ret)]
+        exact this
+    · simp at hx
 
 theorem G_pck_awaitTruncWal {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
     (hi : i < s.conns.length) (hw : s.writer ≠ some i) (hj : (s.conn i).job = .pck c ret)

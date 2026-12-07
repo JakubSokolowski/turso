@@ -41,7 +41,8 @@ structure St where
 
 /-- Each method is a pure function of `St` and records its changes in `log`.
 This is not the `WalCommitShared` of the system model (`System.inst` in
-`Leaves.lean`), and no theorem connects the two. There, `wal_initialized` is
+`Leaves.lean`). The property `CommitRefines` (Props.lean) connects the two for
+one step of the core. There, `wal_initialized` is
 always `true` because the system model has no WAL header (Model.lean, "Not
 modeled"), and `local_max_frame` is the position of the current connection,
 which `publish_frames` moves. Here both are free fields of `St`, so the

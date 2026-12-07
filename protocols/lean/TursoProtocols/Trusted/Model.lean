@@ -58,6 +58,9 @@ Each name is the Aeneas translation of the Rust item in `protocols/src/`:
 
 - A crash that keeps only some of the volatile frames or pages, or a torn
   frame. A crash keeps exactly the durable frames and the durable pages.
+- A crash that brings back an old WAL frame at a position where a frame of a
+  later WAL generation overwrote it in the page cache. The model keeps only the
+  new frame at that position.
 - Errors from `pwrite`, ENOSPC, truncate, and an error from `file.sync` when it
   is submitted. Only writeback failures, failed fsyncs and the WAL fsyncs that
   fail after a failed fsync are errors.
@@ -282,23 +285,67 @@ leaf pckStep (rust := "core/storage/pager.rs:5297-5426")
         (boolMasks s'.dbVol.length).map fun m => (.ckDb i false, set (syncDbFail s' m) (completeP c' .Err))
        else no_step)
   | .ok (some (.Emit .TruncateWal), c', k) =>
-    -- `checkpoint_truncate_wal_file` (pager.rs:5409-5426) truncates the WAL
-    -- file to 0 and syncs it. The model makes the empty WAL durable in this one
-    -- step: it has no separate sync step, and no error of the truncate. `ops`
-    -- stays: the property `TruncateNoFsyncInFlight` (Props.lean) proves that
-    -- `ops` is empty here.
-    -- After a failed WAL fsync, `sync_wal_file` fails the sync of the truncate
-    -- (wal.rs:5570-5574). The caller gets an error and drops the pager core
-    -- without `complete` (vdbe/mod.rs:3021-3036, pager.rs:4995-5000), so the
-    -- checkpoint ends as failed and releases the restart slots and the guard
-    -- (pager.rs:4981-4987, wal.rs:486-493). The restart is done before this
-    -- effect, and the database file is durable, so each frame of the old WAL
-    -- is in the database: an empty WAL and the old WAL give the same pages.
+    -- `checkpoint_truncate_wal_file` (pager.rs:5409-5426) calls `truncate_wal`
+    -- (wal.rs:4999-5009), which calls `truncate_log` (wal.rs:5500-5548): it
+    -- truncates the WAL file to 0 (wal.rs:5507-5522) and then syncs it
+    -- (wal.rs:5523-5545). The model has no separate sync step, and no error of
+    -- the truncate: `truncate_log` only logs that error (wal.rs:5510-5511).
+    -- `ops` stays: the property `TruncateNoFsyncInFlight` (Props.lean) proves
+    -- that `ops` is empty here.
+    -- The new WAL generation started before this effect: in phase
+    -- `TruncateWal` the pager core calls `finish_restart`
+    -- (wal_checkpoint.rs:578-586) through `PagerCkptShell::finish_restart`
+    -- (pager.rs:1274-1276), and `RestartShell::end_restart` (wal.rs:486-493)
+    -- releases the restart slots. So `k` holds the restart, and the call in
+    -- `truncate_wal` (wal.rs:5007) does nothing, because the slots are gone
+    -- (wal.rs:5491-5493).
+    -- A failed sync of the truncate gives an error to the caller. The caller
+    -- drops the pager core without `complete` (vdbe/mod.rs:3021-3036) and calls
+    -- `cleanup_after_checkpoint_failure` (pager.rs:4995-5000), which calls
+    -- `reset_checkpoint_state` (pager.rs:4973-4977) and `abort_checkpoint`
+    -- (wal.rs:4586-4589). `reset_checkpoint_state` drops the `CheckpointResult`
+    -- (pager.rs:4981-4987), and its `Drop` (wal.rs:97-101) drops the guard
+    -- locks, which release the guard (wal.rs:3430-3441). So the checkpoint ends
+    -- as failed and releases the guard (`releaseGuard`); `unlockRestart` changes
+    -- nothing, because the restart released the slots.
+    -- The database file is durable here, and the restart needs each WAL frame
+    -- below the max frame in the database file, so the old WAL and an empty WAL
+    -- give the same pages to recovery.
     if s.syncFailed then
-      .pck i "TruncateWal" ⟶
-        ckptEnd { s.setCk (releaseGuard (unlockRestart k)) with wal := [] } i ret false
+      -- After a failed WAL fsync, `truncate_log` still truncates the WAL file
+      -- (wal.rs:5507-5522), but `sync_wal_file` fails the sync of the truncate
+      -- without a sync (wal.rs:5570-5574). So the truncate is not durable: after
+      -- a crash the file can have its old length and its old frames, or be
+      -- empty. The two steps are the two cases, as for a new failure below.
+      (.pck i "TruncateWal" ⟶
+        (rust := "core/storage/wal.rs:5570-5574" "core/storage/pager.rs:4995-5000"
+          "core/storage/pager.rs:4973-4977" "core/storage/wal.rs:97-101" "core/storage/wal.rs:3430-3441")
+        ckptEnd (s.setCk (releaseGuard (unlockRestart k))) i ret false) ++
+      (.pck i "TruncateWal" ⟶
+        ckptEnd { s.setCk (releaseGuard (unlockRestart k)) with wal := [] } i ret false)
     else
-      .pck i "TruncateWal" ⟶ set { s.setCk k with wal := [] } (completeP c' .Ok)
+      (.pck i "TruncateWal" ⟶ set { s.setCk k with wal := [] } (completeP c' .Ok)) ++
+      -- A new failure of the fsync of the truncate (an injected I/O error).
+      -- Both completions of the fsync call `mark_sync_failed` (wal.rs:5528-5531,
+      -- wal.rs:5585-5588), so each later WAL fsync fails until the database is
+      -- opened again (wal.rs:5570-5574). The failed fsync does not make the
+      -- truncate durable: after a crash the file can have its old length and its
+      -- old frames, or be empty. The two steps are the two cases. In the first
+      -- case the frames keep their state, so recovery reads the durable frames
+      -- of the old WAL. Later frames go from position 1 with a new salt
+      -- (`prev` 0 at position 1, `writeFrames`), and recovery stops at the first
+      -- frame whose `prev` is not the `seq` of the frame before it, so it never
+      -- puts an old frame after a new one. No WAL fsync succeeds after this
+      -- step, so a new frame never becomes durable.
+      (if s.errs > 0 then
+        let sf := { s with syncFailed := true, errs := s.errs - 1 }
+        (.pck i "TruncateWal sync failed" ⟶
+          (rust := "core/storage/wal.rs:5500-5548" "core/storage/wal.rs:5528-5531"
+            "core/storage/wal.rs:5585-5588")
+          ckptEnd (sf.setCk (releaseGuard (unlockRestart k))) i ret false) ++
+        (.pck i "TruncateWal sync failed" ⟶
+          ckptEnd { sf.setCk (releaseGuard (unlockRestart k)) with wal := [] } i ret false)
+       else no_step)
   | .ok (some (.Emit e), c', k) =>
     -- `TruncateDb`: the database file has a fixed size in the model.
     -- `PublishProof`: reads the database header.

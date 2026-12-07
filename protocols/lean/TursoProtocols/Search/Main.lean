@@ -10,6 +10,19 @@ open TursoProtocols.System
 
 namespace TursoProtocols.System
 
+/-- The durability property at a state, for a crash at that state: the
+recovered database is the result of some subsequence of the transactions that
+wrote a commit frame, in write order, that contains every acked one. Only the
+search uses it; the proved claim is `Props.DurableReach`. -/
+def durableOk (txs : List Tx) (pages : Nat) (s : Sys) : Bool :=
+  let rec subs : List Nat → List (List Nat)
+    | [] => [[]]
+    | x :: xs => let r := subs xs; r.map (x :: ·) ++ r
+  let rec_ := recover s
+  (subs s.written).any fun S =>
+    s.acked.all (S.contains ·) &&
+    applyTxs (List.replicate pages 0) (S.filterMap fun i => txs.find? (·.id == i)) == rec_
+
 structure Config where
   title : String
   opts : Opts

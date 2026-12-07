@@ -235,7 +235,7 @@ theorem G_kcheck_ok {sc z} {s : Sys} {B g P} {j : Nat} {op : Op} (hgd : GoodScri
       injection hj' with e1 e2 e3 e4
       subst e1 e2 e3 e4
       have hN := hst.waiting
-      have hpg : tx.pages ≠ [] := by obtain ⟨l, hl, ht⟩ := hin; exact (hgd l hl tx ht).1
+      have hpg : tx.pages ≠ [] := by obtain ⟨l, hl, ht⟩ := hin; exact (hgd.1 l hl tx ht).1
       have hne : flat P ++ segs tx ≠ [] := by
         intro h
         have := congrArg List.length h

@@ -10,7 +10,7 @@ open TursoProtocols.System TursoProtocols.System.Durability
 
 theorem gs_of {sc} (hgd : GoodScripts sc) {t : Tx} (h : InS sc t) :
     t.pages ≠ [] ∧ t.spill.length < 2 ^ 32 ∧ t.pages.length < 2 ^ 32 :=
-  let ⟨l, hl, ht⟩ := h; hgd l hl t ht
+  let ⟨l, hl, ht⟩ := h; hgd.1 l hl t ht
 
 theorem lmx_upd (u : Sys) (i : Nat) (f : Conn → Conn) (hi : i < u.conns.length)
     (h : ∀ k, (f k).localMax = k.localMax) : lmx (u.updConn i f) i = lmx u i := by

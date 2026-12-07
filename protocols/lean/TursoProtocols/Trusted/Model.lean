@@ -8,7 +8,85 @@ N connections run `CommitCore.step_once` (the Aeneas translation of
 `PagerCkptCore` (the translation of `protocols/src/wal_checkpoint.rs`) over one
 shared WAL state. The leaves (the WAL file, the database file, the kernel fsync
 behavior, the shared-memory locks) are small hand models. `succs` lists every next state; the bounded search
-(`TursoProtocols/Search/Main.lean`) and the proofs use the same `succs`. -/
+(`TursoProtocols/Search/Main.lean`) and the proofs use the same `succs`.
+
+How to read the steps (the forms are in `Trusted/Dsl.lean`; `Leaves.lean`
+explains `leaf`, `(rust := ...)` and `.match`):
+- `label ⟶ s` is one possible step: its name is `label` and it goes to the
+  state `s`. A list of steps joined with `++` is all the possible steps.
+- `no_step` is no possible step.
+- `for i < n, steps` is the steps for each `i` from 0 to `n - 1`, in order.
+- `setJob s i j` is the state `s` where writer connection `i` runs the job `j`.
+
+## Names from the extracted code
+
+Each name is the Aeneas translation of the Rust item in `protocols/src/`:
+- `CommitCore.step_once`, `WalCkptCore.step_once`, `PagerCkptCore.step_once`:
+  run the core until it emits an effect or ends (wal_commit.rs:220,
+  wal_checkpoint.rs:254, wal_checkpoint.rs:527). The result is `none` (no
+  effect yet), `some (.Emit e)` (the shell must do the effect `e`),
+  `some .Done` / `some (.Done o)` (the core ended), or `some (.Failed e)` (the
+  core ended with the error `e`). The step enums are `Step` (wal_commit.rs:115),
+  `WalCkptStep` (wal_checkpoint.rs:209) and `PagerCkptStep`
+  (wal_checkpoint.rs:490).
+- A `&mut` argument of a Rust function comes back in the result of its
+  translation. So `step_once c sh` gives `(step, c', sh')`: the step, the new
+  core and the new shared state. In `wckStep` the shared state is `s.ck` and its
+  new value is `k`. In `coreStep` the shared state is the whole `Sys` and its
+  new value is `s'`.
+- `data_sync_retry := true` (in `commitCfg`, `appendCfg`): a failed WAL fsync
+  ends the core with `Failed`. With `false` the core panics
+  (wal_commit.rs:420-427).
+- `CommitCore.step` (`CommitEnv.run` uses it): run `step_once` again while it
+  gives `none`, and return the first `some` step (wal_commit.rs:204-210). The
+  system model calls `step_once` directly, so that the other connections can
+  take steps between two calls.
+- `complete c r`: give the result `r` of the last effect to the core `c`
+  (wal_commit.rs:392, wal_checkpoint.rs:249, wal_checkpoint.rs:522).
+- `restart_held`: the WAL checkpoint holds read slots 1..4 exclusively, so the
+  WAL can start a new generation (`CkptResult`, wal_checkpoint.rs:77).
+- `finish_restart`: start the new WAL generation (`apply_restart`), then unlock
+  the restart slots (`end_restart`) (wal_checkpoint.rs:434-438).
+- `wal_read.claim_read_slot`: the read-slot choice of `begin_read_tx`
+  (wal_read.rs:51).
+- `wal_recovery.scan`: the WAL frame scan of recovery; it gives the number of
+  the last valid commit frame (wal_recovery.rs:94). The numbers start at 1
+  (`FrameScan::new`, wal_recovery.rs:58-63), and 0 means no commit frame, so the
+  result is also the count of WAL frames that recovery applies.
+
+## Not modeled
+
+- A crash that keeps only some of the volatile frames or pages, or a torn
+  frame. A crash keeps exactly the durable frames and the durable pages.
+- Errors from `pwrite`, ENOSPC, truncate, and an error from `file.sync` when it
+  is submitted. Only writeback failures and failed fsyncs are errors.
+- A writeback failure while no WAL fsync is in flight (`kfail` needs an fsync
+  in flight).
+- An fsync that makes frames after its `upto` durable (see `Op.upto`).
+- The WAL header and the salt. A new WAL generation is the `seq` and `prev`
+  link of the frames.
+- A WAL restart that a writer starts. Only a checkpoint restarts the WAL.
+- Growth of the database file: `ReadDbSize` always gives the size 1, and the
+  database has a fixed number of pages.
+- Liveness: the properties say what cannot happen, not that a step will happen.
+- The sync modes NORMAL and OFF: each commit uses `sync_full := true`.
+- Readers and writers in other processes: all connections are in one process.
+
+## Why some failures are modeled as they are
+
+- A failed database fsync (`ckDb i false`) drops the page-cache values
+  (`dbVol`). After a writeback error Linux marks the pages clean and can evict
+  them, so a later read can give the old disk value. The model takes this case.
+- A failed WAL writeback (`kfail`) marks the volatile frames `lost` but keeps
+  their bytes, as Linux keeps the clean pages in the cache. A reader does not
+  read a lost frame: each frame up to the max frame is durable (invariant
+  `G.dur` in `Proofs/System/EndToEnd/Base.lean`), and a reader reads only up
+  to its snapshot. Only recovery reads the `lost` mark.
+- The count of shared holders of a read slot (`slotR`) goes down with a
+  subtraction that stops at 0. This is safe: a reader unlocks only a slot that
+  it holds, and the count equals the number of readers that hold the slot
+  (invariant `RdP.cnt` in `Proofs/System/EndToEnd/Rd.lean`), so the count is
+  at least 1 there. -/
 
 open Aeneas Aeneas.Std Result
 open turso_protocols turso_protocols.wal_commit
@@ -16,10 +94,12 @@ open turso_protocols.wal_checkpoint (WalCkptCore PagerCkptCore CkptMode)
 
 namespace TursoProtocols.System
 
+/-- The configuration of a commit: full WAL sync and an auto-checkpoint. -/
 def commitCfg : CommitCfg :=
   { mode := .Commit, sync_full := true, data_sync_retry := true, ckpt_threshold := u32 1,
     auto_ckpt := true, release_locks := true }
 
+/-- The configuration of an append run (a cache spill). -/
 def appendCfg : CommitCfg :=
   { mode := .Append, sync_full := false, data_sync_retry := true, ckpt_threshold := u32 0,
     auto_ckpt := false, release_locks := false }
@@ -31,59 +111,76 @@ def newCore (cfg : CommitCfg) : CommitCore :=
   | .ok c => c
   | _ => { phase := .Failed .Aborted, cfg, range := none, pages := u32 0, result := none }
 
+/-- The database `db` after the writes of the transactions `txs`, in order. -/
 def applyTxs (db : List Nat) (txs : List Tx) : List Nat :=
   txs.foldl (fun db t => t.writes.foldl (fun db p => db.set p t.id) db) db
 
-/-- The durability property at a state, for a crash at that state: the
-recovered database is the result of some subsequence of the transactions that
-wrote a commit frame, in write order, that contains every acked one. -/
-def durableOk (txs : List Tx) (pages : Nat) (s : Sys) : Bool :=
-  let rec subs : List Nat → List (List Nat)
-    | [] => [[]]
-    | x :: xs => let r := subs xs; r.map (x :: ·) ++ r
-  let rec_ := recover s
-  (subs s.written).any fun S =>
-    s.acked.all (S.contains ·) &&
-    applyTxs (List.replicate pages 0) (S.filterMap fun i => txs.find? (·.id == i)) == rec_
-
 /-! ## Steps -/
 
+/-- The name of a step. `i` is a writer connection, `j` is a WAL fsync in
+flight and `r` is a reader connection. -/
 inductive Label
-  | begin (i : Nat) | core (i : Nat) (e : String) | ckptStart (i : Nat) (m : CkptMode)
-  | kfail (j : Nat) | kcheck (j : Nat) | deliver (j : Nat) | wck (i : Nat) (e : String)
-  | pck (i : Nat) (e : String) | ckDb (i : Nat) (ok : Bool) | panic (i : Nat)
-  | rbegin (r : Nat) | rend (r : Nat) | rpanic (r : Nat)
+  /-- Connection `i` takes the write lock and starts its next transaction. -/
+  | begin (i : Nat)
+  /-- The commit core of connection `i` runs one step and emits `e`. -/
+  | core (i : Nat) (e : String)
+  /-- Connection `i` starts a standalone checkpoint in mode `m`. -/
+  | ckptStart (i : Nat) (m : CkptMode)
+  /-- The kernel fails a writeback while fsync `j` is in flight. -/
+  | kfail (j : Nat)
+  /-- The kernel checks the writeback error state for fsync `j`. -/
+  | kcheck (j : Nat)
+  /-- The result of fsync `j` reaches the connection that submitted it. -/
+  | deliver (j : Nat)
+  /-- The WAL checkpoint core of connection `i` runs one step and emits `e`. -/
+  | wck (i : Nat) (e : String)
+  /-- The pager checkpoint core of connection `i` runs one step and emits `e`. -/
+  | pck (i : Nat) (e : String)
+  /-- The database file fsync of the checkpoint of connection `i` ends with `ok`. -/
+  | ckDb (i : Nat) (ok : Bool)
+  /-- A core of connection `i` panics. -/
+  | panic (i : Nat)
+  /-- Reader `r` starts a read transaction. -/
+  | rbegin (r : Nat)
+  /-- Reader `r` ends its read transaction. -/
+  | rend (r : Nat)
+  /-- Reader `r` panics. -/
+  | rpanic (r : Nat)
   deriving BEq, Hashable, Repr
 
+/-- Gives the result `r` of the last effect to the commit core. -/
 def complete (c : CommitCore) (r : EffectResult) : CommitCore :=
   match (CommitCore.complete c r).match with
   | .ok c => c
   | _ => { c with phase := .Failed .Aborted }
 
+/-- A WAL fsync is in flight. -/
 def inFlight (s : Sys) : Bool := !s.ops.isEmpty
 
 /-- Ends the checkpoint of connection `i` with result `ok`. The cores release
 the checkpoint guard themselves. -/
 def ckptEnd (s : Sys) (i : Nat) (ret : Option (Tx × CommitCore)) (ok : Bool) : Sys :=
-  s.updConn i fun c => { c with job := match ret with
+  setJob s i (match ret with
     | some (tx, core) => .core tx false (complete core (if ok then .Ok else .Err .Effect)) false
-    | none => .idle }
+    | none => .idle)
 
-/-- A fresh WAL checkpoint core (`checkpoint_inner`, core/storage/wal.rs:5192-5197). -/
-def newWck (m : CkptMode) : WalCkptCore :=
+/-- A fresh WAL checkpoint core (`checkpoint_inner`). -/
+leaf newWck (rust := "core/storage/wal.rs:5192-5197") (m : CkptMode) : WalCkptCore :=
   { phase := .Start, cfg := { mode := m, sync_off := false, held_lock := false },
     min_frame := u64 0, max_frame := u64 0, wal_max := u64 0, guard_held := false,
     restart_held := false, result := none }
 
 /-- Starts a checkpoint in mode `m` on connection `i`. -/
 def ckptStart (s : Sys) (i : Nat) (m : CkptMode) (ret : Option (Tx × CommitCore)) : Sys :=
-  s.updConn i fun c => { c with job := .wck (newWck m) false ret }
+  setJob s i (.wck (newWck m) false ret)
 
+/-- Gives the result `r` of the last effect to the WAL checkpoint core. -/
 def completeW (c : WalCkptCore) (r : wal_checkpoint.WalCkptEffectResult) : WalCkptCore :=
   match (WalCkptCore.complete c r).match with
   | .ok c => c
   | _ => { c with phase := .Failed }
 
+/-- Gives the result `r` of the last effect to the pager checkpoint core. -/
 def completeP (c : PagerCkptCore) (r : wal_checkpoint.PagerCkptEffectResult) : PagerCkptCore :=
   match (PagerCkptCore.complete c r).match with
   | .ok c => c
@@ -93,13 +190,16 @@ def completeP (c : PagerCkptCore) (r : wal_checkpoint.PagerCkptEffectResult) : P
 def frameRange (s : Sys) (mn mx : Nat) : List Frame := (s.wal.take mx).drop (mn - 1)
 
 /-- Handles effect `e` that the WAL checkpoint core of connection `i` emitted
-(`run_checkpoint_effect`, core/storage/wal.rs:5261-5312). -/
-def wckEffect (s : Sys) (i : Nat) (c : WalCkptCore) (ret : Option (Tx × CommitCore))
+(`run_checkpoint_effect`). -/
+leaf wckEffect (rust := "core/storage/wal.rs:5261-5312")
+    (s : Sys) (i : Nat) (c : WalCkptCore) (ret : Option (Tx × CommitCore))
     (e : wal_checkpoint.WalCkptEffect) : Sys :=
-  let set (s : Sys) (c : WalCkptCore) (w : Bool) := s.updConn i fun k => { k with job := .wck c w ret }
+  let set (s : Sys) (c : WalCkptCore) (w : Bool) := setJob s i (.wck c w ret)
   match e with
   | .PrepareBackfill mn mx =>
-    -- `try_iter_latest_frames`: the latest frame of each page in the range.
+    -- `try_iter_latest_frames` gives the latest frame of each page in the
+    -- range, and the result is the length of that list (wal.rs:5279-5287). So
+    -- `n` is the number of different pages in the range.
     let n := ((frameRange s mn.bv.toNat mx.bv.toNat).map (·.page)).eraseDups.length
     set s (completeW c (.Pages (u64 n))) false
   | .SyncWal =>
@@ -112,15 +212,16 @@ def wckEffect (s : Sys) (i : Nat) (c : WalCkptCore) (ret : Option (Tx × CommitC
       (fun db f => db.set f.page (some f.val)) s.dbVol
     set { s with dbVol := db } (completeW c .Ok) false
 
-/-- A fresh pager checkpoint core (`Pager::checkpoint_inner`, core/storage/pager.rs:5081-5087). -/
-def newPck (m : CkptMode) (r : wal_checkpoint.CkptResult) : PagerCkptCore :=
+/-- A fresh pager checkpoint core (`Pager::checkpoint_inner`). -/
+leaf newPck (rust := "core/storage/pager.rs:5081-5087")
+    (m : CkptMode) (r : wal_checkpoint.CkptResult) : PagerCkptCore :=
   { phase := .Start, cfg := { mode := m, sync_off := false }, wal := r, result := none }
 
 /-- One `step_once` of the WAL checkpoint core of connection `i`. -/
 def wckStep (o : Opts) (s : Sys) (i : Nat) (c : WalCkptCore) (ret : Option (Tx × CommitCore)) :
     Label × Sys :=
   match (WalCkptCore.step_once walCkInst c s.ck).match with
-  | .ok (none, c', k) => (.wck i "", (s.setCk k).updConn i fun k => { k with job := .wck c' false ret })
+  | .ok (none, c', k) => (.wck i "", setJob (s.setCk k) i (.wck c' false ret))
   | .ok (some (.Emit e), c', k) => (.wck i (reprStr e), wckEffect (s.setCk k) i c' ret e)
   | .ok (some (.Done r), _, k) =>
     -- The mutation `restartEarly` starts the new WAL generation (and truncates
@@ -134,38 +235,43 @@ def wckStep (o : Opts) (s : Sys) (i : Nat) (c : WalCkptCore) (ret : Option (Tx �
            if c.cfg.mode matches .Truncate _ then { s2 with wal := [] } else s2)
         | _ => (r, s.setCk k)
       else (r, s.setCk k)
-    (.wck i "done", s'.updConn i fun k => { k with job := .pck (newPck c.cfg.mode r) ret })
+    (.wck i "done", setJob s' i (.pck (newPck c.cfg.mode r) ret))
   | .ok (some (.Failed _), _, k) => (.wck i "failed", ckptEnd (s.setCk k) i ret false)
   | _ => (.panic i, s)
 
 /-- One `step_once` of the pager checkpoint core of connection `i`, with the
-effect leaves (`checkpoint_effect_phase`, core/storage/pager.rs:5198-5231). -/
-def pckStep (s : Sys) (i : Nat) (c : PagerCkptCore) (ret : Option (Tx × CommitCore)) :
+effect leaves (`checkpoint_effect_phase`). -/
+leaf pckStep (rust := "core/storage/pager.rs:5198-5231")
+    (s : Sys) (i : Nat) (c : PagerCkptCore) (ret : Option (Tx × CommitCore)) :
     List (Label × Sys) :=
-  let set (s : Sys) (c : PagerCkptCore) := s.updConn i fun k => { k with job := .pck c ret }
+  let set (s : Sys) (c : PagerCkptCore) := setJob s i (.pck c ret)
   match (PagerCkptCore.step_once pagerCkInst c s.ck).match with
-  | .ok (none, c', k) => [(.pck i "", set (s.setCk k) c')]
+  | .ok (none, c', k) => .pck i "" ⟶ set (s.setCk k) c'
   | .ok (some (.Emit .SyncDb), c', k) =>
     let s' := s.setCk k
     let okS := { s' with dbDur := s'.dbDur.zipWith (fun d v => v.getD d) s'.dbVol,
                          dbVol := s'.dbVol.map fun _ => none }
     let errS := { s' with dbVol := s'.dbVol.map fun _ => none, errs := s'.errs - 1 }
-    [(.ckDb i true, set okS (completeP c' .Ok))] ++
-      (if s'.errs > 0 then [(.ckDb i false, set errS (completeP c' .Err))] else [])
+    (.ckDb i true ⟶ set okS (completeP c' .Ok)) ++
+      (if s'.errs > 0 then .ckDb i false ⟶ set errS (completeP c' .Err) else no_step)
   | .ok (some (.Emit .TruncateWal), c', k) =>
     -- `checkpoint_truncate_wal_file`: truncate the WAL file to 0 and sync it.
-    [(.pck i "TruncateWal", set { s.setCk k with wal := [] } (completeP c' .Ok))]
+    -- `ops` stays: by `OpsOk` (Proofs/System/EndToEnd/Base.lean) an fsync in
+    -- flight belongs to the writer or to a WAL checkpoint core that waits, and
+    -- this TRUNCATE checkpoint holds the guard and the write lock. No proof
+    -- shows that `ops` is empty here.
+    .pck i "TruncateWal" ⟶ set { s.setCk k with wal := [] } (completeP c' .Ok)
   | .ok (some (.Emit e), c', k) =>
     -- `TruncateDb`: the database file has a fixed size in the model.
     -- `PublishProof`: reads the database header.
-    [(.pck i (reprStr e), set (s.setCk k) (completeP c' .Ok))]
-  | .ok (some .Done, _, k) => [(.pck i "done", ckptEnd (s.setCk k) i ret true)]
-  | .ok (some (.Failed _), _, k) => [(.pck i "failed", ckptEnd (s.setCk k) i ret false)]
-  | _ => [(.panic i, s)]
+    .pck i (reprStr e) ⟶ set (s.setCk k) (completeP c' .Ok)
+  | .ok (some .Done, _, k) => .pck i "done" ⟶ ckptEnd (s.setCk k) i ret true
+  | .ok (some (.Failed _), _, k) => .pck i "failed" ⟶ ckptEnd (s.setCk k) i ret false
+  | _ => .panic i ⟶ s
 
 /-- Handles effect `e` that the core of connection `i` emitted. -/
 def effect (s : Sys) (i : Nat) (tx : Tx) (sp : Bool) (c : CommitCore) (e : Effect) : Sys :=
-  let setCore (s : Sys) (c : CommitCore) (w : Bool) := s.updConn i fun k => { k with job := .core tx sp c w }
+  let setCore (s : Sys) (c : CommitCore) (w : Bool) := setJob s i (.core tx sp c w)
   let pages := if sp then tx.spill else tx.pages
   match e with
   | .ReadDbSize => setCore s (complete c (.DbSize (u32 1))) false
@@ -186,15 +292,18 @@ def effect (s : Sys) (i : Nat) (tx : Tx) (sp : Bool) (c : CommitCore) (e : Effec
 /-- One `step_once` of the core of connection `i`. -/
 def coreStep (o : Opts) (s : Sys) (i : Nat) (tx : Tx) (sp : Bool) (c : CommitCore) : Label × Sys :=
   match (CommitCore.step_once inst c { s with cur := i }).match with
-  | .ok (none, c', s') => (.core i "", s'.updConn i fun k => { k with job := .core tx sp c' false })
+  | .ok (none, c', s') => (.core i "", setJob s' i (.core tx sp c' false))
   | .ok (some (.Emit e), c', s') => (.core i (reprStr e), effect s' i tx sp c' e)
   | .ok (some (.Done _), _, s') =>
     if sp then
-      (.core i "spill done", s'.updConn i fun k => { k with job := .core tx false (newCore commitCfg) false })
+      (.core i "spill done", setJob s' i (.core tx false (newCore commitCfg) false))
     else
       (.core i "ACK", { s' with acked := s'.acked ++ [tx.id] }.updConn i fun k =>
         { k with job := .idle, script := k.script.drop 1 })
   | .ok (some (.Failed err), _, s') =>
+    -- `Failed` returns an error from the commit (core/storage/pager.rs:4793-4796).
+    -- The connection then rolls back, and `rollback_tx` calls `end_write_tx`,
+    -- which releases the write lock (core/storage/pager.rs:4008-4009).
     (.core i s!"failed {reprStr err}", { s' with writer := none }.updConn i fun k =>
       { k with job := .idle, script := k.script.drop 1 })
   | _ => (.panic i, s)
@@ -209,15 +318,16 @@ def beginTx (s : Sys) (i : Nat) (tx : Tx) : Sys :=
 /-- The modes of a standalone checkpoint. -/
 def ckModes : List CkptMode := [.Passive none, .Full, .Restart, .Truncate none]
 
+/-- The job is a checkpoint. -/
 def Job.isCkpt : Job → Bool
   | .wck .. | .pck .. => true
   | _ => false
 
-/-- Reader `r` starts a read transaction (`WalFile::try_begin_read_tx`,
-core/storage/wal.rs:3632-3714): it loads the snapshot and runs the extracted
-`claim_read_slot` on it in one step. `none` is a retry (`begin_read_tx`,
-:3718-3740): the reader stays idle. -/
-def rbeginStep (s : Sys) (r : Nat) : Label × Sys :=
+/-- Reader `r` starts a read transaction (`WalFile::try_begin_read_tx`): it
+loads the snapshot and runs the extracted `claim_read_slot` on it in one step.
+`none` is a retry (`begin_read_tx`): the reader stays idle. -/
+leaf rbeginStep (rust := "core/storage/wal.rs:3632-3714" "core/storage/wal.rs:3718-3740")
+    (s : Sys) (r : Nat) : Label × Sys :=
   match (wal_read.claim_read_slot slotsInst s.ck s.maxFrame (u64 s.nbackfill)).match with
   | .ok (some .DbFile, k) =>
     (.rbegin r, (s.setCk k).updRdr r fun d => { d with st := .active 0 s.nbackfill s.maxFrame.val })
@@ -227,41 +337,43 @@ def rbeginStep (s : Sys) (r : Nat) : Label × Sys :=
   | .ok (none, k) => (.rbegin r, s.setCk k)
   | _ => (.rpanic r, s)
 
-/-- Reader `r` ends its read transaction (`end_read_tx`, core/storage/wal.rs:3749-3766
-and :1384-1390): it unlocks its slot, which drops one shared holder. -/
-def rendStep (s : Sys) (r slot : Nat) : Sys :=
+/-- Reader `r` ends its read transaction (`end_read_tx`): it unlocks its slot,
+which drops one shared holder. The `· - 1` does not stop at 0 in a reachable
+state: the reader holds the slot, and `RdP.cnt` (Proofs/System/EndToEnd/Rd.lean)
+makes the count equal to the number of readers that hold it. -/
+leaf rendStep (rust := "core/storage/wal.rs:3749-3766" "core/storage/wal.rs:1384-1390")
+    (s : Sys) (r slot : Nat) : Sys :=
   { s with slotR := s.slotR.modify slot (· - 1) }.updRdr r fun d => { left := d.left - 1, st := .idle }
 
 /-- The steps of the reader connections. -/
 def rdrSuccs (s : Sys) : List (Label × Sys) :=
-  (List.range s.rdrs.length).flatMap fun r =>
+  for r < s.rdrs.length,
     match (s.rdr r).st with
-    | .idle => if (s.rdr r).left = 0 then [] else [rbeginStep s r]
-    | .active slot _ _ => [(.rend r, rendStep s r slot)]
+    | .idle => if (s.rdr r).left = 0 then no_step else [rbeginStep s r]
+    | .active slot _ _ => .rend r ⟶ rendStep s r slot
 
 /-- Every next state of `s`. -/
 def succs (o : Opts) (s : Sys) : List (Label × Sys) :=
-  let perConn := (List.range s.conns.length).flatMap fun i =>
+  let perConn := for i < s.conns.length,
     let k := s.conn i
     match k.job with
     | .idle =>
       (match k.script with
         | tx :: _ =>
-          if s.writer.isNone && !s.ckW then
-            [(.begin i, beginTx s i tx)]
-          else []
-        | [] => []) ++
+          if s.writer.isNone && !s.ckW then .begin i ⟶ beginTx s i tx
+          else no_step
+        | [] => no_step) ++
       (if s.ckpts > 0 then
         ckModes.map fun m => (.ckptStart i m, ckptStart { s with ckpts := s.ckpts - 1 } i m none)
-       else [])
+       else no_step)
     | .core tx sp c false => [coreStep o s i tx sp c]
-    | .core _ _ _ true => []
-    | .wck _ true _ => []
+    | .core _ _ _ true => no_step
+    | .wck _ true _ => no_step
     | .wck c false ret => [wckStep o s i c ret]
     | .pck c ret => pckStep s i c ret
   -- With the gate, an op with `res = some _` holds the gate until its completion.
   let gateFree := s.ops.all (·.res.isNone)
-  let perOp := (List.range s.ops.length).flatMap fun j =>
+  let perOp := for j < s.ops.length,
     let op := s.ops.getD j ⟨0, 0, none⟩
     let deliver (s : Sys) (ok : Bool) : Sys :=
       let s := { s with ops := s.ops.eraseIdx j }
@@ -269,9 +381,14 @@ def succs (o : Opts) (s : Sys) : List (Label × Sys) :=
         { s with syncFailed := true } else s
       match (s.conn op.owner).job with
       | .core tx sp c _ =>
-        s.updConn op.owner fun k => { k with job := .core tx sp (complete c (if ok then .Ok else .Err .Effect)) false }
+        setJob s op.owner (.core tx sp (complete c (if ok then .Ok else .Err .Effect)) false)
       | .wck c true ret =>
-        s.updConn op.owner fun k => { k with job := .wck (completeW c (if ok then .Ok else .Err)) false ret }
+        setJob s op.owner (.wck (completeW c (if ok then .Ok else .Err)) false ret)
+      -- Not reached: `OpsOk` (Proofs/System/EndToEnd/Base.lean:450) is part of
+      -- the invariant `G` of the proofs, and it says that the owner of each op
+      -- runs `.core _ false _ true` or `.wck _ true _`. The reason is that only
+      -- `submitSync` adds an op, its callers set one of these jobs, and a job in
+      -- these forms takes no step (`perConn` above).
       | _ => s
     let check (s : Sys) : Bool × Sys :=
       if s.errPending then (false, { s with errPending := false })
@@ -279,16 +396,16 @@ def succs (o : Opts) (s : Sys) : List (Label × Sys) :=
     match op.res with
     | none =>
       let fail := if s.errs > 0 then
-        [(.kfail j, { s with wal := dropVolatile s.wal, errPending := true, errs := s.errs - 1 })]
-        else []
+        .kfail j ⟶ { s with wal := dropVolatile s.wal, errPending := true, errs := s.errs - 1 }
+        else no_step
       let (b, s2) := check s
-      let run := if o.splitCheck then [(.kcheck j, { s2 with ops := s2.ops.set j { op with res := some b } })]
-                 else [(.deliver j, deliver s2 b)]
+      let run := if o.splitCheck then .kcheck j ⟶ { s2 with ops := s2.ops.set j { op with res := some b } }
+                 else .deliver j ⟶ deliver s2 b
       fail ++ (if !o.serialSync then run
-               else if !gateFree then []
-               else if s.syncFailed then [(.deliver j, deliver s false)]
+               else if !gateFree then no_step
+               else if s.syncFailed then .deliver j ⟶ deliver s false
                else run)
-    | some b => [(.deliver j, deliver s b)]
+    | some b => .deliver j ⟶ deliver s b
   perConn ++ perOp ++ rdrSuccs s
 
 /-- The initial state. `reads`: the number of read transactions of each reader
@@ -303,11 +420,13 @@ def init (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat :
 
 /-! ## Frame contents, the database and runs -/
 
+/-- The contents of a frame: page, value, commit mark. -/
 abbrev Cnt := Nat × Nat × Bool
 
-/-- The contents of a frame: page, value, commit mark. -/
+/-- The contents of the frame `f`. -/
 def cnt (f : Frame) : Cnt := (f.page, f.val, f.commit)
 
+/-- The database `d` with the frame contents `l` written on top, in order. -/
 def applyC (l : List Cnt) (d : List Nat) : List Nat := l.foldl (fun d x => d.set x.1 x.2.1) d
 
 /-- The page-cache view of the database file. -/
@@ -317,7 +436,8 @@ def merge (d : List Nat) (v : List (Option Nat)) : List Nat := List.zipWith (fun
 the database file with the WAL frames `1..sn` on top. -/
 def view (s : Sys) (sn : Nat) : List Nat := applyC ((s.wal.take sn).map cnt) (merge s.dbDur s.dbVol)
 
-/-- Turso with the WAL fsync gate. -/
+/-- The options of every system property: Turso with the WAL fsync gate
+(`sync_wal_file`, see `Opts.serialSync`). -/
 def gateOpts : Opts := { serialSync := true }
 
 /-- One step of the system. -/
@@ -334,12 +454,23 @@ def StepA (r k m : Nat) (s s' : Sys) : Prop :=
 /-- `t` is a transaction of one of the scripts. -/
 def InS (sc : List (List Tx)) (t : Tx) : Prop := ∃ l ∈ sc, t ∈ l
 
-/-- The scripts that the theorem covers: each transaction has commit pages,
-and the page counts fit in a `u32`. -/
-def GoodScripts (sc : List (List Tx)) : Prop :=
-  ∀ l ∈ sc, ∀ t ∈ l, t.pages ≠ [] ∧ t.spill.length < 2 ^ 32 ∧ t.pages.length < 2 ^ 32
-
+/-- The ids of the transactions. -/
 def ids (P : List Tx) : List Nat := P.map (·.id)
+
+/-- The scripts that the theorems cover. A page number can be `pages` or more:
+then `List.set` ignores the write in the database and in recovery alike, so the
+theorems still hold, but such a write models no Rust page. A condition
+`p < pages` would only make the theorems weaker, so it is not here.
+The conditions:
+- each transaction has commit pages, and the page counts fit in a `u32`;
+- no two transactions have the same id, so an id in `written` or `acked` names
+  one transaction;
+- no transaction has the id 0, so a page that a transaction wrote is different
+  from a page of the empty database. -/
+def GoodScripts (sc : List (List Tx)) : Prop :=
+  (∀ l ∈ sc, ∀ t ∈ l, t.pages ≠ [] ∧ t.spill.length < 2 ^ 32 ∧ t.pages.length < 2 ^ 32) ∧
+  (sc.flatMap ids).Nodup ∧
+  ∀ l ∈ sc, ∀ t ∈ l, t.id ≠ 0
 
 /-- The job holds the checkpoint guard. -/
 def guardOf : Job → Bool
@@ -352,9 +483,39 @@ def guardOf : Job → Bool
 `PagerCkptCore::finish_restart`, which the pager checkpoint core calls in the
 phases `TruncateWal` and `Finalize` and which restarts only when
 `wal.restart_held` is set (Extracted/Funs.lean, `wal_checkpoint.PagerCkptCore.finish_restart`).
-The other caller, the `restartEarly` branch of `wckStep`, is off in `gateOpts`. -/
+The other caller, the `restartEarly` branch of `wckStep`, is off in `gateOpts`.
+No proof shows that `RestartStep` covers every step that restarts the WAL;
+this comment is the only argument. -/
 def RestartStep (s s' : Sys) : Prop :=
   ∃ i c ret l, (s.conn i).job = .pck c ret ∧ c.wal.restart_held = true ∧
     (c.phase = .TruncateWal ∨ c.phase = .Finalize) ∧ (l, s') ∈ pckStep s i c ret
+
+/-! ## Names for the properties
+
+`Trusted/Props.lean` states the claims with these names. Each name is short
+for the term on its right. -/
+
+/-- The database of `pages` pages, all 0 at first, after the transactions `S`,
+in order. -/
+abbrev dbAfter (pages : Nat) (S : List Tx) : List Nat := applyTxs (List.replicate pages 0) S
+
+/-- The state of the read transaction of reader `r`. -/
+abbrev Sys.readerState (s : Sys) (r : Nat) : RSt := (s.rdr r).st
+
+/-- The read mark of read slot `k`. -/
+abbrev Sys.readMark (s : Sys) (k : Nat) : Nat := (s.marks.getD k wal_read.READMARK_NOT_USED).val
+
+/-- The database file as a read sees it: the page cache over the durable file. -/
+abbrev Sys.dbFile (s : Sys) : List Nat := merge s.dbDur s.dbVol
+
+/-- The database `d` with the WAL frames 1..n of `s` on top. -/
+abbrev withFrames (s : Sys) (n : Nat) (d : List Nat) : List Nat := applyC ((s.wal.take n).map cnt) d
+
+/-- WAL fsync number `j` in flight. -/
+abbrev Sys.fsync (s : Sys) (j : Nat) : Op := s.ops.getD j ⟨0, 0, none⟩
+
+/-- `s'` comes after `s` in a run of the gated system in which reader `r` stays
+active on read slot `k` with read mark `m`. -/
+abbrev ActiveRun (r k m : Nat) (s s' : Sys) : Prop := Relation.ReflTransGen (StepA r k m) s s'
 
 end TursoProtocols.System

@@ -530,7 +530,7 @@ theorem recover_of_G {sc : List (List Tx)} {z : List Nat} {s : Sys} {B : List Tx
     {P : List Tx} (hgd : GoodScripts sc) (hG : G sc z s B g P) (hb : s.wal.length < 2^32) :
     ∃ S : List Tx, recover s = applyTxs z S ∧ ids S <+: s.written ∧ (∀ t ∈ S, InS sc t) ∧
       ∀ a ∈ s.acked, a ∈ ids S := by
-  have hpg : ∀ t, InS sc t → t.pages ≠ [] := fun t ⟨l, hl, ht⟩ => (hgd l hl t ht).1
+  have hpg : ∀ t, InS sc t → t.pages ≠ [] := fun t ⟨l, hl, ht⟩ => (hgd.1 l hl t ht).1
   obtain ⟨L, Y, B1, Q, hBQ, hL, hsh, hlk, hdur, hst, hQ, hY⟩ := hG.tail
   obtain ⟨k, j, -, hkj, hjm, hk, -, -⟩ := hG.db
   have hY' : (∀ x ∈ Y, x.2.2 = false) ∨

@@ -7,7 +7,9 @@ import TursoProtocols.Proofs.Top
   type `Prop` (a closed property), apart from names that Lean generates;
 - each property has a theorem whose type is exactly that property, and
 - that theorem depends only on the axioms `propext`, `Classical.choice` and
-  `Quot.sound`. This refuses `sorryAx` and the axioms of `Trusted/External.lean`. -/
+  `Quot.sound`. This refuses `sorryAx` and the axioms of `Trusted/External.lean`;
+- each Rust citation (`leaf`, `@[rust]`, `(rust := ...)`) names a file that
+  exists in the repository, and lines that are inside that file. -/
 
 namespace TursoProtocols.Check
 open Lean Elab Command
@@ -43,5 +45,28 @@ run_cmd do
       throwError "Check: {thm} depends on the axioms {bad.toList}"
     logInfo m!"{p} is proved by {thm}"
   logInfo m!"Check: {props.size} properties, each proved with only {allowedAxioms}"
+
+/-- The repository root: the nearest directory above `dir` that holds
+`Cargo.toml` and `core/`. -/
+partial def repoRoot (dir : System.FilePath) : IO System.FilePath := do
+  if (← (dir / "Cargo.toml").pathExists) && (← (dir / "core").isDir) then return dir
+  match dir.parent with
+  | some p => if p == dir then throw (.userError "no repository root") else repoRoot p
+  | none => throw (.userError "no repository root")
+
+run_cmd do
+  let cites := Dsl.allCites (← getEnv)
+  if cites.isEmpty then throwError "Check: no Rust citations"
+  let root ← repoRoot (← IO.FS.realPath (← IO.currentDir))
+  for c in cites do
+    let some (path, a, b) := Dsl.parseCite c.loc
+      | throwError "Check: {c.decl} cites {c.loc}, which is not `path:line` or `path:start-end`"
+    let file := root / path
+    unless ← file.pathExists do
+      throwError "Check: {c.decl} cites {c.loc}, but {path} does not exist"
+    let n := (← IO.FS.lines file).size
+    unless 1 ≤ a && a ≤ b && b ≤ n do
+      throwError "Check: {c.decl} cites {c.loc}, but {path} has {n} lines"
+  logInfo m!"Check: {cites.size} Rust citations, each inside its file"
 
 end TursoProtocols.Check

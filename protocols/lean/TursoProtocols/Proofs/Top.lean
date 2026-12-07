@@ -52,4 +52,14 @@ theorem release_on_done_holds : Props.ReleaseOnDone :=
 theorem effect_bound_holds : Props.EffectBound :=
   fun _ _ _ _ _ _ _ hv hnew hl h => effect_bound hv hnew hl h
 
+theorem good_scripts_exist_holds : Props.GoodScriptsExist :=
+  ⟨[[⟨1, [], [0]⟩]], by unfold GoodScripts; decide⟩
+
+theorem valid_env_exists_holds : Props.ValidEnvExists :=
+  ⟨fun _ e => match e with
+    | .ReadDbSize => .DbSize (Aeneas.Std.U32.ofNat 1)
+    | .LoadDirtyPages => .Pages (Aeneas.Std.U32.ofNat 0)
+    | _ => .Ok,
+   fun _ e => by cases e <;> rfl⟩
+
 end TursoProtocols.Proofs

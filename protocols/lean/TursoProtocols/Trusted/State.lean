@@ -1,4 +1,5 @@
 import TursoProtocols.Extracted.Types
+import TursoProtocols.Trusted.Dsl
 
 /-! # The state of the system model
 
@@ -15,122 +16,145 @@ namespace TursoProtocols.System
 instance {ty} : Hashable (UScalar ty) := ⟨fun x => hash x.bv.toNat⟩
 instance {ty} : Repr (UScalar ty) := ⟨fun x _ => repr x.bv.toNat⟩
 
-deriving instance BEq, Hashable, Repr for IoError
-deriving instance BEq, Hashable, Repr for FrameRange
-deriving instance BEq, Hashable, Repr for Mode
-deriving instance BEq, Hashable, Repr for CommitCfg
-deriving instance BEq, Hashable, Repr for Effect
-deriving instance BEq, Hashable, Repr for EffectResult
-deriving instance BEq, Hashable, Repr for CommitError
-deriving instance BEq, Hashable, Repr for Outcome
-deriving instance BEq, Hashable, Repr for Step
-deriving instance BEq, Hashable, Repr for Phase
-deriving instance BEq, Hashable, Repr for CommitCore
-deriving instance BEq, Hashable, Repr for wal_checkpoint.CkptMode
-deriving instance BEq, Hashable, Repr for wal_checkpoint.CkptError
-deriving instance BEq, Hashable, Repr for wal_checkpoint.CkptResult
-deriving instance BEq, Hashable, Repr for wal_checkpoint.WalCkptCfg
-deriving instance BEq, Hashable, Repr for wal_checkpoint.WalCkptPhase
-deriving instance BEq, Hashable, Repr for wal_checkpoint.WalCkptEffect
-deriving instance BEq, Hashable, Repr for wal_checkpoint.WalCkptEffectResult
-deriving instance BEq, Hashable, Repr for wal_checkpoint.WalCkptStep
-deriving instance BEq, Hashable, Repr for wal_checkpoint.WalCkptCore
-deriving instance BEq, Hashable, Repr for wal_checkpoint.PagerCkptCfg
-deriving instance BEq, Hashable, Repr for wal_checkpoint.PagerCkptPhase
-deriving instance BEq, Hashable, Repr for wal_checkpoint.PagerCkptEffect
-deriving instance BEq, Hashable, Repr for wal_checkpoint.PagerCkptEffectResult
-deriving instance BEq, Hashable, Repr for wal_checkpoint.PagerCkptStep
-deriving instance BEq, Hashable, Repr for wal_checkpoint.PagerCkptCore
+/- Equality, hashing and printing for the types of the extracted cores. The
+bounded search uses them. -/
+deriving instance BEq, Hashable, Repr for
+  IoError, FrameRange, Mode, CommitCfg,
+  Effect, EffectResult, CommitError, Outcome,
+  Step, Phase, CommitCore, wal_checkpoint.CkptMode,
+  wal_checkpoint.CkptError, wal_checkpoint.CkptResult, wal_checkpoint.WalCkptCfg, wal_checkpoint.WalCkptPhase,
+  wal_checkpoint.WalCkptEffect, wal_checkpoint.WalCkptEffectResult, wal_checkpoint.WalCkptStep, wal_checkpoint.WalCkptCore,
+  wal_checkpoint.PagerCkptCfg, wal_checkpoint.PagerCkptPhase, wal_checkpoint.PagerCkptEffect, wal_checkpoint.PagerCkptEffectResult,
+  wal_checkpoint.PagerCkptStep, wal_checkpoint.PagerCkptCore
 
+/-- The number `n` as a 32-bit value (it wraps). -/
 def u32 (n : Nat) : Std.U32 := ⟨BitVec.ofNat _ n⟩
+/-- The number `n` as a 64-bit value (it wraps). -/
 def u64 (n : Nat) : Std.U64 := ⟨BitVec.ofNat _ n⟩
 
-/-- The durability of a WAL frame. `lost`: a failed writeback dropped it; the
-page cache still holds its bytes, but a crash loses them. -/
-inductive FSt | durable | volatile | lost
+/-- The durability of a WAL frame. -/
+inductive FSt
+  /-- A successful fsync covered the frame. A crash keeps it. -/
+  | durable
+  /-- The frame is in the page cache only. A crash can lose it. -/
+  | volatile
+  /-- A failed writeback dropped the frame. The page cache still holds its
+  bytes, but a crash loses them. -/
+  | lost
   deriving BEq, Hashable, Repr
 
-/-- A WAL frame. `seq` is a unique write number and `prev` is the `seq` of the
-frame before it at write time: recovery uses them as the checksum chain. -/
+/-- A WAL frame. Recovery uses `seq` and `prev` as the checksum chain. -/
 structure Frame where
+  /-- The database page that the frame holds. -/
   page : Nat
+  /-- The value of the page (the id of the transaction that wrote it). -/
   val : Nat
+  /-- The frame is the commit frame of its transaction. -/
   commit : Bool
+  /-- A unique write number. -/
   seq : Nat
+  /-- The `seq` of the frame before this one when this frame was written. -/
   prev : Nat
   st : FSt
   deriving BEq, Hashable, Repr
 
-/-- A write transaction. `spill` pages go out first as an append run (a cache
-spill); `pages` go out with the commit. Each page gets the value `id`. -/
+/-- A write transaction. Each page that it writes gets the value `id`. -/
 structure Tx where
   id : Nat
+  /-- Pages that go out first as an append run (a cache spill). -/
   spill : List Nat
+  /-- Pages that go out with the commit. -/
   pages : List Nat
   deriving BEq, Hashable, Repr
 
+/-- All the pages that the transaction writes. -/
 def Tx.writes (t : Tx) : List Nat := t.spill ++ t.pages
 
-/-- An in-flight WAL fsync. `upto`: the WAL length when it was submitted.
-`res`: none until the kernel checks the writeback error state. -/
+/-- A WAL fsync in flight. -/
 structure Op where
+  /-- The connection that submitted the fsync. -/
   owner : Nat
+  /-- The length of the WAL when the fsync was submitted. The Rust fsync
+  (`file.sync`, core/storage/wal.rs:5597) syncs the whole WAL file: it covers
+  each write that completed before it, and maybe later writes too. The model
+  covers exactly the frames below `upto` (`makeDurable`). It does not model a
+  later frame that this fsync makes durable. -/
   upto : Nat
+  /-- `none` until the kernel checks the writeback error state; then the result. -/
   res : Option Bool
   deriving BEq, Hashable, Repr
 
+/-- What a connection does now. -/
 inductive Job
+  /-- Nothing. -/
   | idle
-  /-- The connection runs a core for `tx`; `spill` when the core is the append run.
-  `waiting`: its `SyncWal` is in flight. -/
+  /-- The connection runs a commit core for `tx`. `spill`: the core writes the
+  append run. `waiting`: its `SyncWal` is in flight. -/
   | core (tx : Tx) (spill : Bool) (c : CommitCore) (waiting : Bool)
   /-- The WAL part of a checkpoint (`WalFile::checkpoint_inner`). `waiting`: its
-  `SyncWal` is in flight. `ret`: the commit core that emitted `Effect::Checkpoint`. -/
+  `SyncWal` is in flight. `ret`: the commit core that emitted
+  `Effect::Checkpoint`, if any. -/
   | wck (c : WalCkptCore) (waiting : Bool) (ret : Option (Tx × CommitCore))
-  /-- The pager tail of a checkpoint (`Pager::checkpoint`, `CheckpointPhase::Step`). -/
+  /-- The pager part of a checkpoint (`Pager::checkpoint`, `CheckpointPhase::Step`). -/
   | pck (c : PagerCkptCore) (ret : Option (Tx × CommitCore))
   deriving BEq, Hashable, Repr
 
+/-- A writer connection. -/
 structure Conn where
+  /-- The transactions that the connection still runs, in order. -/
   script : List Tx
   job : Job
-  /-- The WAL position of this connection (WalFile.max_frame). -/
+  /-- The WAL position of this connection (`WalFile.max_frame`). -/
   localMax : Std.U64
-  /-- Frames of this connection that no successful fsync covered (WalFile.dirty). -/
+  /-- The connection wrote frames that no successful fsync covered (`WalFile.dirty`). -/
   dirty : Bool
   deriving BEq, Hashable, Repr
 
 /-- The read transaction of a reader connection (`WalFile::begin_read_tx` ..
-`end_read_tx`, core/storage/wal.rs:3632-3766). -/
+`end_read_tx`). -/
+@[rust "core/storage/wal.rs:3632-3766"]
 inductive RSt
+  /-- The reader has no read transaction. -/
   | idle
   /-- The reader holds read slot `slot` in shared mode. `mark`: the read mark of
   the slot when the reader took it. `snap`: the max frame of its snapshot. -/
   | active (slot mark snap : Nat)
   deriving BEq, Hashable, Repr
 
+/-- A reader connection. -/
 structure Rdr where
-  /-- The read transactions that the reader can still start. -/
+  /-- The number of read transactions that the reader can still start. -/
   left : Nat
   st : RSt
   deriving BEq, Hashable, Repr
 
+/-- The state of the whole system: the connections, the WAL file, the database
+file and the shared WAL state. `slotR` is the reader count of `TursoRwLock`. -/
+@[rust "core/storage/wal.rs:545-716"]
 structure Sys where
+  /-- The writer connections. -/
   conns : List Conn
+  /-- The WAL file. Frame `i` (1-based) is `wal[i - 1]`. -/
   wal : List Frame
+  /-- The last frame write number. -/
   seq : Nat
+  /-- The WAL fsyncs in flight. -/
   ops : List Op
   /-- A writeback error that no fsync reported yet (Linux errseq on the shared fd). -/
   errPending : Bool
   /-- The number of I/O errors that the environment can still inject. -/
   errs : Nat
-  /-- The database file: durable value and page-cache value of each page. -/
+  /-- The durable value of each database page. -/
   dbDur : List Nat
+  /-- The page-cache value of each database page, if it differs from the durable one. -/
   dbVol : List (Option Nat)
-  /-- Shared committed max frame (WalSharedRuntime snapshot). -/
+  /-- The shared committed max frame (the `WalSharedRuntime` snapshot). -/
   maxFrame : Std.U64
+  /-- The number of WAL frames that a checkpoint copied into the database file. -/
   nbackfill : Nat
+  /-- An earlier WAL fsync failed (`sync_failed`). -/
   syncFailed : Bool
+  /-- The connection that holds the WAL write lock. -/
   writer : Option Nat
   /-- The checkpoint lock (a part of the checkpoint guard). -/
   ckptLock : Bool
@@ -140,36 +164,55 @@ structure Sys where
   marks : List Std.U32
   /-- The exclusive lock of each read slot. -/
   slotW : List Bool
-  /-- Standalone checkpoints that idle connections can still start. -/
+  /-- The number of standalone checkpoints that idle connections can still start. -/
   ckpts : Nat
-  /-- The connection that runs `step_once` now: the shared-state methods use it. -/
+  /-- The connection that runs `step_once` now. The shared-state methods use it. -/
   cur : Nat
-  /-- Transactions that wrote their commit frame, in write order. -/
+  /-- The transactions that wrote their commit frame, in write order. -/
   written : List Nat
-  /-- Transactions whose commit returned `Done`. -/
+  /-- The transactions whose commit returned `Done` (the acked commits). -/
   acked : List Nat
-  /-- The number of shared holders of each read slot (the reader count of
-  `TursoRwLock`, core/storage/wal.rs:545-716). -/
+  /-- The number of shared holders of each read slot. -/
   slotR : List Nat
   /-- The reader connections. -/
   rdrs : List Rdr
   deriving BEq, Hashable, Repr
 
-/-- Choices of the model. The defaults model Turso; the other values are the
-mutations and the candidate fixes. -/
+/-- Choices of the model. Every property in `Props.lean` uses `gateOpts`: the
+defaults with `serialSync := true`, which is Turso now. For each field:
+- `ckptMarks := true` is Turso (each failed WAL fsync calls `mark_sync_failed`,
+  core/storage/wal.rs:5586-5588); `false` is a mutation.
+- `splitCheck := true` is Turso with threads or io_uring; `false` is a variant
+  with one atomic step.
+- `serialSync := false` is Turso before the gate, which has a durability
+  counterexample (`Search/Main.lean`); `true` is Turso with the gate.
+- `restartEarly := false` is Turso; `true` is a mutation.
+
+Each WAL fsync of the model goes through `start_sync`
+(core/storage/wal.rs:5013-5036): the commit `SyncWal` calls `sync_keep_dirty`
+(core/storage/pager.rs:1460-1462) and the checkpoint `SyncWal` calls `sync`
+(wal.rs:5295-5300). `start_sync` calls `sync_wal_file` (wal.rs:5558-5608). When
+the fsync fails, two completions call `mark_sync_failed`: the one of
+`start_sync` (wal.rs:5022) and the one of `sync_wal_file` (wal.rs:5586-5588).
+Either call is enough for `ckptMarks := true`. The field cites the call in
+`sync_wal_file` because that call also runs for the fsync of `truncate_log`
+(wal.rs:5525), which does not use `start_sync`. `Opts` cites both calls,
+`sync_wal_file` and the gate (wal.rs:1596-1619). -/
+@[rust "core/storage/wal.rs:5013-5036" "core/storage/wal.rs:5022" "core/storage/wal.rs:5558-5608"
+  "core/storage/wal.rs:1596-1619"]
 structure Opts where
-  /-- The completion of a failed checkpoint WAL fsync calls `mark_sync_failed`
-  (`start_sync`, core/storage/wal.rs:5013-5036, the call at :5022). -/
+  /-- The completion of a failed checkpoint WAL fsync calls `mark_sync_failed`. -/
   ckptMarks : Bool := true
   /-- The kernel error check and the completion callback are separate steps
   (two threads, or io_uring). With false, they are one atomic step. -/
   splitCheck : Bool := true
-  /-- The fix: a process-wide WAL fsync gate. One WAL fsync (commit or
-  checkpoint) holds the gate at a time; waiters take it in any order. The fsync
-  checks `sync_failed` when it takes the gate and is refused (Err) when it is
-  set. A failed fsync sets `sync_failed`. The completion releases the gate.
-  Taking the gate and the kernel check are one step: between the two, no other
-  WAL fsync can run and nothing sets `sync_failed`. -/
+  /-- The WAL fsync gate (`sync_wal_file`, core/storage/wal.rs:5558-5608). One
+  WAL fsync (commit or
+  checkpoint) holds the gate at a time. Waiters take it in any order. The fsync
+  checks `sync_failed` when it takes the gate, and the gate refuses it (Err)
+  when `sync_failed` is set. A failed fsync sets `sync_failed`. The completion
+  releases the gate. Taking the gate and the kernel check are one step: between
+  the two, no other WAL fsync can run and nothing sets `sync_failed`. -/
   serialSync : Bool := false
   /-- The mutation: when the WAL checkpoint core ends with the restart slots
   held, the shell restarts the WAL (and truncates the file for TRUNCATE) at once,
@@ -177,12 +220,15 @@ structure Opts where
   restartEarly : Bool := false
   deriving BEq, Hashable, Repr
 
+/-- The list `l` with `f` applied to element `i`. -/
 def setAt {α} (l : List α) (i : Nat) (f : α → α) : List α :=
   l.modify i f
 
+/-- Writer connection `i`. -/
 def Sys.conn (s : Sys) (i : Nat) : Conn :=
   s.conns.getD i ⟨[], .idle, ⟨0⟩, false⟩
 
+/-- The state `s` with `f` applied to writer connection `i`. -/
 def Sys.updConn (s : Sys) (i : Nat) (f : Conn → Conn) : Sys :=
   { s with conns := setAt s.conns i f }
 
@@ -199,6 +245,7 @@ structure CkSh where
   slotW : List Bool
   slotR : List Nat
 
+/-- The checkpoint part of `s`. -/
 def Sys.ck (s : Sys) : CkSh :=
   ⟨s.maxFrame, s.nbackfill, s.writer, s.ckptLock, s.ckW, s.marks, s.slotW, s.slotR⟩
 
@@ -207,8 +254,10 @@ def Sys.setCk (s : Sys) (c : CkSh) : Sys :=
   { s with maxFrame := c.maxFrame, nbackfill := c.nbackfill, ckptLock := c.ckptLock,
            ckW := c.ckW, marks := c.marks, slotW := c.slotW, slotR := c.slotR }
 
+/-- Reader connection `r`. -/
 def Sys.rdr (s : Sys) (r : Nat) : Rdr := s.rdrs.getD r ⟨0, .idle⟩
 
+/-- The state `s` with `f` applied to reader connection `r`. -/
 def Sys.updRdr (s : Sys) (r : Nat) (f : Rdr → Rdr) : Sys :=
   { s with rdrs := setAt s.rdrs r f }
 

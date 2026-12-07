@@ -7,7 +7,7 @@ package turso_protocols
 
 @[default_target] lean_lib TursoProtocols where
   roots := #[`TursoProtocols.Extracted.Types, `TursoProtocols.Extracted.Funs,
-    `TursoProtocols.Trusted.External, `TursoProtocols.Trusted.State, `TursoProtocols.Trusted.Leaves,
+    `TursoProtocols.Trusted.External, `TursoProtocols.Trusted.Dsl, `TursoProtocols.Trusted.DslTest, `TursoProtocols.Trusted.State, `TursoProtocols.Trusted.Leaves,
     `TursoProtocols.Trusted.Model, `TursoProtocols.Trusted.Props,
     `TursoProtocols.Trusted.CommitEnv, `TursoProtocols.Proofs.Steps, `TursoProtocols.Proofs.Theorems,
     `TursoProtocols.Proofs.System.RecoveryScan, `TursoProtocols.Proofs.System.Durability,

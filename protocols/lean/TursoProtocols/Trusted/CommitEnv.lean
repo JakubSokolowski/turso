@@ -26,14 +26,27 @@ inductive Call where
 
 /-- The shared WAL state. The oracle fields are free in every theorem. -/
 structure St where
+  /-- The WAL header was written. -/
   initialized : Bool
+  /-- The WAL position of the connection. -/
   localMax : Std.U64
+  /-- The WAL has frames that no successful fsync covered. -/
   dirty : Bool
+  /-- An earlier WAL fsync failed. -/
   syncFailed : Bool
+  /-- The oracle of `should_checkpoint`. -/
   ckpt : Std.U32 → Bool
+  /-- The calls that the core made, in order. -/
   log : List Call
 
-/-- Each method is a pure function of `St` and records its changes in `log`. -/
+/-- Each method is a pure function of `St` and records its changes in `log`.
+This is not the `WalCommitShared` of the system model (`System.inst` in
+`Leaves.lean`), and no theorem connects the two. There, `wal_initialized` is
+always `true` because the system model has no WAL header (Model.lean, "Not
+modeled"), and `local_max_frame` is the position of the current connection,
+which `publish_frames` moves. Here both are free fields of `St`, so the
+properties of this file hold for each start value of them, and
+`publish_frames` only records the call. -/
 def inst : WalCommitShared St where
   wal_initialized s := ok (s.initialized, s)
   mark_initialized s := ok { s with initialized := true, log := s.log ++ [.markInitialized] }
@@ -92,6 +105,10 @@ def durStep (x : Bool × Bool) : Call → Bool × Bool
   | .publishFrames _ | .publishCommit => (x.1 || x.2, x.2)
   | _ => x
 
+/-- `durStep` over the log `l`, from `pending = d0`. It ignores `WriteHeader`
+and `SyncHeader`: the WAL header holds no frame, and `DurabilityOrder` is about
+the frames and the commit that the core publishes. `SyncFailedNoSync` covers
+`SyncHeader`. -/
 def durOrder (d0 : Bool) (l : List Call) : Bool × Bool := l.foldl durStep (false, d0)
 
 /-- A WAL or header sync, or a publish. -/
@@ -109,5 +126,23 @@ def errNC : Call → Bool
 def isEffect : Call → Bool
   | .effect _ _ => true
   | _ => false
+
+/-! ## Names for the properties -/
+
+/-- An environment: the result of each effect, given the log so far. -/
+abbrev Env := List Call → Effect → EffectResult
+
+/-- The environment gives only results that `step_once` accepts. -/
+abbrev ValidEnv (env : List Call → Effect → EffectResult) : Prop := ∀ l e, valid e (env l e) = true
+
+/-- The run with fuel `n` from core `c0` and state `s0` ends with the step `t`
+in the state `s'`. -/
+abbrev Ends (env : List Call → Effect → EffectResult) (n : Nat) (c0 : CommitCore) (s0 : St)
+    (t : Step) (s' : St) : Prop :=
+  run env n c0 s0 = .ok (some t, s')
+
+/-- In the log `l`, the core published frames or the commit while a frame write
+(or a dirty WAL at the start, `d0`) had no successful `SyncWal` after it. -/
+abbrev publishedUnsynced (d0 : Bool) (l : List Call) : Bool := (durOrder d0 l).1
 
 end TursoProtocols.CommitEnv

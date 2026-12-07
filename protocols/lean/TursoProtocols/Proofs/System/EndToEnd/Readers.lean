@@ -50,7 +50,7 @@ theorem reader_safe {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads :
     {s : Sys} (hgd : GoodScripts scripts) (h : Reach scripts pages errs ckpts reads s)
     {r k m sn : Nat} (hst : (s.rdr r).st = .active k m sn) (hk : k ≠ 0) :
     (s.marks.getD k wal_read.READMARK_NOT_USED).val = m ∧ s.nbackfill ≤ m ∧
-    (∃ B kd j, kd ≤ j ∧ j ≤ m ∧
+    (∃ B kd j, ids B <+: s.written ∧ (∀ t ∈ B, InS scripts t) ∧ kd ≤ j ∧ j ≤ m ∧
       s.dbDur = applyC ((s.wal.take kd).map cnt) (applyTxs (List.replicate pages 0) B) ∧
       merge s.dbDur s.dbVol = applyC ((s.wal.take j).map cnt) (applyTxs (List.replicate pages 0) B)) ∧
     ∀ i c w ret, (s.conn i).job = .wck c w ret → c.phase ≠ .Start →
@@ -65,7 +65,12 @@ theorem reader_safe {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads :
   have hjm : j ≤ m := hm ▸ d3.2 k hk1 h5
   have htake : ∀ x ≤ mf s, (flat P).take x = (s.wal.take x).map cnt := fun x hx => by
     rw [← hG.shape, ← List.map_take, List.take_take, Nat.min_eq_left hx]
-  refine ⟨hm, by omega, ⟨B, kd, j, d2, hjm, ?_, ?_⟩, fun i c w ret hj hp => ?_⟩
+  have hwB : ids B <+: s.written := by
+    have hw := hG.wr
+    simp only [ids, List.map_append] at hw ⊢
+    exact (List.prefix_append _ _).trans hw
+  refine ⟨hm, by omega, ⟨B, kd, j, hwB, fun t ht => hG.pin t (List.mem_append_left _ ht), d2, hjm,
+    ?_, ?_⟩, fun i c w ret hj hp => ?_⟩
   · rw [d4, htake kd (by have := d3.1; omega)]
   · rw [d5, htake j d3.1]
   · have hi : i < s.conns.length := conn_job_of_ne_idle (by rw [hj]; simp)

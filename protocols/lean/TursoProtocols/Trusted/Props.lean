@@ -1,11 +1,13 @@
 import TursoProtocols.Trusted.Model
+import TursoProtocols.Trusted.CommitEnv
 
 /-! # The properties that the proofs prove
 
 Each property is a closed `Prop` over the names of `Extracted/` and `Trusted/`
-only. `Proofs/Top.lean` proves each one, and `Check.lean` prints the axioms of
-each proof. To trust the result, read this file, `Trusted/Model.lean`,
-`Trusted/Leaves.lean`, `Trusted/State.lean` and `Trusted/External.lean`. -/
+only. `Proofs/Top.lean` proves each one, and `Check.lean` fails the build
+unless each proof uses only the standard axioms. Put only properties in this
+namespace: `Check.lean` refuses any other constant. To trust the result, read
+this file and the other files of `Trusted/`. -/
 
 open Aeneas Aeneas.Std
 open turso_protocols
@@ -103,5 +105,79 @@ def View0Stable : Prop :=
     (s.rdr r).st = .active 0 m sn →
     Relation.ReflTransGen (StepA r 0 m) s s' →
     (s'.rdr r).st = .active 0 m sn ∧ merge s'.dbDur s'.dbVol = merge s.dbDur s.dbVol
+
+/-! ## The WAL commit core alone
+
+In each property below, `env l e` is the result that the shell gives for the
+effect `e` when `l` is the call log so far. `env` gives only results that
+`step_once` accepts (`CommitEnv.valid`), and the run starts from a fresh core
+and an empty log. -/
+
+open turso_protocols.wal_commit in
+/-- Durability order: with `sync_full` in commit mode, the core never publishes
+frames or the commit while a frame write, or a dirty WAL at the start, is not
+synced. -/
+def DurabilityOrder : Prop :=
+  ∀ (env : List CommitEnv.Call → Effect → EffectResult) (cfg : CommitCfg) (c0 : CommitCore)
+    (s0 s' : CommitEnv.St) (n : Nat) (t : Step),
+    (∀ l e, CommitEnv.valid e (env l e) = true) →
+    cfg.mode = .Commit → cfg.sync_full = true → CommitCore.new cfg = .ok c0 → s0.log = [] →
+    CommitEnv.run env n c0 s0 = .ok (some t, s') →
+    (CommitEnv.durOrder s0.dirty s'.log).1 = false
+
+open turso_protocols.wal_commit in
+/-- fsyncgate: with `sync_full` in commit mode, when an earlier WAL sync failed,
+the core does not sync again and does not publish. -/
+def SyncFailedNoSync : Prop :=
+  ∀ (env : List CommitEnv.Call → Effect → EffectResult) (cfg : CommitCfg) (c0 : CommitCore)
+    (s0 s' : CommitEnv.St) (n : Nat) (t : Step),
+    (∀ l e, CommitEnv.valid e (env l e) = true) →
+    cfg.mode = .Commit → cfg.sync_full = true → s0.syncFailed = true →
+    CommitCore.new cfg = .ok c0 → s0.log = [] →
+    CommitEnv.run env n c0 s0 = .ok (some t, s') →
+    ∀ x ∈ s'.log, CommitEnv.syncOrPub x = false
+
+open turso_protocols.wal_commit in
+/-- An error result of an effect other than `Checkpoint` makes the run end with
+`Failed`. -/
+def ErrFails : Prop :=
+  ∀ (env : List CommitEnv.Call → Effect → EffectResult) (cfg : CommitCfg) (c0 : CommitCore)
+    (s0 s' : CommitEnv.St) (n : Nat) (t : Step),
+    (∀ l e, CommitEnv.valid e (env l e) = true) →
+    CommitCore.new cfg = .ok c0 → s0.log = [] →
+    CommitEnv.run env n c0 s0 = .ok (some t, s') →
+    (∃ x ∈ s'.log, CommitEnv.errNC x = true) →
+    ∃ e, t = .Failed e
+
+open turso_protocols.wal_commit in
+/-- In append mode, the core does not publish the commit, and a run that ends
+with `Done` gives `Appended`. -/
+def AppendNoCommit : Prop :=
+  ∀ (env : List CommitEnv.Call → Effect → EffectResult) (cfg : CommitCfg) (c0 : CommitCore)
+    (s0 s' : CommitEnv.St) (n : Nat) (t : Step),
+    (∀ l e, CommitEnv.valid e (env l e) = true) →
+    cfg.mode = .Append → CommitCore.new cfg = .ok c0 → s0.log = [] →
+    CommitEnv.run env n c0 s0 = .ok (some t, s') →
+    CommitEnv.Call.publishCommit ∉ s'.log ∧ ∀ o, t = .Done o → o = .Appended
+
+open turso_protocols.wal_commit in
+/-- With `release_locks`, a run that ends with `Done` releases the locks. -/
+def ReleaseOnDone : Prop :=
+  ∀ (env : List CommitEnv.Call → Effect → EffectResult) (cfg : CommitCfg) (c0 : CommitCore)
+    (s0 s' : CommitEnv.St) (n : Nat) (t : Step) (o : Outcome),
+    (∀ l e, CommitEnv.valid e (env l e) = true) →
+    cfg.release_locks = true → CommitCore.new cfg = .ok c0 → s0.log = [] →
+    CommitEnv.run env n c0 s0 = .ok (some t, s') → t = .Done o →
+    CommitEnv.Call.releaseLocks ∈ s'.log
+
+open turso_protocols.wal_commit in
+/-- Every run that ends emits at most 8 effects. -/
+def EffectBound : Prop :=
+  ∀ (env : List CommitEnv.Call → Effect → EffectResult) (cfg : CommitCfg) (c0 : CommitCore)
+    (s0 s' : CommitEnv.St) (n : Nat) (t : Step),
+    (∀ l e, CommitEnv.valid e (env l e) = true) →
+    CommitCore.new cfg = .ok c0 → s0.log = [] →
+    CommitEnv.run env n c0 s0 = .ok (some t, s') →
+    s'.log.countP CommitEnv.isEffect ≤ 8
 
 end TursoProtocols.Props

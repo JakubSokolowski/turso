@@ -3,9 +3,15 @@ import TursoProtocols.Extracted.Funs
 open Aeneas Aeneas.Std Result ControlFlow
 open turso_protocols turso_protocols.wal_commit
 
-namespace TursoProtocols.Proofs
+/-! # The environment of the WAL commit core
 
-/-! # Model of the shared WAL state -/
+The shared WAL state as a pure structure, the driver that runs the extracted
+core against an environment, and the observers of the call log that
+`Trusted/Props.lean` uses. -/
+
+namespace TursoProtocols.CommitEnv
+
+/-! ## Model of the shared WAL state -/
 
 /-- A call that the core made on the shared WAL state. -/
 inductive Call where
@@ -41,7 +47,7 @@ def inst : WalCommitShared St where
   sync_failed s := ok (s.syncFailed, s)
   mark_sync_failed s := ok { s with syncFailed := true, log := s.log ++ [.markSyncFailed] }
 
-/-! # Driver -/
+/-! ## Driver -/
 
 /-- The results that the shell can give for an effect. Any other result hits a
 `panic!` arm of `step_once`. -/
@@ -75,4 +81,33 @@ def run (env : List Call → Effect → EffectResult) :
         run env n c2 { s1 with log := s1.log ++ [.effect e r] }
     | t => ok (some t, s1)
 
-end TursoProtocols.Proofs
+/-! ## Observers of the call log -/
+
+/-- The state `(bad, pending)` after a call. `pending` is true while a frame
+write (or a dirty WAL at the start) has no successful `SyncWal` after it. `bad`
+becomes true when the core publishes frames or the commit while `pending` is true. -/
+def durStep (x : Bool × Bool) : Call → Bool × Bool
+  | .effect (.WriteFrames _ _) _ => (x.1, true)
+  | .effect .SyncWal .Ok => (x.1, false)
+  | .publishFrames _ | .publishCommit => (x.1 || x.2, x.2)
+  | _ => x
+
+def durOrder (d0 : Bool) (l : List Call) : Bool × Bool := l.foldl durStep (false, d0)
+
+/-- A WAL or header sync, or a publish. -/
+def syncOrPub : Call → Bool
+  | .effect .SyncWal _ | .effect .SyncHeader _ | .publishFrames _ | .publishCommit => true
+  | _ => false
+
+/-- An error result of an effect other than `Checkpoint`. -/
+def errNC : Call → Bool
+  | .effect .Checkpoint _ => false
+  | .effect _ (.Err _) => true
+  | _ => false
+
+/-- An effect that the shell ran. -/
+def isEffect : Call → Bool
+  | .effect _ _ => true
+  | _ => false
+
+end TursoProtocols.CommitEnv

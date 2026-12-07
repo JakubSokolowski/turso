@@ -2,7 +2,7 @@
 
 These proofs are about `CommitCore` in `protocols/src/wal_commit.rs`. Aeneas translates the Rust code to Lean.
 
-`TursoProtocols/Proofs/Theorems.lean` proves these properties for each run that a shell gives valid effect results:
+`Trusted/Props.lean` states these properties for each run that a shell gives valid effect results, and `Proofs/Theorems.lean` proves them:
 
 1. `durability_order`: with `sync_full`, the core does not publish frames or the commit before a successful WAL sync.
 2. `sync_failed_no_sync`: with `sync_full`, after a failed sync the core does not sync again and does not publish.
@@ -20,7 +20,7 @@ The directories of `TursoProtocols/`:
 | `Extracted/` | yes | `extract.sh` (Aeneas) | nothing; do not edit, run `extract.sh` again |
 | `Trusted/` | yes | people | each leaf against the Rust code that it cites; `Props.lean` states the results |
 | `Proofs/` | no | people or agents | nothing; Lean checks it |
-| `Check.lean` | no | people | `extraTheorems`, the list of top theorems that do not prove a `Props` definition |
+| `Check.lean` | no | people | nothing per property; it finds each `Props` definition itself |
 | `Search/` | no | people or agents | nothing for the proofs; `lake exe wal_search` runs the bounded search |
 
 To check the proofs, run `lake build` in `protocols/lean`. The build fails unless each `Prop` definition in `Props.lean` has a proof that uses only `propext`, `Classical.choice` and `Quot.sound` (`Check.lean`, CI: `.github/workflows/lean-proofs.yml`).

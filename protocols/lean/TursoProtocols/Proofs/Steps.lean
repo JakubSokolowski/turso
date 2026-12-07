@@ -1,8 +1,8 @@
-import TursoProtocols.Proofs.WalCommit
+import TursoProtocols.Trusted.CommitEnv
 import Mathlib.Logic.Relation
 
 open Aeneas Aeneas.Std Result ControlFlow
-open turso_protocols turso_protocols.wal_commit
+open turso_protocols turso_protocols.wal_commit TursoProtocols.CommitEnv
 
 namespace TursoProtocols.Proofs
 

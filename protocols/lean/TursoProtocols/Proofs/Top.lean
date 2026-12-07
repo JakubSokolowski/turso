@@ -1,5 +1,6 @@
 import TursoProtocols.Trusted.Props
 import TursoProtocols.Proofs.System.EndToEnd.View
+import TursoProtocols.Proofs.Theorems
 
 /-! # The proofs of the properties in `Trusted/Props.lean`
 
@@ -32,5 +33,23 @@ theorem view_stable_holds : Props.ViewStable :=
 
 theorem view0_stable_holds : Props.View0Stable :=
   fun _ _ _ _ _ _ _ _ _ _ hgd h hst hseg => view0_stable hgd h hst hseg
+
+theorem durability_order_holds : Props.DurabilityOrder :=
+  fun _ _ _ _ _ _ _ hv hm hs hnew hl h => durability_order hv hm hs hnew hl h
+
+theorem sync_failed_no_sync_holds : Props.SyncFailedNoSync :=
+  fun _ _ _ _ _ _ _ hv hm hs hf hnew hl h => sync_failed_no_sync hv hm hs hf hnew hl h
+
+theorem err_fails_holds : Props.ErrFails :=
+  fun _ _ _ _ _ _ _ hv hnew hl h he => err_fails hv hnew hl h he
+
+theorem append_no_commit_holds : Props.AppendNoCommit :=
+  fun _ _ _ _ _ _ _ hv hm hnew hl h => append_no_commit hv hm hnew hl h
+
+theorem release_on_done_holds : Props.ReleaseOnDone :=
+  fun _ _ _ _ _ _ _ o hv hr hnew hl h ho => release_on_done hv hr hnew hl h o ho
+
+theorem effect_bound_holds : Props.EffectBound :=
+  fun _ _ _ _ _ _ _ hv hnew hl h => effect_bound hv hnew hl h
 
 end TursoProtocols.Proofs

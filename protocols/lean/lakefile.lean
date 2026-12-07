@@ -9,7 +9,7 @@ package turso_protocols
   roots := #[`TursoProtocols.Extracted.Types, `TursoProtocols.Extracted.Funs,
     `TursoProtocols.Trusted.External, `TursoProtocols.Trusted.State, `TursoProtocols.Trusted.Leaves,
     `TursoProtocols.Trusted.Model, `TursoProtocols.Trusted.Props,
-    `TursoProtocols.Proofs.WalCommit, `TursoProtocols.Proofs.Steps, `TursoProtocols.Proofs.Theorems,
+    `TursoProtocols.Trusted.CommitEnv, `TursoProtocols.Proofs.Steps, `TursoProtocols.Proofs.Theorems,
     `TursoProtocols.Proofs.System.RecoveryScan, `TursoProtocols.Proofs.System.Durability,
     `TursoProtocols.Proofs.System.EndToEnd, `TursoProtocols.Proofs.System.EndToEnd.Readers,
     `TursoProtocols.Proofs.System.EndToEnd.View, `TursoProtocols.Proofs.Top, `TursoProtocols.Check]

@@ -1,7 +1,7 @@
 import TursoProtocols.Proofs.Steps
 
 open Aeneas Aeneas.Std Result ControlFlow
-open turso_protocols turso_protocols.wal_commit
+open turso_protocols turso_protocols.wal_commit TursoProtocols.CommitEnv
 
 namespace TursoProtocols.Proofs
 
@@ -29,17 +29,6 @@ theorem run_final (I : CommitCore → St → Prop)
   exact ⟨c1, hinv.1, hinv.2.2, he, hinv.2.1, hp⟩
 
 /-! # 1. Durability order -/
-
-/-- The state `(bad, pending)` after a call. `pending` is true while a frame
-write (or a dirty WAL at the start) has no successful `SyncWal` after it. `bad`
-becomes true when the core publishes frames or the commit while `pending` is true. -/
-def durStep (x : Bool × Bool) : Call → Bool × Bool
-  | .effect (.WriteFrames _ _) _ => (x.1, true)
-  | .effect .SyncWal .Ok => (x.1, false)
-  | .publishFrames _ | .publishCommit => (x.1 || x.2, x.2)
-  | _ => x
-
-def durOrder (d0 : Bool) (l : List Call) : Bool × Bool := l.foldl durStep (false, d0)
 
 def pubPhase : Phase → Bool
   | .PublishFrames | .PublishCommit => true
@@ -70,10 +59,6 @@ theorem durability_order {env : List Call → Effect → EffectResult}
 
 /-! # 2. No sync and no publish after a failed sync (fsyncgate) -/
 
-def syncOrPub : Call → Bool
-  | .effect .SyncWal _ | .effect .SyncHeader _ | .publishFrames _ | .publishCommit => true
-  | _ => false
-
 def I2 (c : CommitCore) (s : St) : Prop :=
   c.cfg.mode = .Commit → c.cfg.sync_full = true →
     s.syncFailed = true ∧ (∀ x ∈ s.log, syncOrPub x = false) ∧
@@ -100,11 +85,6 @@ theorem sync_failed_no_sync {env : List Call → Effect → EffectResult}
   exact (hi (hc ▸ hm) (hc ▸ hs)).2.1
 
 /-! # 3. An error result fails the commit, except for `Checkpoint` -/
-
-def errNC : Call → Bool
-  | .effect .Checkpoint _ => false
-  | .effect _ (.Err _) => true
-  | _ => false
 
 def isFailed : Phase → Bool
   | .Failed _ => true
@@ -189,10 +169,6 @@ theorem release_on_done {env : List Call → Effect → EffectResult}
   exact hi (hc ▸ hr) (by simp [hp, postRelease, termPhase])
 
 /-! # 6. Bound on the number of effects -/
-
-def isEffect : Call → Bool
-  | .effect _ _ => true
-  | _ => false
 
 /-- The most effects that a phase can still emit. -/
 def budget : Mode → Phase → Nat

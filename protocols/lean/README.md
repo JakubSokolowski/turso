@@ -20,7 +20,7 @@ The directories of `TursoProtocols/`:
 | `Extracted/` | yes | `extract.sh` (Aeneas) | nothing; do not edit, run `extract.sh` again |
 | `Trusted/` | yes | people | each leaf against the Rust code that it cites; `Props.lean` states the results |
 | `Proofs/` | no | people or agents | nothing; Lean checks it |
-| `Check.lean` | no | people | its output in `lake build`: only `propext`, `Classical.choice`, `Quot.sound` |
+| `Check.lean` | no | people | `extraTheorems`, the list of top theorems that do not prove a `Props` definition |
 | `Search/` | no | people or agents | nothing for the proofs; `lake exe wal_search` runs the bounded search |
 
-To check the proofs, run `lake build` in `protocols/lean`.
+To check the proofs, run `lake build` in `protocols/lean`. The build fails unless each `Prop` definition in `Props.lean` has a proof that uses only `propext`, `Classical.choice` and `Quot.sound` (`Check.lean`, CI: `.github/workflows/lean-proofs.yml`).

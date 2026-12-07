@@ -144,4 +144,55 @@ theorem reader_pinned {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads
   exact ⟨fun h0 => (hok'.2.1 h0).symm.trans (hok.2.1 h0),
     fun h0 => (hok'.2.2 h0).trans (hok.2.2 h0).symm⟩
 
+/-- The pager checkpoint core emits `TruncateWal` only in phase `TruncateWal`. -/
+theorem pck_emit_truncWal {c c' : wal_checkpoint.PagerCkptCore} {sh k : CkSh}
+    (h : wal_checkpoint.PagerCkptCore.step_once pagerCkInst c sh =
+      ok (some (.Emit .TruncateWal), c', k)) :
+    c.phase = .TruncateWal := by
+  rcases c with ⟨ph, cfg, w, r⟩
+  cases ph <;> try rfl
+  all_goals
+    rcases w with ⟨wm, tot, bf, rh, gh⟩
+    rcases r with _ | ⟨_ | _⟩ <;> cases rh <;> cases gh <;>
+    simp [wal_checkpoint.PagerCkptCore.step_once, wal_checkpoint.PagerCkptCore.emit,
+      wal_checkpoint.PagerCkptCore.take_result, wal_checkpoint.PagerCkptCore.fail_with,
+      wal_checkpoint.PagerCkptCore.after_publish, core.option.Option.take,
+      core.option.Option.expect, is_truncate_eq, restarts_log_eq, pagerCkInst, massert,
+      wal_checkpoint.PagerCkptCore.finish_restart, wal_checkpoint.finish_restart, restartInst] at h <;>
+    split_ifs at h <;> simp_all
+
+/-- At a reachable state, no WAL fsync is in flight when the pager checkpoint
+core of connection `i` emits `TruncateWal`: that core holds the restart, so it
+holds the guard and keeps out the writer; the owner of an fsync is the writer
+or a WAL checkpoint core that holds the guard. -/
+theorem truncate_no_fsync {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads : List Nat}
+    {s : Sys} (hgd : GoodScripts scripts) (h : Reach scripts pages errs ckpts reads s)
+    {i : Nat} {c c' : wal_checkpoint.PagerCkptCore} {ret : Option (Tx × wal_commit.CommitCore)}
+    {k : CkSh} (hj : (s.conn i).job = .pck c ret)
+    (he : wal_checkpoint.PagerCkptCore.step_once pagerCkInst c s.ck =
+      ok (some (.Emit .TruncateWal), c', k)) :
+    s.ops = [] := by
+  obtain ⟨B, g, P, hG⟩ := G_reach (step_keeps hgd) h
+  have hp := pck_emit_truncWal he
+  have hi : i < s.conns.length := conn_job_of_ne_idle (by rw [hj]; simp)
+  obtain ⟨k0, j0, -, -, -, -, -, d6⟩ := hG.db
+  have hinv : PckInv s k0 j0 c := by have := d6 i hi; rw [hj] at this; exact this
+  have hgh := pckInv_guard hinv (by rw [hp]; simp) (by rw [hp]; simp)
+  obtain ⟨-, -, -, b4, -, -, -, b8⟩ := hinv.2.2.2.2.2 hgh
+  have hcw := (b4 (b8 hp)).2.1
+  have hwn := (hG.guard.ckw hcw).2
+  refine List.eq_nil_iff_forall_not_mem.2 fun op hop => ?_
+  obtain ⟨ho, hb⟩ := hG.ops.2 op hop
+  rcases hb with ⟨hw, -⟩ | ⟨-, cw, retw, hjw⟩
+  · rw [hwn] at hw; cases hw
+  · have hwi := d6 op.owner ho
+    rw [hjw] at hwi
+    obtain ⟨-, -, -, -, -, a6, -, a8⟩ := hwi
+    have hgw : guardOf (s.conn op.owner).job = true := by
+      rw [hjw]; exact (a8 (by rw [(a6 rfl).1]; simp)).1
+    have hgi : guardOf (s.conn i).job = true := by rw [hj]; exact hgh
+    have heq := hG.guard.one _ ho _ hi hgw hgi
+    rw [heq, hj] at hjw
+    cases hjw
+
 end TursoProtocols.System.EndToEnd

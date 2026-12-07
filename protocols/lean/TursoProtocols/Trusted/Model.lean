@@ -256,10 +256,8 @@ leaf pckStep (rust := "core/storage/pager.rs:5198-5231")
       (if s'.errs > 0 then .ckDb i false ⟶ set errS (completeP c' .Err) else no_step)
   | .ok (some (.Emit .TruncateWal), c', k) =>
     -- `checkpoint_truncate_wal_file`: truncate the WAL file to 0 and sync it.
-    -- `ops` stays: by `OpsOk` (Proofs/System/EndToEnd/Base.lean) an fsync in
-    -- flight belongs to the writer or to a WAL checkpoint core that waits, and
-    -- this TRUNCATE checkpoint holds the guard and the write lock. No proof
-    -- shows that `ops` is empty here.
+    -- `ops` stays: the property `TruncateNoFsyncInFlight` (Props.lean) proves
+    -- that `ops` is empty here.
     .pck i "TruncateWal" ⟶ set { s.setCk k with wal := [] } (completeP c' .Ok)
   | .ok (some (.Emit e), c', k) =>
     -- `TruncateDb`: the database file has a fixed size in the model.

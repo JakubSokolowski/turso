@@ -161,11 +161,35 @@ property View0Stable (rust := "protocols/src/wal_read.rs:66" "protocols/src/wal_
     s'.readerState r = .active 0 m sn
     s'.dbFile = s.dbFile
 
+/-- When the pager checkpoint core of connection `i` emits `TruncateWal`, no WAL
+fsync is in flight. That step of `pckStep` (Model.lean) sets `wal := []` and
+keeps `ops`, so this property is necessary: else an fsync that started before
+the truncate could mark frames of the new WAL as durable. In Rust, the TRUNCATE
+checkpoint holds the checkpoint lock, read slot 0 exclusively and the write
+lock (`acquire_checkpoint_guard`). A committing writer holds the write lock
+until its WAL fsync ends (`Effect::SyncWal`, `submitted_sync`). A statement
+reset waits for its pending I/O before the rollback. The model does not include
+one Rust case: an fsync that the backend runs after `file.sync` returned an
+error (core/storage/wal.rs:5597-5605), which is a submit error. -/
+property TruncateNoFsyncInFlight (rust := "core/storage/wal.rs:1400-1419"
+    "core/storage/pager.rs:1460-1462" "core/storage/pager.rs:1495-1501"
+    "core/statement.rs:1771-1784")
+    (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat)
+    (s : Sys) (i : Nat) (c c' : wal_checkpoint.PagerCkptCore)
+    (ret : Option (Tx × wal_commit.CommitCore)) (k : CkSh)
+  requires
+    GoodScripts scripts
+    Reach scripts pages errs ckpts reads s
+    (s.conn i).job = .pck c ret
+    wal_checkpoint.PagerCkptCore.step_once pagerCkInst c s.ck = .ok (some (.Emit .TruncateWal), c', k)
+  ensures
+    s.ops = []
+
 /-- A witness for the system properties: some scripts with at least one
 transaction meet `GoodScripts`. So
 the `requires` line `GoodScripts scripts` does not make the system properties
 true only because nothing meets it. (This property, `ValidEnvExists`,
-`AckReachable` and `Reader0CommitReachable` make the count 18, not 14.) -/
+`AckReachable` and `Reader0CommitReachable` make the count 19, not 15.) -/
 property GoodScriptsExist
   ensures
     ∃ scripts : List (List Tx), (∃ l ∈ scripts, l ≠ []) ∧ GoodScripts scripts

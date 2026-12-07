@@ -35,6 +35,9 @@ theorem view_stable_holds : Props.ViewStable :=
 theorem view0_stable_holds : Props.View0Stable :=
   fun _ _ _ _ _ _ _ _ _ _ hgd h hst hseg => view0_stable hgd h hst hseg
 
+theorem truncate_no_fsync_in_flight_holds : Props.TruncateNoFsyncInFlight :=
+  fun _ _ _ _ _ _ _ _ _ _ _ hgd h hj he => truncate_no_fsync hgd h hj he
+
 theorem durability_order_holds : Props.DurabilityOrder :=
   fun _ _ _ _ _ _ _ hv hm hs hnew hl h => durability_order hv hm hs hnew hl h
 

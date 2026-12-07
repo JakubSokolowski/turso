@@ -283,7 +283,7 @@ property Reader0BackfillReachable (rust := "protocols/src/wal_read.rs:66")
       GoodScripts scripts ∧ Reach scripts pages errs ckpts reads s ∧
       s.readerState r = .active 0 m sn ∧ 0 < s.nbackfill
 
-/-! ## No silent `complete` failure -/
+/-! ## No silent `complete` failure and more witnesses -/
 
 /-- `complete`, `completeW`, `completeP` and `ckptEnd` (Model.lean) map a
 failure of the extracted `complete` to a `Failed` core, with no `panic` label.
@@ -312,6 +312,26 @@ property CompleteOk (rust := "protocols/src/wal_commit.rs:392-398")
       c'.result = none
     ∀ c w tx core, (s.conn i).job = .wck c w (some (tx, core)) → core.result = none
     ∀ c tx core, (s.conn i).job = .pck c (some (tx, core)) → core.result = none
+
+/-- A witness for the reader properties across a restart attempt: while a
+reader stays active, a connection starts a RESTART checkpoint, and that
+checkpoint ends (blocked or done) while the reader is still active. -/
+property ReaderRestartReachable
+  ensures
+    ∃ (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat) (s s1 s2 : Sys)
+      (r k m sn i : Nat) (c : wal_checkpoint.WalCkptCore) (w : Bool)
+      (ret : Option (Tx × wal_commit.CommitCore)),
+      GoodScripts scripts ∧ Reach scripts pages errs ckpts reads s ∧
+      s.readerState r = .active k m sn ∧ ActiveRun r k m s s1 ∧
+      (s1.conn i).job = .wck c w ret ∧ c.cfg.mode = .Restart ∧
+      ActiveRun r k m s1 s2 ∧ (s2.conn i).job = .idle
+
+/-- A witness for the spill path: a transaction with spill pages is acked. -/
+property SpillAckReachable
+  ensures
+    ∃ (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat) (s : Sys) (t : Tx),
+      GoodScripts scripts ∧ Reach scripts pages errs ckpts reads s ∧
+      InS scripts t ∧ t.spill ≠ [] ∧ t.id ∈ s.acked
 
 /-! ## The WAL commit core alone
 
@@ -414,5 +434,37 @@ property EffectBound (env : List CommitEnv.Call → Effect → EffectResult) (cf
     CommitEnv.Ends env n c0 s0 t s'
   ensures
     s'.log.countP CommitEnv.isEffect ≤ 8
+
+open turso_protocols.wal_commit in
+/-- A witness for the commit-core properties: a run in commit mode with
+`sync_full` ends with `Done` and publishes the commit. -/
+property CommitDoneReachable
+  ensures
+    ∃ (env : List CommitEnv.Call → Effect → EffectResult) (cfg : CommitCfg) (c0 : CommitCore)
+      (s0 s' : CommitEnv.St) (n : Nat) (o : Outcome),
+      CommitEnv.ValidEnv env ∧ cfg.mode = .Commit ∧ cfg.sync_full = true ∧
+      CommitCore.new cfg = .ok c0 ∧ s0.log = [] ∧
+      CommitEnv.Ends env n c0 s0 (.Done o) s' ∧ CommitEnv.Call.publishCommit ∈ s'.log
+
+open turso_protocols.wal_commit in
+/-- The commit core in the system: one `step_once` with the system shared state
+(`System.inst`, Leaves.lean) gives the same step and the same core as with
+`CommitEnv.inst` on the matching `CommitEnv` state of connection `i`, and the
+two states agree after it on `dirty` and `syncFailed`. So each step of the
+commit core in the system is a step that the commit-core properties above
+cover. The matching state takes `should_checkpoint` from the system and any log
+`l`. -/
+property CommitRefines (s s' : Sys) (i : Nat) (c c' : CommitCore) (t : Option Step)
+    (l : List CommitEnv.Call)
+  requires
+    CommitCore.step_once inst c { s with cur := i } = .ok (t, c', s')
+  ensures
+    ∃ e' : CommitEnv.St,
+      CommitCore.step_once CommitEnv.inst c
+        { initialized := true, localMax := (s.conn i).localMax, dirty := (s.conn i).dirty,
+          syncFailed := s.syncFailed,
+          ckpt := fun n => n.bv.toNat > 0 && s.maxFrame.bv.toNat > n.bv.toNat + s.nbackfill,
+          log := l } = .ok (t, c', e') ∧
+      e'.dirty = (s'.conn i).dirty ∧ e'.syncFailed = s'.syncFailed
 
 end TursoProtocols.Props

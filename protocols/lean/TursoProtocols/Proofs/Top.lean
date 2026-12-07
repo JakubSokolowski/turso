@@ -6,6 +6,9 @@ import TursoProtocols.Proofs.System.WitnessTrunc
 import TursoProtocols.Proofs.System.WitnessR0
 import TursoProtocols.Proofs.System.WitnessErr
 import TursoProtocols.Proofs.System.EndToEnd.RestartComplete
+import TursoProtocols.Proofs.System.WitnessRestart
+import TursoProtocols.Proofs.System.WitnessSpill
+import TursoProtocols.Proofs.CommitRefines
 import TursoProtocols.Proofs.System.EndToEnd.NoPanic
 
 /-! # The proofs of the properties in `Trusted/Props.lean`

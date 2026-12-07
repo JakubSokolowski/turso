@@ -284,6 +284,23 @@ property Reader0BackfillReachable (rust := "protocols/src/wal_read.rs:66")
       GoodScripts scripts ∧ Reach scripts pages errs ckpts reads s ∧
       s.readerState r = .active 0 m sn ∧ 0 < s.nbackfill
 
+/-- No gated step from a reachable state is a panic of a core or of a reader.
+`coreStep`, `wckStep`, `pckStep` and `rbeginStep` (Model.lean) give the label
+`panic` or `rpanic` when the extracted `step_once` fails, for example on an
+arithmetic overflow or a failed assertion. The total count of pages in the
+scripts fits in a `u32`, as frame numbers do. -/
+property NoPanic
+    (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat)
+    (s s' : Sys) (l : Label)
+  requires
+    GoodScripts scripts
+    ((scripts.flatMap id).map fun t => t.pages.length + t.spill.length).sum < 2 ^ 32
+    Reach scripts pages errs ckpts reads s
+    (l, s') ∈ succs gateOpts s
+  ensures
+    ∀ i, l ≠ .panic i
+    ∀ r, l ≠ .rpanic r
+
 /-! ## No silent `complete` failure and more witnesses -/
 
 /-- `complete`, `completeW`, `completeP` and `ckptEnd` (Model.lean) map a
@@ -291,7 +308,8 @@ failure of the extracted `complete` to a `Failed` core, with no `panic` label.
 The extracted `complete` of each core fails only on `massert result.is_none`.
 This property shows that each core that the model gives to `complete` has no
 result yet, so that mapping never runs:
-- the core of a commit job that waits for a WAL fsync;
+- the core of a commit job and of a WAL checkpoint job that waits for a WAL
+  fsync;
 - the core that `step_once` gives with an effect, for each of the three cores;
 - the commit core that a checkpoint job gives back when it ends. -/
 property CompleteOk (rust := "protocols/src/wal_commit.rs:392-398")
@@ -313,6 +331,7 @@ property CompleteOk (rust := "protocols/src/wal_commit.rs:392-398")
       c'.result = none
     ∀ c w tx core, (s.conn i).job = .wck c w (some (tx, core)) → core.result = none
     ∀ c tx core, (s.conn i).job = .pck c (some (tx, core)) → core.result = none
+    ∀ c ret, (s.conn i).job = .wck c true ret → c.result = none
 
 /-- A witness for the reader properties across a restart attempt: while a
 reader stays active, a connection starts a RESTART checkpoint, and that

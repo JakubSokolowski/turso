@@ -47,17 +47,20 @@ structure NP (s : Sys) : Prop where
   d2 : ∀ i tx sp c, (s.conn i).job = .core tx sp c false → s.writer ≠ some i →
     c.phase = .AwaitCheckpoint → c.result = some .Ok ∨ ∃ e, c.result = some (.Err e)
   /-- A WAL checkpoint core that does not wait holds a result of the kind that
-  its phase takes. -/
+  its phase takes. In `Finalize` its max frame is not above the max frame
+  that it read in `DetermineResult`. -/
   wres : ∀ i c ret, (s.conn i).job = .wck c false ret →
     (c.phase = .AwaitPages → ∃ n, c.result = some (.Pages n)) ∧
     (c.phase = .AwaitSyncWal ∨ c.phase = .AwaitBackfill →
-      c.result = some .Ok ∨ c.result = some .Err)
-  /-- A pager checkpoint core holds a result in the phases that take one, and
-  the proof that it publishes is in `nbackfill .. wal_max`. -/
+      c.result = some .Ok ∨ c.result = some .Err) ∧
+    (c.phase = .Finalize → c.max_frame.val ≤ c.wal_max.val)
+  /-- A pager checkpoint core holds a result in the phases that take one. While
+  it holds the guard, the proof that it publishes is in `nbackfill .. wal_max`. -/
   pres : ∀ i c ret, (s.conn i).job = .pck c ret →
     (c.phase = .AwaitTruncateDb ∨ c.phase = .AwaitSyncDb ∨ c.phase = .AwaitProof ∨
       c.phase = .AwaitTruncateWal → c.result = some .Ok ∨ c.result = some .Err) ∧
-    (c.phase = .AwaitProof → c.wal.total.val ≤ c.wal.wal_max.val ∧ s.nbackfill ≤ c.wal.total.val)
+    (c.wal.guard_held = true →
+      c.wal.total.val ≤ c.wal.wal_max.val ∧ s.nbackfill ≤ c.wal.total.val)
   /-- A loaded reader snapshot fits in a `u32`. -/
   rd : ∀ r mf nb ls, (s.rdr r).st = .loaded mf nb ls → mf ≤ 4294967295
   /-- The transaction of a job is the head of the script of its connection. -/
@@ -88,8 +91,8 @@ theorem stepsOk_of {sc z} {s : Sys} {B g P} (hG : G sc z s B g P) (hgd : GoodScr
     cases hp : c.phase
     · exact wck_start_ok hG hi hj hp (by unfold mf at hmf; omega)
     · exact wck_await_ok s c (.inl ⟨hp, hw.1 hp⟩)
-    · exact wck_await_ok s c (.inr ⟨.inl hp, hw.2 (.inl hp)⟩)
-    · exact wck_await_ok s c (.inr ⟨.inr hp, hw.2 (.inr hp)⟩)
+    · exact wck_await_ok s c (.inr ⟨.inl hp, hw.2.1 (.inl hp)⟩)
+    · exact wck_await_ok s c (.inr ⟨.inr hp, hw.2.1 (.inr hp)⟩)
     · have h := wck_det_ok hG c
       rcases c with ⟨ph, cfg, mn, mx, wm, gh, rh, res⟩
       simp only at hp
@@ -101,14 +104,14 @@ theorem stepsOk_of {sc z} {s : Sys} {B g P} (hG : G sc z s B g P) (hgd : GoodScr
   · have hi : i < s.conns.length := lt_of_job (by rw [hj]; simp)
     have hinv : PckInv s k j c := by have := d6 i hi; rw [hj] at this; exact this
     have hp := hN.pres i c ret hj
-    refine pck_ok s c hinv.2.2.1 hinv.2.2.2.1 hp.1 (fun h => (hp.2 h).1) (fun h => ?_)
-      (fun h => (hp.2 h).2)
-    have hgh : c.wal.guard_held = true := by
+    have hgh : c.phase = .AwaitProof → c.wal.guard_held = true := fun h => by
       cases e : c.wal.guard_held
       · have := (hinv.2.2.2.2.1 e).2.2.2
         rw [h] at this; simp at this
       · rfl
-    have := (hinv.2.2.2.2.2 hgh).2.2.1 h
+    refine pck_ok s c hinv.2.2.1 hinv.2.2.2.1 hp.1 (fun h => (hp.2 (hgh h)).1) (fun h => ?_)
+      (fun h => (hp.2 (hgh h)).2)
+    have := (hinv.2.2.2.2.2 (hgh h)).2.2.1 h
     have := d3.1
     unfold mf at this
     omega
@@ -186,7 +189,8 @@ theorem NP_same {s s' : Sys} (hN : NP s) (hc : s'.conns = s.conns) (hw : s'.writ
 /-- `NP` holds after a step that changes connection `i` by `f`. -/
 theorem NP_upd {s s' : Sys} {i : Nat} {f : Conn → Conn} (hN : NP s) (hi : i < s.conns.length)
     (hc : s'.conns = setAt s.conns i f) (hw : s'.written = s.written)
-    (hnb : s'.nbackfill = s.nbackfill) (hr : s'.rdrs = s.rdrs)
+    (hnb : ∀ j, j ≠ i → ∀ c ret, (s.conn j).job = .pck c ret → c.wal.guard_held = true →
+      s'.nbackfill = s.nbackfill) (hr : s'.rdrs = s.rdrs)
     (hwr : ∀ j, j ≠ i → s.writer = some j → s'.writer = some j)
     (hp : List.Sublist (pend (f (s.conn i))) (pend (s.conn i)))
     (hhd : ∀ tx, jtx (f (s.conn i)).job = some tx → (f (s.conn i)).script.head? = some tx)
@@ -195,12 +199,13 @@ theorem NP_upd {s s' : Sys} {i : Nat} {f : Conn → Conn} (hN : NP s) (hi : i < 
     (hwres : ∀ c ret, (f (s.conn i)).job = .wck c false ret →
       (c.phase = .AwaitPages → ∃ n, c.result = some (.Pages n)) ∧
       (c.phase = .AwaitSyncWal ∨ c.phase = .AwaitBackfill →
-        c.result = some .Ok ∨ c.result = some .Err))
+        c.result = some .Ok ∨ c.result = some .Err) ∧
+      (c.phase = .Finalize → c.max_frame.val ≤ c.wal_max.val))
     (hpres : ∀ c ret, (f (s.conn i)).job = .pck c ret →
       (c.phase = .AwaitTruncateDb ∨ c.phase = .AwaitSyncDb ∨ c.phase = .AwaitProof ∨
         c.phase = .AwaitTruncateWal → c.result = some .Ok ∨ c.result = some .Err) ∧
-      (c.phase = .AwaitProof → c.wal.total.val ≤ c.wal.wal_max.val ∧
-        s.nbackfill ≤ c.wal.total.val)) :
+      (c.wal.guard_held = true → c.wal.total.val ≤ c.wal.wal_max.val ∧
+        s'.nbackfill ≤ c.wal.total.val)) :
     NP s' := by
   have hcj : ∀ j, s'.conn j = if j = i then f (s.conn i) else s.conn j := by
     intro j
@@ -223,10 +228,12 @@ theorem NP_upd {s s' : Sys} {i : Nat} {f : Conn → Conn} (hN : NP s) (hi : i < 
     by_cases h : j = i
     · rw [if_pos h] at hj; exact hwres c ret hj
     · rw [if_neg h] at hj; exact hN.wres j c ret hj
-  · rw [hcj] at hj; rw [hnb]
+  · rw [hcj] at hj
     by_cases h : j = i
     · rw [if_pos h] at hj; exact hpres c ret hj
-    · rw [if_neg h] at hj; exact hN.pres j c ret hj
+    · rw [if_neg h] at hj
+      obtain ⟨h1, h2⟩ := hN.pres j c ret hj
+      exact ⟨h1, fun hg => by rw [hnb j h c ret hj hg]; exact h2 hg⟩
   · have e : s'.rdr r = s.rdr r := by simp only [Sys.rdr, hr]
     rw [e] at h; exact hN.rd r mf nb ls h
   · rw [hcj] at hj ⊢
@@ -282,20 +289,20 @@ theorem NP_dlvTail {s : Sys} {w : Nat} (ok : Bool) (hN : NP s) (hw : w < s.conns
   rcases hcase with ⟨hwr, tx, c, hjob, hph, hres⟩ | ⟨c, ret, hjob, hph, hres⟩
   · rw [hjob]; dsimp only
     rw [complete_none _ hres]
-    exact NP_upd hN hw (by rfl) (by rfl) (by rfl) (by rfl) (fun _ _ h => h) (by simp [pend, wrote, hjob, hph, preW])
+    exact NP_upd hN hw (by rfl) (by rfl) (fun _ _ _ _ _ _ => rfl) (by rfl) (fun _ _ h => h) (by simp [pend, wrote, hjob, hph, preW])
       (fun t h => by
         have := hN.hd w tx (by rw [hjob]; rfl)
         simp only [jtx, Option.some.injEq] at h; subst h; exact this)
       (fun _ _ _ _ hw' => absurd hwr hw') (fun _ _ h => by simp at h) (fun _ _ h => by simp at h)
   · rw [hjob]; dsimp only
     rw [completeW_none _ hres]
-    refine NP_upd hN hw (by rfl) (by rfl) (by rfl) (by rfl) (fun _ _ h => h) (by simp [pend, wrote, hjob])
+    refine NP_upd hN hw (by rfl) (by rfl) (fun _ _ _ _ _ _ => rfl) (by rfl) (fun _ _ h => h) (by simp [pend, wrote, hjob])
       (fun t h => by
         have := hN.hd w t; rw [hjob] at this; apply this; rcases ret with _ | ⟨_, _⟩ <;> exact h)
       (fun _ _ _ h => by simp at h) (fun c' ret' h => ?_) (fun _ _ h => by simp at h)
     simp only [Job.wck.injEq] at h
     obtain ⟨rfl, -, rfl⟩ := h
-    refine ⟨fun h => by simp [hph] at h, fun _ => by cases ok <;> simp⟩
+    refine ⟨fun h => by simp [hph] at h, fun _ => by cases ok <;> simp, fun h => by simp [hph] at h⟩
 
 theorem NP_dlv {sc z} {s : Sys} {B g P} {j : Nat} {op : Op} (ok : Bool) (hG : G sc z s B g P)
     (hN : NP s) (hj : j < s.ops.length) (hop : s.ops.getD j ⟨0, 0, none⟩ = op) :
@@ -328,7 +335,7 @@ theorem NP_begin {s : Sys} {i : Nat} {tx : Tx} {rest : List Tx} (hN : NP s)
     (hw : s.writer = none) : NP (beginTx s i tx) := by
   unfold beginTx
   dsimp only
-  refine NP_upd hN hi (by rfl) (by rfl) (by rfl) (by rfl) (fun j _ h => by rw [hw] at h; cases h) ?_
+  refine NP_upd hN hi (by rfl) (by rfl) (fun _ _ _ _ _ _ => rfl) (by rfl) (fun j _ h => by rw [hw] at h; cases h) ?_
     (fun t h => by simp only [jtx, Option.some.injEq] at h; subst h; simp [hs])
     (fun _ _ _ _ hw' => absurd rfl hw') (fun _ _ h => by simp at h) (fun _ _ h => by simp at h)
   simp only [pend, hj, wrote, Bool.false_eq_true, ite_false]
@@ -339,7 +346,7 @@ theorem NP_ckptStart {s : Sys} {i : Nat} {m} (hN : NP s) (hi : i < s.conns.lengt
     (hj : (s.conn i).job = .idle) : NP (ckptStart { s with ckpts := s.ckpts - 1 } i m none) := by
   have hN0 : NP { s with ckpts := s.ckpts - 1 } := NP_same hN rfl rfl rfl rfl hN.rd
   unfold ckptStart
-  refine NP_upd hN0 hi (by rfl) (by rfl) (by rfl) (by rfl) (fun _ _ h => h)
+  refine NP_upd hN0 hi (by rfl) (by rfl) (fun _ _ _ _ _ _ => rfl) (by rfl) (fun _ _ h => h)
     (by show List.Sublist (ids (s.conn i).script) (pend (s.conn i)); simp only [pend, hj, wrote]; exact List.Sublist.refl _)
     (fun t h => by simp [jtx] at h) (fun _ _ _ h => by simp at h) (fun c ret h => ?_)
     (fun _ _ h => by simp at h)

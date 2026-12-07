@@ -120,7 +120,7 @@ theorem complete_ok_holds : TursoProtocols.Props.CompleteOk := by
   intro sc pages errs ckpts reads s i hgd hr
   obtain ⟨B, g, P, hG⟩ := G_reach (step_keeps hgd) hr
   obtain ⟨k, j, -, -, -, -, -, hck⟩ := hG.db
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro tx sp c hj
     rcases job_cases hG (i := i) (by simp [hj]) with ⟨tx', sp', c', b', hj', hw⟩ | hn
     · rw [hj] at hj'
@@ -169,5 +169,9 @@ theorem complete_ok_holds : TursoProtocols.Props.CompleteOk := by
       obtain ⟨tx', rg, pg, -, hq⟩ := hn.resolve_left (by simp)
       cases hq
       rfl
+  · intro c ret hj
+    have hw := hck i (lt_of_job (by simp [hj]))
+    rw [hj] at hw
+    exact (hw.2.2.2.2.2.1 rfl).2
 
 end TursoProtocols.System.EndToEnd

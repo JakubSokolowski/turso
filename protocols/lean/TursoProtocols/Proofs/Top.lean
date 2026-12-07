@@ -9,7 +9,8 @@ import TursoProtocols.Proofs.System.EndToEnd.RestartComplete
 import TursoProtocols.Proofs.System.WitnessRestart
 import TursoProtocols.Proofs.System.WitnessSpill
 import TursoProtocols.Proofs.CommitRefines
-import TursoProtocols.Proofs.System.EndToEnd.NoPanic
+import TursoProtocols.Proofs.System.EndToEnd.NoPanicTop
+import TursoProtocols.Proofs.System.EndToEnd.NoPanicNP
 
 /-! # The proofs of the properties in `Trusted/Props.lean`
 

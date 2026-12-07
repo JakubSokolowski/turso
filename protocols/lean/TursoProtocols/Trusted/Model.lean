@@ -264,8 +264,9 @@ def syncDbFail (s : Sys) (m : List Bool) : Sys :=
            dbVol := s.dbVol.map fun _ => none, errs := s.errs - 1 }
 
 /-- One `step_once` of the pager checkpoint core of connection `i`, with the
-effect leaves (`checkpoint_effect_phase`). -/
-leaf pckStep (rust := "core/storage/pager.rs:5198-5231")
+effect leaves: `checkpoint_sync_db_file` (pager.rs:5297-5325) for `SyncDb` and
+`checkpoint_truncate_wal_file` (pager.rs:5409-5426) for `TruncateWal`. -/
+leaf pckStep (rust := "core/storage/pager.rs:5297-5426")
     (s : Sys) (i : Nat) (c : PagerCkptCore) (ret : Option (Tx × CommitCore)) :
     List (Label × Sys) :=
   let set (s : Sys) (c : PagerCkptCore) := setJob s i (.pck c ret)
@@ -358,7 +359,7 @@ def lastSeq (s : Sys) : Nat := ((s.wal.take s.maxFrame.val).getLast?.map (·.seq
 
 /-- Reader `r` loads the shared snapshot (`load_coordination_snapshot` in
 `WalFile::try_begin_read_tx`). It takes no lock. -/
-leaf rloadStep (rust := "core/storage/wal.rs:3654-3656") (s : Sys) (r : Nat) : Sys :=
+leaf rloadStep (rust := "core/storage/wal.rs:3657") (s : Sys) (r : Nat) : Sys :=
   s.updRdr r fun d => { d with st := .loaded s.maxFrame.val s.nbackfill (lastSeq s) }
 
 /-- Reader `r` runs the extracted `claim_read_slot` on the snapshot `mf`, `nb`,

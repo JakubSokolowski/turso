@@ -74,9 +74,10 @@ property RestartSafe (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads 
   ensures
     ∀ r k m sn, s.readerState r ≠ .active k m sn ∧ s'.readerState r ≠ .active k m sn
 
-/-- `RestartStep` covers each step that starts a new WAL generation: each step
-of the gated system that makes the max frame or the backfill count smaller is a
-`RestartStep`. So `RestartSafe` is about each such step. -/
+/-- Each step of the gated system that makes the max frame or the backfill
+count smaller is a `RestartStep`. So `RestartSafe` is about each such step. A
+restart when the max frame and the backfill count are already 0 changes no mark
+that a reader uses, and this property does not cover it. -/
 property RestartComplete (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat)
     (s s' : Sys)
   requires

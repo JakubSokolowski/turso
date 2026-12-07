@@ -14,6 +14,7 @@ import TursoProtocols.Proofs.Theorems
 #print axioms TursoProtocols.Proofs.reader0_safe_holds
 #print axioms TursoProtocols.Proofs.reader_pinned_holds
 #print axioms TursoProtocols.Proofs.view_stable_holds
+#print axioms TursoProtocols.Proofs.view0_stable_holds
 #print axioms TursoProtocols.Proofs.durability_order
 #print axioms TursoProtocols.Proofs.sync_failed_no_sync
 #print axioms TursoProtocols.Proofs.err_fails

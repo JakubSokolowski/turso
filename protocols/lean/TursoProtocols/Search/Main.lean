@@ -58,14 +58,17 @@ def viewOf (s : Sys) (sn : Nat) : List Nat :=
   (s.wal.take sn).foldl (fun d f => d.set f.page f.val)
     (List.zipWith (fun d v => v.getD d) s.dbDur s.dbVol)
 
-/-- The rule of `view_stable` (Proofs/System/EndToEnd/View.lean) for one step `s → s'`: a
-reader on slot `k ≥ 1` that keeps its slot, mark and snapshot sees the same
-data before and after the step. -/
+/-- The rules of `view_stable` and `view0_stable` (Proofs/System/EndToEnd/View.lean)
+for one step `s → s'`: a reader that keeps its slot, mark and snapshot sees the
+same data before and after the step. A reader on slot `k ≥ 1` sees the database
+file with the WAL frames `1..snapshot`. A reader on slot 0 reads only the
+database file (`ReadSlot::DbFile`, protocols/src/wal_read.rs:69). -/
 def viewsOk (s s' : Sys) : Bool :=
   (List.range s.rdrs.length).all fun r =>
     match (s.rdr r).st, (s'.rdr r).st with
     | .active k m sn, .active k' m' sn' =>
-      k == 0 || k != k' || m != m' || sn != sn' || viewOf s sn == viewOf s' sn
+      let n := if k == 0 then 0 else sn
+      k != k' || m != m' || sn != sn' || viewOf s n == viewOf s' n
     | _, _ => true
 
 def bad (c : Config) (l : Label) (s : Sys) : Bool :=

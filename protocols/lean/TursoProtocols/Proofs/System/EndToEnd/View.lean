@@ -5,7 +5,10 @@ import TursoProtocols.Proofs.System.EndToEnd.Readers
 `view_stable`: while a reader on a read slot `k ≥ 1` stays active with the same
 slot and read mark, the database that it reads (the database file with the WAL
 frames `1..snapshot` on top, the last write of each page wins) is the same in
-each state, and it is the database after a prefix of the written transactions. -/
+each state, and it is the database after a prefix of the written transactions.
+
+`view0_stable`: while a reader on read slot 0 stays active with the same read
+mark, the database file that it reads is the same in each state. -/
 
 open Aeneas Aeneas.Std Result
 open turso_protocols turso_protocols.wal_commit
@@ -252,5 +255,203 @@ theorem view_stable {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads :
       rcases List.mem_append.1 ht with ht | ht
       · exact List.mem_append_left _ ht
       · exact List.mem_append_right _ (hQ.subset ht))
+
+/-! ## The view of a reader on read slot 0 -/
+
+theorem step_once_db {c : CommitCore} {s : Sys} {o c' s'}
+    (h : CommitCore.step_once System.inst c s = ok (o, c', s')) :
+    (s'.dbDur, s'.dbVol) = (s.dbDur, s.dbVol) := by
+  rcases c with ⟨ph, cfg, _ | rng, pg, res⟩ <;>
+    cases ph <;> rcases res with _ | (_ | d | n | e) <;> crunch h <;> simp_all
+
+theorem writeFrames_db (s : Sys) (first : Nat) (pages : List Nat) (v : Nat) (commit : Bool) :
+    ((writeFrames s first pages v commit).dbDur, (writeFrames s first pages v commit).dbVol) =
+      (s.dbDur, s.dbVol) := by
+  unfold writeFrames; dsimp only
+  generalize List.range pages.length = l
+  induction l generalizing s with
+  | nil => rfl
+  | cons a l ih => exact ih _
+
+theorem effect_db (s : Sys) (i tx sp c e) :
+    ((effect s i tx sp c e).dbDur, (effect s i tx sp c e).dbVol) = (s.dbDur, s.dbVol) := by
+  unfold effect
+  split <;> (repeat' split) <;> first
+    | rfl
+    | (simp only [Sys.updConn]; done)
+    | (simp only [Sys.updConn, writeFrames_db]; done)
+    | (rename_i h; unfold submitSync at h; split at h <;> cases h; rfl)
+
+theorem coreStep_db (o : Opts) (s : Sys) (i tx sp c) :
+    ((coreStep o s i tx sp c).2.dbDur, (coreStep o s i tx sp c).2.dbVol) = (s.dbDur, s.dbVol) := by
+  unfold coreStep
+  cases e : CommitCore.step_once System.inst c { s with cur := i } with
+  | ret v =>
+    obtain ⟨o', c', s'⟩ := v
+    have h := step_once_db (s := { s with cur := i }) e
+    simp only [Result.match.ok]
+    split <;> first
+      | rfl
+      | (rename_i heq; simp only [MatchResult.ok.injEq, Prod.mk.injEq] at heq
+         obtain ⟨-, -, rfl⟩ := heq; (try split) <;> simp only [Sys.updConn, effect_db, h])
+  | vis _ _ => simp only [Result.match.vis]
+  | div => simp only [Result.match.div]
+
+/-- Each step that is not a step of a WAL or pager checkpoint core keeps the
+database file. -/
+theorem succs_db {s : Sys} {x : Label × Sys} (hx : x ∈ succs gateOpts s) :
+    (x.2.dbDur, x.2.dbVol) = (s.dbDur, s.dbVol) ∨
+    (∃ i c ret, (s.conn i).job = .wck c false ret ∧ x = wckStep gateOpts s i c ret) ∨
+    (∃ i c ret, (s.conn i).job = .pck c ret ∧ x ∈ pckStep s i c ret) := by
+  unfold succs at hx
+  simp only [List.mem_append, List.mem_flatMap, List.mem_range] at hx
+  rcases hx with (⟨i, hi, hx⟩ | ⟨j, hj, hx⟩) | hx
+  · split at hx
+    · left
+      rcases List.mem_append.1 hx with hx | hx
+      · split at hx
+        · split at hx
+          · rw [List.mem_singleton] at hx; subst hx; rfl
+          · simp at hx
+        · simp at hx
+      · split at hx
+        · obtain ⟨m, -, rfl⟩ := List.mem_map.1 hx; rfl
+        · simp at hx
+    · left; rw [List.mem_singleton] at hx; subst hx; exact coreStep_db _ _ _ _ _ _
+    · simp at hx
+    · simp at hx
+    · rename_i heq; right; left; rw [List.mem_singleton] at hx; exact ⟨i, _, _, heq, hx⟩
+    · rename_i heq; right; right; exact ⟨i, _, _, heq, hx⟩
+  · left
+    simp only [gateOpts] at hx
+    split at hx
+    · rcases List.mem_append.1 hx with hx | hx
+      · split at hx
+        · rw [List.mem_singleton] at hx; subst hx; rfl
+        · simp at hx
+      · repeat' split at hx
+        all_goals first
+          | (simp at hx; done)
+          | (rw [List.mem_singleton] at hx; subst hx; rfl)
+    · rw [List.mem_singleton] at hx; subst hx; dsimp only
+      repeat' split
+      all_goals simp [Sys.updConn, apply_ite]
+  · left
+    simp only [rdrSuccs, List.mem_flatMap, List.mem_range] at hx
+    obtain ⟨r', -, hx⟩ := hx
+    split at hx
+    · split at hx
+      · simp at hx
+      · rw [List.mem_singleton] at hx; subst hx; unfold rbeginStep; split <;> rfl
+    · rw [List.mem_singleton] at hx; subst hx; rfl
+
+/-- A WAL checkpoint core at `Start` keeps the database file while a reader
+holds read slot 0: it finishes with nothing to copy, or `acquire_guard` fails. -/
+theorem wck_start_db {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
+    (hi : i < s.conns.length) (hj : (s.conn i).job = .wck c false ret)
+    (hp : c.phase = .Start) (hR : s.slotR.getD 0 0 ≠ 0) :
+    ((wckStep gateOpts s i c ret).2.dbDur, (wckStep gateOpts s i c ret).2.dbVol) =
+      (s.dbDur, s.dbVol) := by
+  obtain ⟨k, j, d1, d2, d3, d4, d5, d6⟩ := hG.db
+  have hinv := d6 i hi
+  rw [hj] at hinv
+  obtain ⟨a1, a2, a3, -, -, -, a7, -⟩ := hinv
+  rcases c with ⟨ph, cfg, mn, mx, wm, gh, rh, res⟩
+  obtain ⟨hres, hgh, hrh⟩ := a7 hp
+  simp only at hp hres hgh hrh a1 a2 a3
+  subst hp hres hgh hrh
+  have hnb : s.nbackfill ≤ s.maxFrame.val := by have := d3.1; unfold mf at this; omega
+  have hNB : (u64 s.nbackfill).val = s.nbackfill := by
+    have := s.maxFrame.bv.isLt
+    show (BitVec.ofNat 64 s.nbackfill).toNat = _
+    simp only [BitVec.toNat_ofNat]
+    exact Nat.mod_eq_of_lt (by have : s.maxFrame.val = s.maxFrame.bv.toNat := rfl; omega)
+  have hR0 : s.slotR[0]?.getD 0 ≠ 0 := by simpa [List.getD_eq_getElem?_getD] using hR
+  by_cases hD : s.maxFrame.val ≤ s.nbackfill ∧ restarts cfg.mode = false
+  · have e : wal_checkpoint.WalCkptCore.step_once walCkInst ⟨.Start, cfg, mn, mx, wm, false, false, none⟩ s.ck =
+        ok (some (.Done ⟨s.maxFrame, u64 s.nbackfill, 0#u64, false, false⟩),
+          ⟨.Done, cfg, mn, mx, wm, false, false, none⟩, s.ck) := by
+      simp [wal_checkpoint.WalCkptCore.step_once, wal_checkpoint.WalCkptCore.start, wal_checkpoint.WalCkptCore.finish, walCkInst, Sys.ck,
+        restarts_log_eq, a2, hNB, Nat.not_lt.mpr hD.1, hD.2]
+    simp only [wckStep, e, Result.match.ok]
+    rfl
+  · have e : wal_checkpoint.WalCkptCore.step_once walCkInst ⟨.Start, cfg, mn, mx, wm, false, false, none⟩ s.ck =
+        ok (some (.Failed .Busy), ⟨.Failed, cfg, mn, mx, wm, false, false, none⟩, s.ck) := by
+      by_cases hle : s.maxFrame.val ≤ s.nbackfill
+      · have hr : restarts cfg.mode = true := by
+          cases h : restarts cfg.mode
+          · exact absurd ⟨hle, h⟩ hD
+          · rfl
+        simp [wal_checkpoint.WalCkptCore.step_once, wal_checkpoint.WalCkptCore.start, wal_checkpoint.WalCkptCore.fail_with, walCkInst, Sys.ck,
+          restarts_log_eq, requires_all_eq, a2, hr, hR0]
+      · simp [wal_checkpoint.WalCkptCore.step_once, wal_checkpoint.WalCkptCore.start, wal_checkpoint.WalCkptCore.fail_with, walCkInst, Sys.ck,
+          requires_all_eq, a2, hNB, hle, hR0]
+    simp only [wckStep, e, Result.match.ok]
+    rfl
+
+/-- A pager checkpoint core without the guard keeps the database file: it is at
+`Start` with nothing backfilled, so it goes to `Finalize` and emits no `SyncDb`,
+or it is at `Finalize` and ends. -/
+theorem pck_noguard_db {sc z} {s : Sys} {B g P} {i c ret} (hG : G sc z s B g P)
+    (hi : i < s.conns.length) (hj : (s.conn i).job = .pck c ret) (hgh : c.wal.guard_held = false) :
+    ∀ x ∈ pckStep s i c ret, (x.2.dbDur, x.2.dbVol) = (s.dbDur, s.dbVol) := by
+  obtain ⟨k, j, -, -, -, -, -, d6⟩ := hG.db
+  have hinv : PckInv s k j c := by have := d6 i hi; rw [hj] at this; exact this
+  obtain ⟨hbf, hrh, htr, hp⟩ := hinv.2.2.2.2.1 hgh
+  rcases c with ⟨ph, cfg, w, res⟩
+  simp only at hbf hrh htr hp hgh
+  intro x hx
+  rcases hp with rfl | rfl
+  · have hbf' : w.backfilled = 0#u64 := by scalar_tac
+    have e : wal_checkpoint.PagerCkptCore.step_once pagerCkInst ⟨.Start, cfg, w, res⟩ s.ck =
+        ok (none, ⟨.Finalize, cfg, w, res⟩, s.ck) := by
+      simp [wal_checkpoint.PagerCkptCore.step_once, is_truncate_eq, htr, hbf']
+    simp only [pckStep, e, Result.match.ok, List.mem_singleton] at hx
+    subst hx; rfl
+  · have e : wal_checkpoint.PagerCkptCore.step_once pagerCkInst ⟨.Finalize, cfg, w, res⟩ s.ck =
+        ok (some .Done, ⟨.Done, cfg, w, res⟩, s.ck) := by
+      simp [wal_checkpoint.PagerCkptCore.step_once, wal_checkpoint.PagerCkptCore.finish_restart, hrh, hgh]
+    simp only [pckStep, e, Result.match.ok, List.mem_singleton] at hx
+    subst hx; rfl
+
+/-- View stability on read slot 0: take a reachable state `s` with a reader `r`
+on read slot 0 with mark `m` and snapshot `sn`, and a run from `s` to `s'` in
+which `r` stays active on slot 0 with mark `m`. Then `r` keeps the snapshot `sn`
+and the database file (the view of a reader on slot 0) is the same in `s` and
+`s'`. In each state of the run no checkpoint holds the guard (`reader0_safe`),
+so no step writes the database file. -/
+theorem view0_stable {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads : List Nat}
+    {s s' : Sys} (hgd : GoodScripts scripts) (h : Reach scripts pages errs ckpts reads s)
+    {r m sn : Nat} (hst : (s.rdr r).st = .active 0 m sn)
+    (hseg : Relation.ReflTransGen (StepA r 0 m) s s') :
+    (s'.rdr r).st = .active 0 m sn ∧ merge s'.dbDur s'.dbVol = merge s.dbDur s.dbVol := by
+  have key : ∀ t, Relation.ReflTransGen (StepA r 0 m) s t →
+      Reach scripts pages errs ckpts reads t ∧ (t.rdr r).st = .active 0 m sn ∧
+      (t.dbDur, t.dbVol) = (s.dbDur, s.dbVol) := by
+    intro t ht
+    induction ht with
+    | refl => exact ⟨h, hst, rfl⟩
+    | @tail u v _ hn ih =>
+      obtain ⟨hr, ha, hd⟩ := ih
+      obtain ⟨⟨l, hl⟩, sn', ha'⟩ := hn
+      obtain ⟨B, g, P, hG⟩ := G_reach (step_keeps hgd) hr
+      have e : sn' = sn := by
+        rcases succs_rdr hG hl ha' with h0 | ⟨h0, -⟩
+        · rw [ha] at h0; cases h0; rfl
+        · rw [ha] at h0; cases h0
+      subst e
+      refine ⟨hr.tail ⟨l, hl⟩, ha', ?_⟩
+      obtain ⟨-, -, -, hwck, hpck⟩ := reader0_safe hgd hr ha
+      rw [← hd]
+      rcases succs_db hl with e | ⟨i, c, ret, hj, hx⟩ | ⟨i, c, ret, hj, hx⟩
+      · exact e
+      · have e2 : v = (wckStep gateOpts u i c ret).2 := congrArg Prod.snd hx
+        rw [e2]
+        exact wck_start_db hG (conn_job_of_ne_idle (by rw [hj]; simp)) hj (hwck i c false ret hj)
+          (hG.rd.held (rdr_mem ha) ha).2
+      · exact pck_noguard_db hG (conn_job_of_ne_idle (by rw [hj]; simp)) hj (hpck i c ret hj).1 _ hx
+  obtain ⟨-, ha, hd⟩ := key s' hseg
+  simp only [Prod.mk.injEq] at hd
+  exact ⟨ha, by rw [hd.1, hd.2]⟩
 
 end TursoProtocols.System.EndToEnd

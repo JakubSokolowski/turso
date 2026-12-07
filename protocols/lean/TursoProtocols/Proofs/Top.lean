@@ -30,4 +30,7 @@ theorem reader_pinned_holds : Props.ReaderPinned :=
 theorem view_stable_holds : Props.ViewStable :=
   fun _ _ _ _ _ _ _ _ _ _ _ hgd h hst hk hseg => view_stable hgd h hst hk hseg
 
+theorem view0_stable_holds : Props.View0Stable :=
+  fun _ _ _ _ _ _ _ _ _ _ hgd h hst hseg => view0_stable hgd h hst hseg
+
 end TursoProtocols.Proofs

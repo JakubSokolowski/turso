@@ -189,7 +189,8 @@ property TruncateNoFsyncInFlight (rust := "core/storage/wal.rs:1400-1419"
 transaction meet `GoodScripts`. So
 the `requires` line `GoodScripts scripts` does not make the system properties
 true only because nothing meets it. (This property, `ValidEnvExists`,
-`AckReachable` and `Reader0CommitReachable` make the count 19, not 15.) -/
+`AckReachable`, `Reader0CommitReachable` and `ReaderCkptReachable` make the count
+20, not 15.) -/
 property GoodScriptsExist
   ensures
     ∃ scripts : List (List Tx), (∃ l ∈ scripts, l ≠ []) ∧ GoodScripts scripts
@@ -213,6 +214,18 @@ property Reader0CommitReachable
       GoodScripts scripts ∧ Reach scripts pages errs ckpts reads s ∧
       s.readerState r = .active 0 m sn ∧ ActiveRun r 0 m s s' ∧
       s.written.length < s'.written.length
+
+/-- A witness for `ReaderSafe`, `ReaderPinned` and `ViewStable`: while a reader
+holds a read slot that is not 0, a writer can write frames to the WAL and a
+checkpoint can backfill frames. So these properties are not true only because
+no frame is written or backfilled while such a reader is active. -/
+property ReaderCkptReachable
+  ensures
+    ∃ (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat) (s s' : Sys)
+      (r k m sn : Nat),
+      GoodScripts scripts ∧ Reach scripts pages errs ckpts reads s ∧
+      s.readerState r = .active k m sn ∧ k ≠ 0 ∧ ActiveRun r k m s s' ∧
+      s.written.length < s'.written.length ∧ s.nbackfill < s'.nbackfill
 
 /-! ## The WAL commit core alone
 

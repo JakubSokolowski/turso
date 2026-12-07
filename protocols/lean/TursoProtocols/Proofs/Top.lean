@@ -74,4 +74,8 @@ theorem reader0_commit_reachable_holds : Props.Reader0CommitReachable := by
   obtain ⟨s, s', h, ha, hr, hp⟩ := Witness.wit_c
   exact ⟨_, _, _, _, _, s, s', 0, 0, 0, by unfold GoodScripts; decide, h, ha, hr, hp⟩
 
+theorem reader_ckpt_reachable_holds : Props.ReaderCkptReachable := by
+  obtain ⟨s, s', h, ha, hr, hw, hn⟩ := Witness.wit_d
+  exact ⟨_, _, _, _, _, s, s', 0, 1, 1, 1, by unfold GoodScripts; decide, h, ha, by decide, hr, hw, hn⟩
+
 end TursoProtocols.Proofs

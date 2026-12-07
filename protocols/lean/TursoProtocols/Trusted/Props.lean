@@ -188,9 +188,7 @@ property TruncateNoFsyncInFlight (rust := "core/storage/wal.rs:1400-1419"
 /-- A witness for the system properties: some scripts with at least one
 transaction meet `GoodScripts`. So
 the `requires` line `GoodScripts scripts` does not make the system properties
-true only because nothing meets it. (This property, `ValidEnvExists`,
-`AckReachable`, `Reader0CommitReachable` and `ReaderCkptReachable` make the count
-20, not 15.) -/
+true only because nothing meets it. -/
 property GoodScriptsExist
   ensures
     ∃ scripts : List (List Tx), (∃ l ∈ scripts, l ≠ []) ∧ GoodScripts scripts
@@ -226,6 +224,46 @@ property ReaderCkptReachable
       GoodScripts scripts ∧ Reach scripts pages errs ckpts reads s ∧
       s.readerState r = .active k m sn ∧ k ≠ 0 ∧ ActiveRun r k m s s' ∧
       s.written.length < s'.written.length ∧ s.nbackfill < s'.nbackfill
+
+/-- A witness for `TruncateNoFsyncInFlight`: a pager checkpoint core in a
+reachable state emits `TruncateWal` while the WAL has frames. -/
+property TruncateReachable
+  ensures
+    ∃ (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat) (s : Sys) (i : Nat)
+      (c c' : wal_checkpoint.PagerCkptCore) (ret : Option (Tx × wal_commit.CommitCore)) (k : CkSh),
+      GoodScripts scripts ∧ Reach scripts pages errs ckpts reads s ∧
+      (s.conn i).job = .pck c ret ∧
+      wal_checkpoint.PagerCkptCore.step_once pagerCkInst c s.ck = .ok (some (.Emit .TruncateWal), c', k) ∧
+      s.wal ≠ []
+
+/-- A witness for `RestartSafe` and `RestartComplete`: a reachable step starts a
+new WAL generation after a commit. -/
+property RestartReachable
+  ensures
+    ∃ (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat) (s s' : Sys),
+      GoodScripts scripts ∧ Reach scripts pages errs ckpts reads s ∧
+      RestartStep s s' ∧ 0 < s.maxFrame.val
+
+/-- A witness for the error paths: with one injected I/O error, a run reaches a
+failed WAL fsync. After it, `syncFailed` is set, a transaction wrote its
+commit frame, no commit is acked and each connection is idle. -/
+property FsyncFailReachable
+  ensures
+    ∃ (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat) (s : Sys),
+      GoodScripts scripts ∧ Reach scripts pages errs ckpts reads s ∧
+      s.syncFailed = true ∧ s.written ≠ [] ∧ s.acked = [] ∧
+      ∀ i < s.conns.length, (s.conn i).job = .idle
+
+/-- A witness for `Reader0Safe` after a backfill: a reader can hold read slot 0
+when a checkpoint copied all frames into the database file
+(`claim_read_slot` takes slot 0 only if the max frame equals the backfill
+count). -/
+property Reader0BackfillReachable (rust := "protocols/src/wal_read.rs:66")
+  ensures
+    ∃ (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat) (s : Sys)
+      (r m sn : Nat),
+      GoodScripts scripts ∧ Reach scripts pages errs ckpts reads s ∧
+      s.readerState r = .active 0 m sn ∧ 0 < s.nbackfill
 
 /-! ## The WAL commit core alone
 

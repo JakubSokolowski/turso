@@ -12,7 +12,9 @@ package turso_protocols
     `TursoProtocols.Trusted.CommitEnv, `TursoProtocols.Proofs.Steps, `TursoProtocols.Proofs.Theorems,
     `TursoProtocols.Proofs.System.RecoveryScan, `TursoProtocols.Proofs.System.Durability,
     `TursoProtocols.Proofs.System.EndToEnd, `TursoProtocols.Proofs.System.EndToEnd.Readers,
-    `TursoProtocols.Proofs.System.EndToEnd.View, `TursoProtocols.Proofs.System.Witness, `TursoProtocols.Proofs.Top, `TursoProtocols.Check]
+    `TursoProtocols.Proofs.System.EndToEnd.View, `TursoProtocols.Proofs.System.Witness,
+    `TursoProtocols.Proofs.System.WitnessTrunc, `TursoProtocols.Proofs.System.WitnessR0,
+    `TursoProtocols.Proofs.System.WitnessErr, `TursoProtocols.Proofs.Top, `TursoProtocols.Check]
 
 /-- Bounded search over the system model: `lake exe wal_search [config-name-part]`. -/
 lean_exe wal_search where

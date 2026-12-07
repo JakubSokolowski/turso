@@ -2,11 +2,16 @@ import TursoProtocols.Trusted.Props
 import TursoProtocols.Proofs.System.EndToEnd.View
 import TursoProtocols.Proofs.Theorems
 import TursoProtocols.Proofs.System.Witness
+import TursoProtocols.Proofs.System.WitnessTrunc
+import TursoProtocols.Proofs.System.WitnessR0
+import TursoProtocols.Proofs.System.WitnessErr
 
 /-! # The proofs of the properties in `Trusted/Props.lean`
 
 Each theorem here proves one `Props` definition with the theorem of the same
-name in `Proofs/System/`. -/
+name in `Proofs/System/`. The files `WitnessTrunc.lean`, `WitnessR0.lean` and
+`WitnessErr.lean` hold their own
+`*_holds` theorems; this file imports them so that `Check.lean` sees them. -/
 
 namespace TursoProtocols.Proofs
 open TursoProtocols.System TursoProtocols.System.Durability TursoProtocols.System.EndToEnd

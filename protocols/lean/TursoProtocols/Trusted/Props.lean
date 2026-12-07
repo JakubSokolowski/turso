@@ -72,6 +72,19 @@ property RestartSafe (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads 
   ensures
     ∀ r, s.readerState r = .idle ∧ s'.readerState r = .idle
 
+/-- `RestartStep` covers each step that starts a new WAL generation: each step
+of the gated system that makes the max frame or the backfill count smaller is a
+`RestartStep`. So `RestartSafe` is about each such step. -/
+property RestartComplete (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat)
+    (s s' : Sys)
+  requires
+    GoodScripts scripts
+    Reach scripts pages errs ckpts reads s
+    Step gateOpts s s'
+    s'.maxFrame.val < s.maxFrame.val ∨ s'.nbackfill < s.nbackfill
+  ensures
+    RestartStep s s'
+
 /-- A reader on read slot `k ≥ 1` with read mark `m`:
 - the slot still has mark `m`;
 - the backfill count is at most `m`;

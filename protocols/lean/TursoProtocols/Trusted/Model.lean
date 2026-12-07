@@ -482,8 +482,8 @@ def guardOf : Job → Bool
 phases `TruncateWal` and `Finalize` and which restarts only when
 `wal.restart_held` is set (Extracted/Funs.lean, `wal_checkpoint.PagerCkptCore.finish_restart`).
 The other caller, the `restartEarly` branch of `wckStep`, is off in `gateOpts`.
-No proof shows that `RestartStep` covers every step that restarts the WAL;
-this comment is the only argument. -/
+The property `RestartComplete` (Props.lean) proves that each gated step that
+makes the max frame or the backfill count smaller is a `RestartStep`. -/
 def RestartStep (s s' : Sys) : Prop :=
   ∃ i c ret l, (s.conn i).job = .pck c ret ∧ c.wal.restart_held = true ∧
     (c.phase = .TruncateWal ∨ c.phase = .Finalize) ∧ (l, s') ∈ pckStep s i c ret

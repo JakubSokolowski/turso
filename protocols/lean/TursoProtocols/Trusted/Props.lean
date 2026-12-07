@@ -283,6 +283,36 @@ property Reader0BackfillReachable (rust := "protocols/src/wal_read.rs:66")
       GoodScripts scripts ∧ Reach scripts pages errs ckpts reads s ∧
       s.readerState r = .active 0 m sn ∧ 0 < s.nbackfill
 
+/-! ## No silent `complete` failure -/
+
+/-- `complete`, `completeW`, `completeP` and `ckptEnd` (Model.lean) map a
+failure of the extracted `complete` to a `Failed` core, with no `panic` label.
+The extracted `complete` of each core fails only on `massert result.is_none`.
+This property shows that each core that the model gives to `complete` has no
+result yet, so that mapping never runs:
+- the core of a commit job that waits for a WAL fsync;
+- the core that `step_once` gives with an effect, for each of the three cores;
+- the commit core that a checkpoint job gives back when it ends. -/
+property CompleteOk (rust := "protocols/src/wal_commit.rs:392-398")
+    (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat)
+    (s : Sys) (i : Nat)
+  requires
+    GoodScripts scripts
+    Reach scripts pages errs ckpts reads s
+  ensures
+    ∀ tx sp c, (s.conn i).job = .core tx sp c true → c.result = none
+    ∀ tx sp c c' k e, (s.conn i).job = .core tx sp c false →
+      wal_commit.CommitCore.step_once inst c { s with cur := i } = .ok (some (.Emit e), c', k) →
+      c'.result = none
+    ∀ c w ret c' k e, (s.conn i).job = .wck c w ret →
+      wal_checkpoint.WalCkptCore.step_once walCkInst c s.ck = .ok (some (.Emit e), c', k) →
+      c'.result = none
+    ∀ c ret c' k e, (s.conn i).job = .pck c ret →
+      wal_checkpoint.PagerCkptCore.step_once pagerCkInst c s.ck = .ok (some (.Emit e), c', k) →
+      c'.result = none
+    ∀ c w tx core, (s.conn i).job = .wck c w (some (tx, core)) → core.result = none
+    ∀ c tx core, (s.conn i).job = .pck c (some (tx, core)) → core.result = none
+
 /-! ## The WAL commit core alone
 
 In each property below, `env l e` is the result that the shell gives for the

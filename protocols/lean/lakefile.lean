@@ -17,7 +17,9 @@ package turso_protocols
     `TursoProtocols.Proofs.System.WitnessErr, `TursoProtocols.Proofs.System.EndToEnd.RestartComplete,
     `TursoProtocols.Proofs.System.WitnessRestart, `TursoProtocols.Proofs.System.WitnessSpill,
     `TursoProtocols.Proofs.CommitRefines, `TursoProtocols.Proofs.System.EndToEnd.NoPanic,
-    `TursoProtocols.Proofs.System.EndToEnd.NoPanicRd, `TursoProtocols.Proofs.System.EndToEnd.NoPanicOk, `TursoProtocols.Proofs.System.EndToEnd.NoPanicTop, `TursoProtocols.Proofs.System.EndToEnd.NoPanicNP, `TursoProtocols.Proofs.System.EndToEnd.NoPanicCk, `TursoProtocols.Proofs.Top, `TursoProtocols.Check]
+    `TursoProtocols.Proofs.System.EndToEnd.NoPanicRd, `TursoProtocols.Proofs.System.EndToEnd.NoPanicOk, `TursoProtocols.Proofs.System.EndToEnd.NoPanicTop, `TursoProtocols.Proofs.System.EndToEnd.NoPanicNP, `TursoProtocols.Proofs.System.EndToEnd.NoPanicCk, `TursoProtocols.Proofs.Top, `TursoProtocols.CheckLib, `TursoProtocols.Check,
+    `TursoProtocols.Trusted.MvccModel, `TursoProtocols.Trusted.MvccProps,
+    `TursoProtocols.Proofs.Mvcc.Theorems, `TursoProtocols.MvccCheck]
 
 /-- Bounded search over the system model: `lake exe wal_search [config-name-part]`. -/
 lean_exe wal_search where

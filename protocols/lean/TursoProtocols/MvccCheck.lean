@@ -1,0 +1,11 @@
+import TursoProtocols.Proofs.Mvcc.Theorems
+import TursoProtocols.CheckLib
+
+/-! # The check of the top theorems of the MVCC visibility model
+
+`lake build` runs this file. It does not import the WAL model, so the citation
+check sees only the citations of the MVCC tree. `CheckLib.lean` says what the
+checks are. -/
+
+run_cmd TursoProtocols.Check.checkProps `TursoProtocols.MvccProps
+run_cmd TursoProtocols.Check.checkCites

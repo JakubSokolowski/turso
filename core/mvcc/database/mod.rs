@@ -68,6 +68,7 @@ use strum::EnumCount;
 use tracing::instrument;
 use tracing::Level;
 use turso_macros::spec;
+use turso_protocols::mvcc_txn as txn;
 use turso_protocols::mvcc_visibility as vis;
 
 pub mod checkpoint;
@@ -3612,25 +3613,21 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> StateTransition for CommitStat
                         tx.commit_dep_set.lock().is_empty(),
                         "MVCC read only transaction should not have commit dependencies on other txns"
                     );
-                    // Abort eagerly if requested
-                    if tx.shared.abort_now.load(Ordering::Acquire) {
-                        return Err(LimboError::CommitDependencyAborted);
-                    }
                     // Even read-only transactions must honour commit dependencies.
                     // A SELECT during normal processing may have speculatively read
                     // from a Preparing transaction (Hekaton §2.7), incrementing our
                     // CommitDepCounter. We must wait for those to resolve.
-                    if tx.commit_dep_counter.load(Ordering::Acquire) > 0 {
-                        // Unresolved dependencies — skip validation (no writes)
-                        // and go straight to WaitForDependencies.
-                        self.state = CommitState::WaitForDependencies { end_ts };
-                        return Ok(TransitionResult::Continue);
-                    }
-                    // Check abort_now AFTER counter: rollback_tx stores abort_now
-                    // (Release) before fetch_sub (AcqRel). Once counter == 0, all
-                    // decrements have completed and the abort_now flag is visible.
-                    if tx.shared.abort_now.load(Ordering::Acquire) {
-                        return Err(LimboError::CommitDependencyAborted);
+                    match wait_for_commit_dependencies(tx) {
+                        txn::WaitOutcome::Abort => {
+                            return Err(LimboError::CommitDependencyAborted);
+                        }
+                        txn::WaitOutcome::Yield => {
+                            // Unresolved dependencies — skip validation (no writes)
+                            // and go straight to WaitForDependencies.
+                            self.state = CommitState::WaitForDependencies { end_ts };
+                            return Ok(TransitionResult::Continue);
+                        }
+                        txn::WaitOutcome::Proceed => {}
                     }
                     tx.state.store(TransactionState::Committed(end_ts));
                     if mvcc_store.is_exclusive_tx(&self.tx_id) {
@@ -3675,26 +3672,17 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> StateTransition for CommitStat
                     .committing_tx(mvcc_store)
                     .ok_or(LimboError::TxTerminated)?;
 
-                // Eagarly check for abort_now
-                if tx.shared.abort_now.load(Ordering::Acquire) {
-                    return Err(LimboError::CommitDependencyAborted);
-                }
                 // Hekaton Section 2.7: "A transaction cannot commit until this
                 // counter is zero." Deadlock impossible: edges always go from higher
                 // end_ts to lower end_ts, so the wait graph is acyclic.
-                if tx.commit_dep_counter.load(Ordering::Acquire) > 0 {
-                    return Ok(TransitionResult::Io(IOCompletions(Completion::new_yield())));
-                }
-
-                // Check abort_now AFTER counter reaches 0. Memory ordering:
-                // rollback_tx does abort_now.store(true, Release) BEFORE
-                // counter.fetch_sub(1, AcqRel). Our Acquire load of counter==0
-                // synchronizes-with that fetch_sub, making the abort_now store
-                // visible. Checking in the opposite order (abort_now first) has a
-                // TOCTOU race: an aborting dep can set abort_now and decrement
-                // between our two reads, letting us see (false, 0) and commit.
-                if tx.shared.abort_now.load(Ordering::Acquire) {
-                    return Err(LimboError::CommitDependencyAborted);
+                match wait_for_commit_dependencies(tx) {
+                    txn::WaitOutcome::Abort => {
+                        return Err(LimboError::CommitDependencyAborted);
+                    }
+                    txn::WaitOutcome::Yield => {
+                        return Ok(TransitionResult::Io(IOCompletions(Completion::new_yield())));
+                    }
+                    txn::WaitOutcome::Proceed => {}
                 }
 
                 // Read-only fast path: if write_set is empty and header was not mutated, commit without
@@ -7020,56 +7008,94 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
     }
 
     pub fn remove_tx(&self, tx_id: TxID) {
-        self.remove_sequence_allocations(tx_id);
-        if let Some(entry) = self.txs.get(&tx_id) {
-            let tx = entry.value();
-            let held_checkpoint_read = tx.holds_blocking_checkpoint_read.load(Ordering::Acquire);
-            if let TransactionState::Committed(commit_ts) = tx.state.load() {
-                // Read-only transactions cannot leave row versions with stale TxID
-                // references, so they do not need finalized-state caching.
-                if !tx.write_set.lock().is_empty() {
+        let mut core = txn::RemoveCore::new();
+        let mut input = txn::RemoveInput::Start;
+        let mut entry = None;
+        loop {
+            input = match core.step(input) {
+                txn::RemoveStep::Emit(txn::RemoveEffect::RemoveSequenceAllocations) => {
+                    self.remove_sequence_allocations(tx_id);
+                    txn::RemoveInput::Ok
+                }
+                txn::RemoveStep::Emit(txn::RemoveEffect::LookupTx) => {
+                    entry = self.txs.get(&tx_id);
+                    txn::RemoveInput::Flag(entry.is_some())
+                }
+                txn::RemoveStep::Emit(txn::RemoveEffect::LoadCheckpointRead) => {
+                    let tx = entry.as_ref().expect("the lookup found the tx").value();
+                    txn::RemoveInput::Flag(
+                        tx.holds_blocking_checkpoint_read.load(Ordering::Acquire),
+                    )
+                }
+                txn::RemoveStep::Emit(txn::RemoveEffect::LoadState) => {
+                    let tx = entry.as_ref().expect("the lookup found the tx").value();
+                    txn::RemoveInput::State(core_tx_state(tx.state.load()))
+                }
+                txn::RemoveStep::Emit(txn::RemoveEffect::LoadHasWrites) => {
+                    // Read-only transactions cannot leave row versions with stale TxID
+                    // references, so they do not need finalized-state caching.
+                    let tx = entry.as_ref().expect("the lookup found the tx").value();
+                    txn::RemoveInput::Flag(!tx.write_set.lock().is_empty())
+                }
+                txn::RemoveStep::Emit(txn::RemoveEffect::InsertFinalized { commit_ts }) => {
                     crate::without_allocation_faults!(self
                         .insert_finalized_tx_state(tx_id, commit_ts)
                         .expect(ALLOC_ERR_MSG));
+                    txn::RemoveInput::Ok
                 }
-            }
-            let dep_set = std::mem::take(&mut *tx.commit_dep_set.lock());
-            // Invariant: commit_dep_set must be drained before removing the transaction.
-            // CommitEnd and rollback_tx both drain the commit_dep_set to notify dependencies.
-            // If we remove a transaction with non-empty commit_dep_set, those dependencies will wait
-            // forever (deadlock).
-            turso_assert!(
-                dep_set.is_empty(),
-                "remove_tx({tx_id}): commit_dep_set is not empty"
-            );
-            // Invariant: a committed writer must be findable in
-            // `finalized_tx_states` before it leaves `txs`. Other transactions'
-            // commit validation (`check_version_conflicts`) and visibility
-            // checks (`is_end_visible`) look a tombstone's TxID marker up in
-            // `txs` first and `finalized_tx_states` second; a writer absent
-            // from both is treated as "no conflict" / "visible", so reordering
-            // the insert above after this remove would let a conflicting
-            // commit through instead of returning WriteWriteConflict.
-            turso_assert!(
-                !matches!(tx.state.load(), TransactionState::Committed(_))
-                    || tx.write_set.lock().is_empty()
-                    || lookup_finalized_tx_state(&self.finalized_tx_states, tx_id).is_some(),
-                "committed writer must be visible in finalized_tx_states before leaving txs",
-                { "tx_id": tx_id }
-            );
-            self.txs.remove(&tx_id);
-            // The epoch collector of `txs` frees the removed transaction later,
-            // often many transactions later. The write set holds a reference to
-            // each version chain that the transaction wrote, so free it now. No
-            // lookup finds the transaction after the remove above, and only the
-            // connection of the transaction reads its write set.
-            drop(tx.write_set.lock().take());
-            if held_checkpoint_read {
-                self.blocking_checkpoint_lock.unlock();
-            }
-            return;
+                txn::RemoveStep::Emit(txn::RemoveEffect::TakeDepSet) => {
+                    let tx = entry.as_ref().expect("the lookup found the tx").value();
+                    let dep_set = std::mem::take(&mut *tx.commit_dep_set.lock());
+                    txn::RemoveInput::Taken(dep_set.len())
+                }
+                txn::RemoveStep::Emit(txn::RemoveEffect::RemoveTx) => {
+                    if let Some(entry) = entry.as_ref() {
+                        let tx = entry.value();
+                        // Invariant: a committed writer must be findable in
+                        // `finalized_tx_states` before it leaves `txs`. Other transactions'
+                        // commit validation (`check_version_conflicts`) and visibility
+                        // checks (`is_end_visible`) look a tombstone's TxID marker up in
+                        // `txs` first and `finalized_tx_states` second; a writer absent
+                        // from both is treated as "no conflict" / "visible", so reordering
+                        // the insert above after this remove would let a conflicting
+                        // commit through instead of returning WriteWriteConflict.
+                        turso_assert!(
+                            !matches!(tx.state.load(), TransactionState::Committed(_))
+                                || tx.write_set.lock().is_empty()
+                                || lookup_finalized_tx_state(&self.finalized_tx_states, tx_id)
+                                    .is_some(),
+                            "committed writer must be visible in finalized_tx_states before leaving txs",
+                            { "tx_id": tx_id }
+                        );
+                    }
+                    self.txs.remove(&tx_id);
+                    // The epoch collector of `txs` frees the removed transaction later,
+                    // often many transactions later. The write set holds a reference to
+                    // each version chain that the transaction wrote, so free it now. No
+                    // lookup finds the transaction after the remove above, and only the
+                    // connection of the transaction reads its write set.
+                    if let Some(entry) = entry.as_ref() {
+                        drop(entry.value().write_set.lock().take());
+                    }
+                    txn::RemoveInput::Ok
+                }
+                txn::RemoveStep::Emit(txn::RemoveEffect::UnlockCheckpointRead) => {
+                    self.blocking_checkpoint_lock.unlock();
+                    txn::RemoveInput::Ok
+                }
+                txn::RemoveStep::Done => return,
+                // Invariant: commit_dep_set must be drained before removing the transaction.
+                // CommitEnd and rollback_tx both drain the commit_dep_set to notify dependencies.
+                // If we remove a transaction with non-empty commit_dep_set, those dependencies will wait
+                // forever (deadlock).
+                txn::RemoveStep::Impossible(txn::RemoveViolation::DepSetNotEmpty) => {
+                    turso_assert_unreachable!(
+                        "remove_tx: commit_dep_set is not empty",
+                        { "tx_id": tx_id }
+                    )
+                }
+            };
         }
-        self.txs.remove(&tx_id);
     }
 
     #[turso_macros::allocation_site(crate::alloc::MvStoreAllocationSite::FinalizedTxStateInsert)]
@@ -7377,42 +7403,17 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
         if let Some(connection) = connection {
             connection.set_mv_tx_for_db(db, None);
         }
-        let dirty_stamp = match tx.state.load() {
-            TransactionState::Active => None,
+        let state = tx.state.load();
+        let dirty_stamp = match state {
             // Commits record dirty keys only for the passive checkpoint.
             TransactionState::Preparing(end_ts) => {
                 self.experimental_mvcc_passive_checkpoint.then_some(end_ts)
             }
-            other => {
-                unreachable!("rollback_tx requires Active or Preparing, got {other:?}")
-            }
+            _ => None,
         };
         // Hekaton Section 3.3: "If it aborted, it forces the dependent transactions
         // to also abort by setting their AbortNow flags."
-        let mut dep_set = tx.commit_dep_set.lock();
-        let dependents = std::mem::take(&mut *dep_set);
-        // a txn cannot depend on itself
-        turso_assert!(
-            !dependents.contains(&tx_id),
-            "rollback_tx: transaction has itself in its own commit_dep_set"
-        );
-        for dep_tx_id in &dependents {
-            if let Some(dep_tx_entry) = self.txs.get(dep_tx_id) {
-                let dep_tx = dep_tx_entry.value();
-                dep_tx.shared.abort_now.store(true, Ordering::Release);
-            }
-        }
-        tx.state.store(TransactionState::Aborted);
-        drop(dep_set);
-        tracing::trace!("abort(tx_id={})", tx_id);
-        self.unlock_commit_lock_if_held(tx);
-
-        for dep_tx_id in dependents {
-            if let Some(dep_tx_entry) = self.txs.get(&dep_tx_id) {
-                let dep_tx = dep_tx_entry.value();
-                dep_tx.commit_dep_counter.fetch_sub(1, Ordering::AcqRel);
-            }
-        }
+        self.drain_dependents(tx, txn::DrainCore::abort(core_tx_state(state)));
 
         if self.is_exclusive_tx(&tx_id) {
             self.release_exclusive_tx(&tx_id);
@@ -7599,14 +7600,80 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
     }
 
     fn notify_committed_dependents(&self, tx: &Transaction<A>) {
-        let dependents = std::mem::take(&mut *tx.commit_dep_set.lock());
-        for dep_tx_id in dependents {
-            if let Some(dep_tx_entry) = self.txs.get(&dep_tx_id) {
-                dep_tx_entry
-                    .value()
-                    .commit_dep_counter
-                    .fetch_sub(1, Ordering::AcqRel);
+        self.drain_dependents(tx, txn::DrainCore::commit());
+    }
+
+    /// Runs the effects of `core` on the dependent set of `tx`. The core walks
+    /// the dependents by index from 0, once to set abort flags and once to
+    /// decrement counters, and this function maps each index to the next
+    /// dependent of the set.
+    fn drain_dependents(&self, tx: &Transaction<A>, mut core: txn::DrainCore) {
+        let mut dep_set = None;
+        let mut input = txn::DrainInput::Start;
+        let dependents = loop {
+            match core.step(input) {
+                txn::DrainStep::Emit(txn::DrainEffect::LockDepSet) => {
+                    dep_set = Some(tx.commit_dep_set.lock());
+                    input = txn::DrainInput::Ok;
+                }
+                txn::DrainStep::Emit(txn::DrainEffect::TakeDependents) => {
+                    let dep_set = dep_set.as_mut().expect("the drain locks the set first");
+                    break std::mem::take(&mut **dep_set);
+                }
+                txn::DrainStep::Impossible(txn::DrainViolation::RollbackNotActiveOrPreparing) => {
+                    unreachable!(
+                        "rollback_tx requires Active or Preparing, got {:?}",
+                        core.state
+                    )
+                }
+                step => unreachable!("the drain takes the dependents before {step:?}"),
             }
+        };
+        if core.aborted {
+            // a txn cannot depend on itself
+            turso_assert!(
+                !dependents.contains(&tx.tx_id),
+                "rollback_tx: transaction has itself in its own commit_dep_set"
+            );
+        }
+        input = txn::DrainInput::Taken(dependents.len());
+        let mut walk = dependents.iter();
+        loop {
+            match core.step(input) {
+                txn::DrainStep::Emit(txn::DrainEffect::SetAbortNow { index }) => {
+                    if index == 0 {
+                        walk = dependents.iter();
+                    }
+                    let dep_tx_id = walk.next().expect("the index is below the set size");
+                    if let Some(dep_tx_entry) = self.txs.get(dep_tx_id) {
+                        let dep_tx = dep_tx_entry.value();
+                        dep_tx.shared.abort_now.store(true, Ordering::Release);
+                    }
+                }
+                txn::DrainStep::Emit(txn::DrainEffect::StoreAborted) => {
+                    tx.state.store(TransactionState::Aborted);
+                }
+                txn::DrainStep::Emit(txn::DrainEffect::UnlockDepSet) => {
+                    drop(dep_set.take());
+                }
+                txn::DrainStep::Emit(txn::DrainEffect::ReleaseCommitLock) => {
+                    tracing::trace!("abort(tx_id={})", tx.tx_id);
+                    self.unlock_commit_lock_if_held(tx);
+                }
+                txn::DrainStep::Emit(txn::DrainEffect::DecrementCounter { index }) => {
+                    if index == 0 {
+                        walk = dependents.iter();
+                    }
+                    let dep_tx_id = walk.next().expect("the index is below the set size");
+                    if let Some(dep_tx_entry) = self.txs.get(dep_tx_id) {
+                        let dep_tx = dep_tx_entry.value();
+                        dep_tx.commit_dep_counter.fetch_sub(1, Ordering::AcqRel);
+                    }
+                }
+                txn::DrainStep::Done => return,
+                step => unreachable!("the drain does not repeat {step:?}"),
+            }
+            input = txn::DrainInput::Ok;
         }
     }
 
@@ -11377,28 +11444,43 @@ impl RowVersion {
 ///
 /// The lock on `commit_dep_set` serializes with the drain in commit/abort
 /// resolution, preventing the race where we push an entry after the drain.
+/// Checks the commit dependencies of `tx` once. `txn::WaitCore` decides the
+/// order of the loads: abort flag, counter, then abort flag again.
+fn wait_for_commit_dependencies<A: ConcurrentAllocator>(tx: &Transaction<A>) -> txn::WaitOutcome {
+    let mut core = txn::WaitCore::new();
+    let mut input = txn::WaitInput::Start;
+    loop {
+        match core.step(input) {
+            txn::WaitStep::Emit(txn::WaitEffect::LoadAbortNow) => {
+                input = txn::WaitInput::AbortNow(tx.shared.abort_now.load(Ordering::Acquire));
+            }
+            txn::WaitStep::Emit(txn::WaitEffect::LoadCounter) => {
+                input = txn::WaitInput::Counter(tx.commit_dep_counter.load(Ordering::Acquire));
+            }
+            txn::WaitStep::Done(outcome) => return outcome,
+        }
+    }
+}
+
 fn register_commit_dependency<A: ConcurrentAllocator>(
     txs: &SkipMap<TxID, Transaction<A>, BasicComparator, A>,
     dependent_tx: &Transaction<A>,
     depended_on_tx_id: TxID,
 ) {
-    turso_assert!(
-        dependent_tx.tx_id != depended_on_tx_id,
-        "transaction cannot depend on itself"
-    );
-    let Some(depended_on) = txs.get(&depended_on_tx_id) else {
-        // Transaction was already committed and removed from the map
-        // (CommitEnd calls remove_tx after setting Committed and draining
-        // CommitDepSet). Dependency is trivially resolved.
-        return;
-    };
-    let depended_on = depended_on.value();
-
+    // None: the transaction was already committed and removed from the map
+    // (CommitEnd calls remove_tx after setting Committed and draining
+    // CommitDepSet).
+    let entry = txs.get(&depended_on_tx_id);
+    let depended_on = entry.as_ref().map(|entry| entry.value());
     // Hold lock while checking state to serialize with the drain in
     // commit/abort postprocessing.
-    let mut dep_set = depended_on.commit_dep_set.lock();
-    match depended_on.state.load() {
-        TransactionState::Preparing(_) => {
+    let dep_set = depended_on.map(|tx| tx.commit_dep_set.lock());
+    let state = depended_on.map(|tx| core_tx_state(tx.state.load()));
+    let action = txn::register_dependency(dependent_tx.tx_id, depended_on_tx_id, state);
+    match action {
+        txn::DepAction::Resolved => {}
+        txn::DepAction::Register => {
+            let mut dep_set = dep_set.expect("a registered dependency has a dependent set");
             // Increment counter BEFORE inserting into dep_set and BEFORE dropping
             // the lock. This prevents underflow: if we inserted first and
             // released the lock, the depended-on tx could drain the dep_set
@@ -11416,14 +11498,7 @@ fn register_commit_dependency<A: ConcurrentAllocator>(
                 depended_on_tx_id
             );
         }
-        TransactionState::Active => {
-            turso_assert!(false, "a txn found dependent on active txn");
-        }
-        TransactionState::Committed(_) => {
-            // Already committed — dependency trivially resolved.
-        }
-        TransactionState::Aborted | TransactionState::Terminated => {
-            // Already aborted — cascade abort to dependent.
+        txn::DepAction::CascadeAbort => {
             drop(dep_set);
             dependent_tx.shared.abort_now.store(true, Ordering::Release);
             tracing::trace!(
@@ -11431,6 +11506,12 @@ fn register_commit_dependency<A: ConcurrentAllocator>(
                 dependent_tx.tx_id,
                 depended_on_tx_id
             );
+        }
+        txn::DepAction::Impossible(txn::DepViolation::SelfDependency) => {
+            turso_assert_unreachable!("transaction cannot depend on itself")
+        }
+        txn::DepAction::Impossible(txn::DepViolation::ActiveDependency) => {
+            turso_assert_unreachable!("a txn found dependent on active txn")
         }
     }
 }

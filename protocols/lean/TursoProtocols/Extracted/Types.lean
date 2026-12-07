@@ -21,6 +21,24 @@ set_option maxRecDepth 2048
 
 namespace turso_protocols
 
+/-- [turso_protocols::mvcc_txn::DepViolation]
+    Source: 'protocols/src/mvcc_txn.rs', lines 20:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_txn.DepViolation where
+| SelfDependency : mvcc_txn.DepViolation
+| ActiveDependency : mvcc_txn.DepViolation
+
+/-- [turso_protocols::mvcc_txn::DepAction]
+    Source: 'protocols/src/mvcc_txn.rs', lines 30:0-41:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_txn.DepAction where
+| Resolved : mvcc_txn.DepAction
+| Register : mvcc_txn.DepAction
+| CascadeAbort : mvcc_txn.DepAction
+| Impossible : mvcc_txn.DepViolation → mvcc_txn.DepAction
+
 /-- [turso_protocols::mvcc_visibility::TxState]
     Source: 'protocols/src/mvcc_visibility.rs', lines 14:0-21:1
     Visibility: public -/
@@ -31,6 +49,188 @@ inductive mvcc_visibility.TxState where
 | Aborted : mvcc_visibility.TxState
 | Terminated : mvcc_visibility.TxState
 | Committed : Std.U64 → mvcc_visibility.TxState
+
+/-- [turso_protocols::mvcc_txn::WaitEffect]
+    Source: 'protocols/src/mvcc_txn.rs', lines 68:0-73:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_txn.WaitEffect where
+| LoadAbortNow : mvcc_txn.WaitEffect
+| LoadCounter : mvcc_txn.WaitEffect
+
+/-- [turso_protocols::mvcc_txn::WaitInput]
+    Source: 'protocols/src/mvcc_txn.rs', lines 77:0-81:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_txn.WaitInput where
+| Start : mvcc_txn.WaitInput
+| AbortNow : Bool → mvcc_txn.WaitInput
+| Counter : Std.U64 → mvcc_txn.WaitInput
+
+/-- [turso_protocols::mvcc_txn::WaitOutcome]
+    Source: 'protocols/src/mvcc_txn.rs', lines 84:0-91:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_txn.WaitOutcome where
+| Abort : mvcc_txn.WaitOutcome
+| Yield : mvcc_txn.WaitOutcome
+| Proceed : mvcc_txn.WaitOutcome
+
+/-- [turso_protocols::mvcc_txn::WaitStep]
+    Source: 'protocols/src/mvcc_txn.rs', lines 94:0-97:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_txn.WaitStep where
+| Emit : mvcc_txn.WaitEffect → mvcc_txn.WaitStep
+| Done : mvcc_txn.WaitOutcome → mvcc_txn.WaitStep
+
+/-- [turso_protocols::mvcc_txn::WaitPhase]
+    Source: 'protocols/src/mvcc_txn.rs', lines 101:0-107:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_txn.WaitPhase where
+| Start : mvcc_txn.WaitPhase
+| LoadAbortNow : mvcc_txn.WaitPhase
+| LoadCounter : mvcc_txn.WaitPhase
+| LoadAbortNowAgain : mvcc_txn.WaitPhase
+| Done : mvcc_txn.WaitOutcome → mvcc_txn.WaitPhase
+
+/-- [turso_protocols::mvcc_txn::WaitCore]
+    Source: 'protocols/src/mvcc_txn.rs', lines 112:0-114:1
+    Visibility: public -/
+structure mvcc_txn.WaitCore where
+  phase : mvcc_txn.WaitPhase
+
+/-- [turso_protocols::mvcc_txn::DrainEffect]
+    Source: 'protocols/src/mvcc_txn.rs', lines 194:0-209:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_txn.DrainEffect where
+| LockDepSet : mvcc_txn.DrainEffect
+| TakeDependents : mvcc_txn.DrainEffect
+| SetAbortNow : Std.Usize → mvcc_txn.DrainEffect
+| StoreAborted : mvcc_txn.DrainEffect
+| UnlockDepSet : mvcc_txn.DrainEffect
+| ReleaseCommitLock : mvcc_txn.DrainEffect
+| DecrementCounter : Std.Usize → mvcc_txn.DrainEffect
+
+/-- [turso_protocols::mvcc_txn::DrainInput]
+    Source: 'protocols/src/mvcc_txn.rs', lines 212:0-218:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_txn.DrainInput where
+| Start : mvcc_txn.DrainInput
+| Ok : mvcc_txn.DrainInput
+| Taken : Std.Usize → mvcc_txn.DrainInput
+
+/-- [turso_protocols::mvcc_txn::DrainViolation]
+    Source: 'protocols/src/mvcc_txn.rs', lines 222:0-225:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_txn.DrainViolation where
+| RollbackNotActiveOrPreparing : mvcc_txn.DrainViolation
+
+/-- [turso_protocols::mvcc_txn::DrainStep]
+    Source: 'protocols/src/mvcc_txn.rs', lines 228:0-232:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_txn.DrainStep where
+| Emit : mvcc_txn.DrainEffect → mvcc_txn.DrainStep
+| Done : mvcc_txn.DrainStep
+| Impossible : mvcc_txn.DrainViolation → mvcc_txn.DrainStep
+
+/-- [turso_protocols::mvcc_txn::DrainPhase]
+    Source: 'protocols/src/mvcc_txn.rs', lines 236:0-246:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_txn.DrainPhase where
+| Start : mvcc_txn.DrainPhase
+| LockDepSet : mvcc_txn.DrainPhase
+| TakeDependents : mvcc_txn.DrainPhase
+| SetAbortNow : mvcc_txn.DrainPhase
+| StoreAborted : mvcc_txn.DrainPhase
+| UnlockDepSet : mvcc_txn.DrainPhase
+| ReleaseCommitLock : mvcc_txn.DrainPhase
+| DecrementCounter : mvcc_txn.DrainPhase
+| Done : mvcc_txn.DrainPhase
+
+/-- [turso_protocols::mvcc_txn::DrainCore]
+    Source: 'protocols/src/mvcc_txn.rs', lines 263:0-273:1
+    Visibility: public -/
+structure mvcc_txn.DrainCore where
+  phase : mvcc_txn.DrainPhase
+  aborted : Bool
+  state : mvcc_visibility.TxState
+  n : Std.Usize
+  i : Std.Usize
+
+/-- [turso_protocols::mvcc_txn::RemoveEffect]
+    Source: 'protocols/src/mvcc_txn.rs', lines 411:0-432:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_txn.RemoveEffect where
+| RemoveSequenceAllocations : mvcc_txn.RemoveEffect
+| LookupTx : mvcc_txn.RemoveEffect
+| LoadCheckpointRead : mvcc_txn.RemoveEffect
+| LoadState : mvcc_txn.RemoveEffect
+| LoadHasWrites : mvcc_txn.RemoveEffect
+| InsertFinalized : Std.U64 → mvcc_txn.RemoveEffect
+| TakeDepSet : mvcc_txn.RemoveEffect
+| RemoveTx : mvcc_txn.RemoveEffect
+| UnlockCheckpointRead : mvcc_txn.RemoveEffect
+
+/-- [turso_protocols::mvcc_txn::RemoveInput]
+    Source: 'protocols/src/mvcc_txn.rs', lines 435:0-441:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_txn.RemoveInput where
+| Start : mvcc_txn.RemoveInput
+| Ok : mvcc_txn.RemoveInput
+| Flag : Bool → mvcc_txn.RemoveInput
+| State : mvcc_visibility.TxState → mvcc_txn.RemoveInput
+| Taken : Std.Usize → mvcc_txn.RemoveInput
+
+/-- [turso_protocols::mvcc_txn::RemoveViolation]
+    Source: 'protocols/src/mvcc_txn.rs', lines 445:0-448:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_txn.RemoveViolation where
+| DepSetNotEmpty : mvcc_txn.RemoveViolation
+
+/-- [turso_protocols::mvcc_txn::RemoveStep]
+    Source: 'protocols/src/mvcc_txn.rs', lines 451:0-455:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_txn.RemoveStep where
+| Emit : mvcc_txn.RemoveEffect → mvcc_txn.RemoveStep
+| Done : mvcc_txn.RemoveStep
+| Impossible : mvcc_txn.RemoveViolation → mvcc_txn.RemoveStep
+
+/-- [turso_protocols::mvcc_txn::RemovePhase]
+    Source: 'protocols/src/mvcc_txn.rs', lines 459:0-471:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_txn.RemovePhase where
+| Start : mvcc_txn.RemovePhase
+| RemoveSequenceAllocations : mvcc_txn.RemovePhase
+| LookupTx : mvcc_txn.RemovePhase
+| LoadCheckpointRead : mvcc_txn.RemovePhase
+| LoadState : mvcc_txn.RemovePhase
+| LoadHasWrites : mvcc_txn.RemovePhase
+| InsertFinalized : mvcc_txn.RemovePhase
+| TakeDepSet : mvcc_txn.RemovePhase
+| RemoveTx : mvcc_txn.RemovePhase
+| UnlockCheckpointRead : mvcc_txn.RemovePhase
+| Done : mvcc_txn.RemovePhase
+
+/-- [turso_protocols::mvcc_txn::RemoveCore]
+    Source: 'protocols/src/mvcc_txn.rs', lines 482:0-490:1
+    Visibility: public -/
+structure mvcc_txn.RemoveCore where
+  phase : mvcc_txn.RemovePhase
+  found : Bool
+  held_checkpoint_read : Bool
+  commit_ts : Std.U64
 
 /-- [turso_protocols::mvcc_visibility::Owner]
     Source: 'protocols/src/mvcc_visibility.rs', lines 25:0-32:1

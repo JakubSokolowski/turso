@@ -46,27 +46,1409 @@ def core.option.Option.Insts.CoreCmpPartialEqOption {T : Type _}
   eq := core.option.Option.Insts.CoreCmpPartialEqOption.eq cmpPartialEqInst
 }
 
-/-- [turso_protocols::mvcc_visibility::{impl core::clone::Clone for turso_protocols::mvcc_visibility::TxState}::clone]:
-    Source: 'protocols/src/mvcc_visibility.rs', lines 13:9-13:14
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::DepViolation}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 19:9-19:14
     Visibility: public -/
-def mvcc_visibility.TxState.Insts.CoreCloneClone.clone
-  (self : mvcc_visibility.TxState) : Result mvcc_visibility.TxState := do
+def mvcc_txn.DepViolation.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.DepViolation) : Result mvcc_txn.DepViolation := do
   ok self
 
-/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::clone::Clone for turso_protocols::mvcc_visibility::TxState}]
-    Source: 'protocols/src/mvcc_visibility.rs', lines 13:9-13:14 -/
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::DepViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 19:9-19:14 -/
 @[reducible]
-def mvcc_visibility.TxState.Insts.CoreCloneClone : core.clone.Clone
-  mvcc_visibility.TxState := {
-  clone := mvcc_visibility.TxState.Insts.CoreCloneClone.clone
+def mvcc_txn.DepViolation.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.DepViolation := {
+  clone := mvcc_txn.DepViolation.Insts.CoreCloneClone.clone
 }
 
-/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::marker::Copy for turso_protocols::mvcc_visibility::TxState}]
-    Source: 'protocols/src/mvcc_visibility.rs', lines 13:16-13:20 -/
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::DepViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 19:16-19:20 -/
 @[reducible]
-def mvcc_visibility.TxState.Insts.CoreMarkerCopy : core.marker.Copy
-  mvcc_visibility.TxState := {
-  cloneInst := mvcc_visibility.TxState.Insts.CoreCloneClone
+def mvcc_txn.DepViolation.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.DepViolation := {
+  cloneInst := mvcc_txn.DepViolation.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::DepViolation}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 19:22-19:27
+    Visibility: public -/
+def mvcc_txn.DepViolation.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.DepViolation) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_txn.DepViolation.SelfDependency =>
+    core.fmt.Formatter.write_str f (toStr "SelfDependency")
+  | mvcc_txn.DepViolation.ActiveDependency =>
+    core.fmt.Formatter.write_str f (toStr "ActiveDependency")
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::DepViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 19:22-19:27 -/
+@[reducible]
+def mvcc_txn.DepViolation.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_txn.DepViolation := {
+  fmt := mvcc_txn.DepViolation.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::DepViolation> for turso_protocols::mvcc_txn::DepViolation}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 19:29-19:38
+    Visibility: public -/
+def mvcc_txn.DepViolation.Insts.CoreCmpPartialEqDepViolation.eq
+  (self : mvcc_txn.DepViolation) (other : mvcc_txn.DepViolation) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::DepViolation> for turso_protocols::mvcc_txn::DepViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 19:29-19:38 -/
+@[reducible]
+def mvcc_txn.DepViolation.Insts.CoreCmpPartialEqDepViolation :
+  core.cmp.PartialEq mvcc_txn.DepViolation mvcc_txn.DepViolation := {
+  eq := mvcc_txn.DepViolation.Insts.CoreCmpPartialEqDepViolation.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::DepViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 19:29-19:38 -/
+@[reducible]
+def mvcc_txn.DepViolation.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.DepViolation := {
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::DepViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 19:40-19:42 -/
+@[reducible]
+impl_def mvcc_txn.DepViolation.Insts.CoreCmpEq : core.cmp.Eq
+  mvcc_txn.DepViolation := {
+  partialEqInst := mvcc_txn.DepViolation.Insts.CoreCmpPartialEqDepViolation
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    mvcc_txn.DepViolation.Insts.CoreCmpEq
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::DepAction}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 29:9-29:14
+    Visibility: public -/
+def mvcc_txn.DepAction.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.DepAction) : Result mvcc_txn.DepAction := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::DepAction}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 29:9-29:14 -/
+@[reducible]
+def mvcc_txn.DepAction.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.DepAction := {
+  clone := mvcc_txn.DepAction.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::DepAction}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 29:16-29:20 -/
+@[reducible]
+def mvcc_txn.DepAction.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.DepAction := {
+  cloneInst := mvcc_txn.DepAction.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::DepAction}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 29:22-29:27
+    Visibility: public -/
+def mvcc_txn.DepAction.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.DepAction) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_txn.DepAction.Resolved =>
+    core.fmt.Formatter.write_str f (toStr "Resolved")
+  | mvcc_txn.DepAction.Register =>
+    core.fmt.Formatter.write_str f (toStr "Register")
+  | mvcc_txn.DepAction.CascadeAbort =>
+    core.fmt.Formatter.write_str f (toStr "CascadeAbort")
+  | mvcc_txn.DepAction.Impossible __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared mvcc_txn.DepViolation.Insts.CoreFmtDebug)
+        __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Impossible")
+      __self_01
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::DepAction}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 29:22-29:27 -/
+@[reducible]
+def mvcc_txn.DepAction.Insts.CoreFmtDebug : core.fmt.Debug mvcc_txn.DepAction
+  := {
+  fmt := mvcc_txn.DepAction.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::DepAction> for turso_protocols::mvcc_txn::DepAction}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 29:29-29:38
+    Visibility: public -/
+def mvcc_txn.DepAction.Insts.CoreCmpPartialEqDepAction.eq
+  (self : mvcc_txn.DepAction) (other : mvcc_txn.DepAction) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | mvcc_txn.DepAction.Resolved => ok true
+    | mvcc_txn.DepAction.Register => ok true
+    | mvcc_txn.DepAction.CascadeAbort => ok true
+    | mvcc_txn.DepAction.Impossible __self_0 =>
+      match other with
+      | mvcc_txn.DepAction.Resolved => ok true
+      | mvcc_txn.DepAction.Register => ok true
+      | mvcc_txn.DepAction.CascadeAbort => ok true
+      | mvcc_txn.DepAction.Impossible __arg1_0 =>
+        mvcc_txn.DepViolation.Insts.CoreCmpPartialEqDepViolation.eq __self_0
+          __arg1_0
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::DepAction> for turso_protocols::mvcc_txn::DepAction}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 29:29-29:38 -/
+@[reducible]
+def mvcc_txn.DepAction.Insts.CoreCmpPartialEqDepAction : core.cmp.PartialEq
+  mvcc_txn.DepAction mvcc_txn.DepAction := {
+  eq := mvcc_txn.DepAction.Insts.CoreCmpPartialEqDepAction.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::DepAction}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 29:29-29:38 -/
+@[reducible]
+def mvcc_txn.DepAction.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.DepAction := {
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::DepAction}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 29:40-29:42
+    Visibility: public -/
+def mvcc_txn.DepAction.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_txn.DepAction) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::DepAction}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 29:40-29:42 -/
+@[reducible]
+def mvcc_txn.DepAction.Insts.CoreCmpEq : core.cmp.Eq mvcc_txn.DepAction := {
+  partialEqInst := mvcc_txn.DepAction.Insts.CoreCmpPartialEqDepAction
+  assert_fields_are_eq :=
+    mvcc_txn.DepAction.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_txn::register_dependency]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 47:0-64:1
+    Visibility: public -/
+def mvcc_txn.register_dependency
+  (dependent : Std.U64) (depended_on : Std.U64)
+  (state : Option mvcc_visibility.TxState) :
+  Result mvcc_txn.DepAction
+  := do
+  if dependent = depended_on
+  then ok (mvcc_txn.DepAction.Impossible mvcc_txn.DepViolation.SelfDependency)
+  else
+    match state with
+    | none => ok mvcc_txn.DepAction.Resolved
+    | some s =>
+      match s with
+      | mvcc_visibility.TxState.Active =>
+        ok (mvcc_txn.DepAction.Impossible
+          mvcc_txn.DepViolation.ActiveDependency)
+      | mvcc_visibility.TxState.Preparing _ => ok mvcc_txn.DepAction.Register
+      | mvcc_visibility.TxState.Aborted => ok mvcc_txn.DepAction.CascadeAbort
+      | mvcc_visibility.TxState.Terminated =>
+        ok mvcc_txn.DepAction.CascadeAbort
+      | mvcc_visibility.TxState.Committed _ => ok mvcc_txn.DepAction.Resolved
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::WaitEffect}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 67:9-67:14
+    Visibility: public -/
+def mvcc_txn.WaitEffect.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.WaitEffect) : Result mvcc_txn.WaitEffect := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::WaitEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 67:9-67:14 -/
+@[reducible]
+def mvcc_txn.WaitEffect.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.WaitEffect := {
+  clone := mvcc_txn.WaitEffect.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::WaitEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 67:16-67:20 -/
+@[reducible]
+def mvcc_txn.WaitEffect.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.WaitEffect := {
+  cloneInst := mvcc_txn.WaitEffect.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::WaitEffect}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 67:22-67:27
+    Visibility: public -/
+def mvcc_txn.WaitEffect.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.WaitEffect) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_txn.WaitEffect.LoadAbortNow =>
+    core.fmt.Formatter.write_str f (toStr "LoadAbortNow")
+  | mvcc_txn.WaitEffect.LoadCounter =>
+    core.fmt.Formatter.write_str f (toStr "LoadCounter")
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::WaitEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 67:22-67:27 -/
+@[reducible]
+def mvcc_txn.WaitEffect.Insts.CoreFmtDebug : core.fmt.Debug mvcc_txn.WaitEffect
+  := {
+  fmt := mvcc_txn.WaitEffect.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::WaitEffect> for turso_protocols::mvcc_txn::WaitEffect}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 67:29-67:38
+    Visibility: public -/
+def mvcc_txn.WaitEffect.Insts.CoreCmpPartialEqWaitEffect.eq
+  (self : mvcc_txn.WaitEffect) (other : mvcc_txn.WaitEffect) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::WaitEffect> for turso_protocols::mvcc_txn::WaitEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 67:29-67:38 -/
+@[reducible]
+def mvcc_txn.WaitEffect.Insts.CoreCmpPartialEqWaitEffect : core.cmp.PartialEq
+  mvcc_txn.WaitEffect mvcc_txn.WaitEffect := {
+  eq := mvcc_txn.WaitEffect.Insts.CoreCmpPartialEqWaitEffect.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::WaitEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 67:29-67:38 -/
+@[reducible]
+def mvcc_txn.WaitEffect.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.WaitEffect := {
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::WaitEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 67:40-67:42 -/
+@[reducible]
+impl_def mvcc_txn.WaitEffect.Insts.CoreCmpEq : core.cmp.Eq mvcc_txn.WaitEffect
+  := {
+  partialEqInst := mvcc_txn.WaitEffect.Insts.CoreCmpPartialEqWaitEffect
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    mvcc_txn.WaitEffect.Insts.CoreCmpEq
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::WaitInput}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 76:9-76:14
+    Visibility: public -/
+def mvcc_txn.WaitInput.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.WaitInput) : Result mvcc_txn.WaitInput := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::WaitInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 76:9-76:14 -/
+@[reducible]
+def mvcc_txn.WaitInput.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.WaitInput := {
+  clone := mvcc_txn.WaitInput.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::WaitInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 76:16-76:20 -/
+@[reducible]
+def mvcc_txn.WaitInput.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.WaitInput := {
+  cloneInst := mvcc_txn.WaitInput.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::WaitInput}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 76:22-76:27
+    Visibility: public -/
+def mvcc_txn.WaitInput.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.WaitInput) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_txn.WaitInput.Start => core.fmt.Formatter.write_str f (toStr "Start")
+  | mvcc_txn.WaitInput.AbortNow __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugBool) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "AbortNow")
+      __self_01
+  | mvcc_txn.WaitInput.Counter __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Counter") __self_01
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::WaitInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 76:22-76:27 -/
+@[reducible]
+def mvcc_txn.WaitInput.Insts.CoreFmtDebug : core.fmt.Debug mvcc_txn.WaitInput
+  := {
+  fmt := mvcc_txn.WaitInput.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::WaitInput> for turso_protocols::mvcc_txn::WaitInput}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 76:29-76:38
+    Visibility: public -/
+def mvcc_txn.WaitInput.Insts.CoreCmpPartialEqWaitInput.eq
+  (self : mvcc_txn.WaitInput) (other : mvcc_txn.WaitInput) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | mvcc_txn.WaitInput.Start => ok true
+    | mvcc_txn.WaitInput.AbortNow __self_0 =>
+      match other with
+      | mvcc_txn.WaitInput.Start => ok true
+      | mvcc_txn.WaitInput.AbortNow __arg1_0 =>
+        core.cmp.impls.PartialEqBool.eq __self_0 __arg1_0
+      | mvcc_txn.WaitInput.Counter _ => ok true
+    | mvcc_txn.WaitInput.Counter __self_0 =>
+      match other with
+      | mvcc_txn.WaitInput.Start => ok true
+      | mvcc_txn.WaitInput.AbortNow _ => ok true
+      | mvcc_txn.WaitInput.Counter __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU64.eq __self_0 __arg1_0)
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::WaitInput> for turso_protocols::mvcc_txn::WaitInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 76:29-76:38 -/
+@[reducible]
+def mvcc_txn.WaitInput.Insts.CoreCmpPartialEqWaitInput : core.cmp.PartialEq
+  mvcc_txn.WaitInput mvcc_txn.WaitInput := {
+  eq := mvcc_txn.WaitInput.Insts.CoreCmpPartialEqWaitInput.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::WaitInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 76:29-76:38 -/
+@[reducible]
+def mvcc_txn.WaitInput.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.WaitInput := {
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::WaitInput}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 76:40-76:42
+    Visibility: public -/
+def mvcc_txn.WaitInput.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_txn.WaitInput) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::WaitInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 76:40-76:42 -/
+@[reducible]
+def mvcc_txn.WaitInput.Insts.CoreCmpEq : core.cmp.Eq mvcc_txn.WaitInput := {
+  partialEqInst := mvcc_txn.WaitInput.Insts.CoreCmpPartialEqWaitInput
+  assert_fields_are_eq :=
+    mvcc_txn.WaitInput.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::WaitOutcome}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 83:9-83:14
+    Visibility: public -/
+def mvcc_txn.WaitOutcome.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.WaitOutcome) : Result mvcc_txn.WaitOutcome := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::WaitOutcome}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 83:9-83:14 -/
+@[reducible]
+def mvcc_txn.WaitOutcome.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.WaitOutcome := {
+  clone := mvcc_txn.WaitOutcome.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::WaitOutcome}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 83:16-83:20 -/
+@[reducible]
+def mvcc_txn.WaitOutcome.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.WaitOutcome := {
+  cloneInst := mvcc_txn.WaitOutcome.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::WaitOutcome}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 83:22-83:27
+    Visibility: public -/
+def mvcc_txn.WaitOutcome.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.WaitOutcome) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_txn.WaitOutcome.Abort =>
+    core.fmt.Formatter.write_str f (toStr "Abort")
+  | mvcc_txn.WaitOutcome.Yield =>
+    core.fmt.Formatter.write_str f (toStr "Yield")
+  | mvcc_txn.WaitOutcome.Proceed =>
+    core.fmt.Formatter.write_str f (toStr "Proceed")
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::WaitOutcome}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 83:22-83:27 -/
+@[reducible]
+def mvcc_txn.WaitOutcome.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_txn.WaitOutcome := {
+  fmt := mvcc_txn.WaitOutcome.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::WaitOutcome> for turso_protocols::mvcc_txn::WaitOutcome}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 83:29-83:38
+    Visibility: public -/
+def mvcc_txn.WaitOutcome.Insts.CoreCmpPartialEqWaitOutcome.eq
+  (self : mvcc_txn.WaitOutcome) (other : mvcc_txn.WaitOutcome) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::WaitOutcome> for turso_protocols::mvcc_txn::WaitOutcome}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 83:29-83:38 -/
+@[reducible]
+def mvcc_txn.WaitOutcome.Insts.CoreCmpPartialEqWaitOutcome : core.cmp.PartialEq
+  mvcc_txn.WaitOutcome mvcc_txn.WaitOutcome := {
+  eq := mvcc_txn.WaitOutcome.Insts.CoreCmpPartialEqWaitOutcome.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::WaitOutcome}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 83:29-83:38 -/
+@[reducible]
+def mvcc_txn.WaitOutcome.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.WaitOutcome := {
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::WaitOutcome}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 83:40-83:42 -/
+@[reducible]
+impl_def mvcc_txn.WaitOutcome.Insts.CoreCmpEq : core.cmp.Eq
+  mvcc_txn.WaitOutcome := {
+  partialEqInst := mvcc_txn.WaitOutcome.Insts.CoreCmpPartialEqWaitOutcome
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    mvcc_txn.WaitOutcome.Insts.CoreCmpEq
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::WaitStep}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 93:9-93:14
+    Visibility: public -/
+def mvcc_txn.WaitStep.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.WaitStep) : Result mvcc_txn.WaitStep := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::WaitStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 93:9-93:14 -/
+@[reducible]
+def mvcc_txn.WaitStep.Insts.CoreCloneClone : core.clone.Clone mvcc_txn.WaitStep
+  := {
+  clone := mvcc_txn.WaitStep.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::WaitStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 93:16-93:20 -/
+@[reducible]
+def mvcc_txn.WaitStep.Insts.CoreMarkerCopy : core.marker.Copy mvcc_txn.WaitStep
+  := {
+  cloneInst := mvcc_txn.WaitStep.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::WaitStep}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 93:22-93:27
+    Visibility: public -/
+def mvcc_txn.WaitStep.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.WaitStep) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_txn.WaitStep.Emit __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared mvcc_txn.WaitEffect.Insts.CoreFmtDebug)
+        __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Emit") __self_01
+  | mvcc_txn.WaitStep.Done __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared mvcc_txn.WaitOutcome.Insts.CoreFmtDebug)
+        __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Done") __self_01
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::WaitStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 93:22-93:27 -/
+@[reducible]
+def mvcc_txn.WaitStep.Insts.CoreFmtDebug : core.fmt.Debug mvcc_txn.WaitStep
+  := {
+  fmt := mvcc_txn.WaitStep.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::WaitStep> for turso_protocols::mvcc_txn::WaitStep}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 93:29-93:38
+    Visibility: public -/
+def mvcc_txn.WaitStep.Insts.CoreCmpPartialEqWaitStep.eq
+  (self : mvcc_txn.WaitStep) (other : mvcc_txn.WaitStep) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | mvcc_txn.WaitStep.Emit __self_0 =>
+      match other with
+      | mvcc_txn.WaitStep.Emit __arg1_0 =>
+        mvcc_txn.WaitEffect.Insts.CoreCmpPartialEqWaitEffect.eq __self_0
+          __arg1_0
+      | mvcc_txn.WaitStep.Done _ => fail panic
+    | mvcc_txn.WaitStep.Done __self_0 =>
+      match other with
+      | mvcc_txn.WaitStep.Emit _ => fail panic
+      | mvcc_txn.WaitStep.Done __arg1_0 =>
+        mvcc_txn.WaitOutcome.Insts.CoreCmpPartialEqWaitOutcome.eq __self_0
+          __arg1_0
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::WaitStep> for turso_protocols::mvcc_txn::WaitStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 93:29-93:38 -/
+@[reducible]
+def mvcc_txn.WaitStep.Insts.CoreCmpPartialEqWaitStep : core.cmp.PartialEq
+  mvcc_txn.WaitStep mvcc_txn.WaitStep := {
+  eq := mvcc_txn.WaitStep.Insts.CoreCmpPartialEqWaitStep.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::WaitStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 93:29-93:38 -/
+@[reducible]
+def mvcc_txn.WaitStep.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.WaitStep := {
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::WaitStep}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 93:40-93:42
+    Visibility: public -/
+def mvcc_txn.WaitStep.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_txn.WaitStep) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::WaitStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 93:40-93:42 -/
+@[reducible]
+def mvcc_txn.WaitStep.Insts.CoreCmpEq : core.cmp.Eq mvcc_txn.WaitStep := {
+  partialEqInst := mvcc_txn.WaitStep.Insts.CoreCmpPartialEqWaitStep
+  assert_fields_are_eq :=
+    mvcc_txn.WaitStep.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::WaitPhase}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 100:9-100:14
+    Visibility: public -/
+def mvcc_txn.WaitPhase.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.WaitPhase) : Result mvcc_txn.WaitPhase := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::WaitPhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 100:9-100:14 -/
+@[reducible]
+def mvcc_txn.WaitPhase.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.WaitPhase := {
+  clone := mvcc_txn.WaitPhase.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::WaitPhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 100:16-100:20 -/
+@[reducible]
+def mvcc_txn.WaitPhase.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.WaitPhase := {
+  cloneInst := mvcc_txn.WaitPhase.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::WaitPhase}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 100:22-100:27
+    Visibility: public -/
+def mvcc_txn.WaitPhase.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.WaitPhase) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_txn.WaitPhase.Start => core.fmt.Formatter.write_str f (toStr "Start")
+  | mvcc_txn.WaitPhase.LoadAbortNow =>
+    core.fmt.Formatter.write_str f (toStr "LoadAbortNow")
+  | mvcc_txn.WaitPhase.LoadCounter =>
+    core.fmt.Formatter.write_str f (toStr "LoadCounter")
+  | mvcc_txn.WaitPhase.LoadAbortNowAgain =>
+    core.fmt.Formatter.write_str f (toStr "LoadAbortNowAgain")
+  | mvcc_txn.WaitPhase.Done __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared mvcc_txn.WaitOutcome.Insts.CoreFmtDebug)
+        __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Done") __self_01
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::WaitPhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 100:22-100:27 -/
+@[reducible]
+def mvcc_txn.WaitPhase.Insts.CoreFmtDebug : core.fmt.Debug mvcc_txn.WaitPhase
+  := {
+  fmt := mvcc_txn.WaitPhase.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::WaitPhase> for turso_protocols::mvcc_txn::WaitPhase}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 100:29-100:38
+    Visibility: public -/
+def mvcc_txn.WaitPhase.Insts.CoreCmpPartialEqWaitPhase.eq
+  (self : mvcc_txn.WaitPhase) (other : mvcc_txn.WaitPhase) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | mvcc_txn.WaitPhase.Start => ok true
+    | mvcc_txn.WaitPhase.LoadAbortNow => ok true
+    | mvcc_txn.WaitPhase.LoadCounter => ok true
+    | mvcc_txn.WaitPhase.LoadAbortNowAgain => ok true
+    | mvcc_txn.WaitPhase.Done __self_0 =>
+      match other with
+      | mvcc_txn.WaitPhase.Start => ok true
+      | mvcc_txn.WaitPhase.LoadAbortNow => ok true
+      | mvcc_txn.WaitPhase.LoadCounter => ok true
+      | mvcc_txn.WaitPhase.LoadAbortNowAgain => ok true
+      | mvcc_txn.WaitPhase.Done __arg1_0 =>
+        mvcc_txn.WaitOutcome.Insts.CoreCmpPartialEqWaitOutcome.eq __self_0
+          __arg1_0
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::WaitPhase> for turso_protocols::mvcc_txn::WaitPhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 100:29-100:38 -/
+@[reducible]
+def mvcc_txn.WaitPhase.Insts.CoreCmpPartialEqWaitPhase : core.cmp.PartialEq
+  mvcc_txn.WaitPhase mvcc_txn.WaitPhase := {
+  eq := mvcc_txn.WaitPhase.Insts.CoreCmpPartialEqWaitPhase.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::WaitPhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 100:29-100:38 -/
+@[reducible]
+def mvcc_txn.WaitPhase.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.WaitPhase := {
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::WaitPhase}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 100:40-100:42
+    Visibility: public -/
+def mvcc_txn.WaitPhase.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_txn.WaitPhase) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::WaitPhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 100:40-100:42 -/
+@[reducible]
+def mvcc_txn.WaitPhase.Insts.CoreCmpEq : core.cmp.Eq mvcc_txn.WaitPhase := {
+  partialEqInst := mvcc_txn.WaitPhase.Insts.CoreCmpPartialEqWaitPhase
+  assert_fields_are_eq :=
+    mvcc_txn.WaitPhase.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::WaitCore}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 111:9-111:14
+    Visibility: public -/
+def mvcc_txn.WaitCore.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.WaitCore) : Result mvcc_txn.WaitCore := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::WaitCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 111:9-111:14 -/
+@[reducible]
+def mvcc_txn.WaitCore.Insts.CoreCloneClone : core.clone.Clone mvcc_txn.WaitCore
+  := {
+  clone := mvcc_txn.WaitCore.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::WaitCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 111:16-111:20 -/
+@[reducible]
+def mvcc_txn.WaitCore.Insts.CoreMarkerCopy : core.marker.Copy mvcc_txn.WaitCore
+  := {
+  cloneInst := mvcc_txn.WaitCore.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::WaitCore}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 111:22-111:27
+    Visibility: public -/
+def mvcc_txn.WaitCore.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.WaitCore) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn :=
+    Dyn.mk _ (core.fmt.DebugShared mvcc_txn.WaitPhase.Insts.CoreFmtDebug)
+      self.phase
+  core.fmt.Formatter.debug_struct_field1_finish f (toStr "WaitCore phase") dyn
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::WaitCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 111:22-111:27 -/
+@[reducible]
+def mvcc_txn.WaitCore.Insts.CoreFmtDebug : core.fmt.Debug mvcc_txn.WaitCore
+  := {
+  fmt := mvcc_txn.WaitCore.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::WaitCore> for turso_protocols::mvcc_txn::WaitCore}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 111:29-111:38
+    Visibility: public -/
+def mvcc_txn.WaitCore.Insts.CoreCmpPartialEqWaitCore.eq
+  (self : mvcc_txn.WaitCore) (other : mvcc_txn.WaitCore) : Result Bool := do
+  mvcc_txn.WaitPhase.Insts.CoreCmpPartialEqWaitPhase.eq self.phase other.phase
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::WaitCore> for turso_protocols::mvcc_txn::WaitCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 111:29-111:38 -/
+@[reducible]
+def mvcc_txn.WaitCore.Insts.CoreCmpPartialEqWaitCore : core.cmp.PartialEq
+  mvcc_txn.WaitCore mvcc_txn.WaitCore := {
+  eq := mvcc_txn.WaitCore.Insts.CoreCmpPartialEqWaitCore.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::WaitCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 111:29-111:38 -/
+@[reducible]
+def mvcc_txn.WaitCore.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.WaitCore := {
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::WaitCore}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 111:40-111:42
+    Visibility: public -/
+def mvcc_txn.WaitCore.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_txn.WaitCore) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::WaitCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 111:40-111:42 -/
+@[reducible]
+def mvcc_txn.WaitCore.Insts.CoreCmpEq : core.cmp.Eq mvcc_txn.WaitCore := {
+  partialEqInst := mvcc_txn.WaitCore.Insts.CoreCmpPartialEqWaitCore
+  assert_fields_are_eq :=
+    mvcc_txn.WaitCore.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_txn::{turso_protocols::mvcc_txn::WaitCore}::new]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 117:4-121:5
+    Visibility: public -/
+def mvcc_txn.WaitCore.new : Result mvcc_txn.WaitCore := do
+  ok { phase := mvcc_txn.WaitPhase.Start }
+
+/-- [turso_protocols::mvcc_txn::{turso_protocols::mvcc_txn::WaitCore}::finish]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 180:4-183:5 -/
+def mvcc_txn.WaitCore.finish
+  (self : mvcc_txn.WaitCore) (outcome : mvcc_txn.WaitOutcome) :
+  Result (mvcc_txn.WaitStep × mvcc_txn.WaitCore)
+  := do
+  ok (mvcc_txn.WaitStep.Done outcome,
+    { phase := (mvcc_txn.WaitPhase.Done outcome) })
+
+/-- [turso_protocols::mvcc_txn::{turso_protocols::mvcc_txn::WaitCore}::step]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 125:4-178:5
+    Visibility: public -/
+def mvcc_txn.WaitCore.step
+  (self : mvcc_txn.WaitCore) (input : mvcc_txn.WaitInput) :
+  Result (mvcc_txn.WaitStep × mvcc_txn.WaitCore)
+  := do
+  match self.phase with
+  | mvcc_txn.WaitPhase.Start =>
+    match input with
+    | mvcc_txn.WaitInput.Start =>
+      ok (mvcc_txn.WaitStep.Emit mvcc_txn.WaitEffect.LoadAbortNow,
+        { phase := mvcc_txn.WaitPhase.LoadAbortNow })
+    | mvcc_txn.WaitInput.AbortNow _ => fail panic
+    | mvcc_txn.WaitInput.Counter _ => fail panic
+  | mvcc_txn.WaitPhase.LoadAbortNow =>
+    match input with
+    | mvcc_txn.WaitInput.Start => fail panic
+    | mvcc_txn.WaitInput.AbortNow abort_now =>
+      if abort_now
+      then
+        mvcc_txn.WaitCore.finish { phase := mvcc_txn.WaitPhase.LoadAbortNow }
+          mvcc_txn.WaitOutcome.Abort
+      else
+        ok (mvcc_txn.WaitStep.Emit mvcc_txn.WaitEffect.LoadCounter,
+          { phase := mvcc_txn.WaitPhase.LoadCounter })
+    | mvcc_txn.WaitInput.Counter _ => fail panic
+  | mvcc_txn.WaitPhase.LoadCounter =>
+    match input with
+    | mvcc_txn.WaitInput.Start => fail panic
+    | mvcc_txn.WaitInput.AbortNow _ => fail panic
+    | mvcc_txn.WaitInput.Counter counter =>
+      if counter > 0#u64
+      then
+        mvcc_txn.WaitCore.finish { phase := mvcc_txn.WaitPhase.LoadCounter }
+          mvcc_txn.WaitOutcome.Yield
+      else
+        ok (mvcc_txn.WaitStep.Emit mvcc_txn.WaitEffect.LoadAbortNow,
+          { phase := mvcc_txn.WaitPhase.LoadAbortNowAgain })
+  | mvcc_txn.WaitPhase.LoadAbortNowAgain =>
+    match input with
+    | mvcc_txn.WaitInput.Start => fail panic
+    | mvcc_txn.WaitInput.AbortNow abort_now =>
+      if abort_now
+      then
+        mvcc_txn.WaitCore.finish
+          { phase := mvcc_txn.WaitPhase.LoadAbortNowAgain }
+          mvcc_txn.WaitOutcome.Abort
+      else
+        mvcc_txn.WaitCore.finish
+          { phase := mvcc_txn.WaitPhase.LoadAbortNowAgain }
+          mvcc_txn.WaitOutcome.Proceed
+    | mvcc_txn.WaitInput.Counter _ => fail panic
+  | mvcc_txn.WaitPhase.Done _ => fail panic
+
+/-- [turso_protocols::mvcc_txn::{impl core::default::Default for turso_protocols::mvcc_txn::WaitCore}::default]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 187:4-189:5
+    Visibility: public -/
+def mvcc_txn.WaitCore.Insts.CoreDefaultDefault.default
+  : Result mvcc_txn.WaitCore := do
+  mvcc_txn.WaitCore.new
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::default::Default for turso_protocols::mvcc_txn::WaitCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 186:0-190:1 -/
+@[reducible]
+def mvcc_txn.WaitCore.Insts.CoreDefaultDefault : core.default.Default
+  mvcc_txn.WaitCore := {
+  default := mvcc_txn.WaitCore.Insts.CoreDefaultDefault.default
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::DrainEffect}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 193:9-193:14
+    Visibility: public -/
+def mvcc_txn.DrainEffect.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.DrainEffect) : Result mvcc_txn.DrainEffect := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::DrainEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 193:9-193:14 -/
+@[reducible]
+def mvcc_txn.DrainEffect.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.DrainEffect := {
+  clone := mvcc_txn.DrainEffect.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::DrainEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 193:16-193:20 -/
+@[reducible]
+def mvcc_txn.DrainEffect.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.DrainEffect := {
+  cloneInst := mvcc_txn.DrainEffect.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::DrainEffect}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 193:22-193:27
+    Visibility: public -/
+def mvcc_txn.DrainEffect.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.DrainEffect) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_txn.DrainEffect.LockDepSet =>
+    core.fmt.Formatter.write_str f (toStr "LockDepSet")
+  | mvcc_txn.DrainEffect.TakeDependents =>
+    core.fmt.Formatter.write_str f (toStr "TakeDependents")
+  | mvcc_txn.DrainEffect.SetAbortNow __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugUsize) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "SetAbortNow index")
+      __self_01
+  | mvcc_txn.DrainEffect.StoreAborted =>
+    core.fmt.Formatter.write_str f (toStr "StoreAborted")
+  | mvcc_txn.DrainEffect.UnlockDepSet =>
+    core.fmt.Formatter.write_str f (toStr "UnlockDepSet")
+  | mvcc_txn.DrainEffect.ReleaseCommitLock =>
+    core.fmt.Formatter.write_str f (toStr "ReleaseCommitLock")
+  | mvcc_txn.DrainEffect.DecrementCounter __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugUsize) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr
+      "DecrementCounter index") __self_01
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::DrainEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 193:22-193:27 -/
+@[reducible]
+def mvcc_txn.DrainEffect.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_txn.DrainEffect := {
+  fmt := mvcc_txn.DrainEffect.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::DrainEffect> for turso_protocols::mvcc_txn::DrainEffect}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 193:29-193:38
+    Visibility: public -/
+def mvcc_txn.DrainEffect.Insts.CoreCmpPartialEqDrainEffect.eq
+  (self : mvcc_txn.DrainEffect) (other : mvcc_txn.DrainEffect) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | mvcc_txn.DrainEffect.LockDepSet => ok true
+    | mvcc_txn.DrainEffect.TakeDependents => ok true
+    | mvcc_txn.DrainEffect.SetAbortNow __self_0 =>
+      match other with
+      | mvcc_txn.DrainEffect.LockDepSet => ok true
+      | mvcc_txn.DrainEffect.TakeDependents => ok true
+      | mvcc_txn.DrainEffect.SetAbortNow __arg1_0 =>
+        lift (core.cmp.impls.PartialEqUsize.eq __self_0 __arg1_0)
+      | mvcc_txn.DrainEffect.StoreAborted => ok true
+      | mvcc_txn.DrainEffect.UnlockDepSet => ok true
+      | mvcc_txn.DrainEffect.ReleaseCommitLock => ok true
+      | mvcc_txn.DrainEffect.DecrementCounter _ => ok true
+    | mvcc_txn.DrainEffect.StoreAborted => ok true
+    | mvcc_txn.DrainEffect.UnlockDepSet => ok true
+    | mvcc_txn.DrainEffect.ReleaseCommitLock => ok true
+    | mvcc_txn.DrainEffect.DecrementCounter __self_0 =>
+      match other with
+      | mvcc_txn.DrainEffect.LockDepSet => ok true
+      | mvcc_txn.DrainEffect.TakeDependents => ok true
+      | mvcc_txn.DrainEffect.SetAbortNow _ => ok true
+      | mvcc_txn.DrainEffect.StoreAborted => ok true
+      | mvcc_txn.DrainEffect.UnlockDepSet => ok true
+      | mvcc_txn.DrainEffect.ReleaseCommitLock => ok true
+      | mvcc_txn.DrainEffect.DecrementCounter __arg1_0 =>
+        lift (core.cmp.impls.PartialEqUsize.eq __self_0 __arg1_0)
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::DrainEffect> for turso_protocols::mvcc_txn::DrainEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 193:29-193:38 -/
+@[reducible]
+def mvcc_txn.DrainEffect.Insts.CoreCmpPartialEqDrainEffect : core.cmp.PartialEq
+  mvcc_txn.DrainEffect mvcc_txn.DrainEffect := {
+  eq := mvcc_txn.DrainEffect.Insts.CoreCmpPartialEqDrainEffect.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::DrainEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 193:29-193:38 -/
+@[reducible]
+def mvcc_txn.DrainEffect.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.DrainEffect := {
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::DrainEffect}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 193:40-193:42
+    Visibility: public -/
+def mvcc_txn.DrainEffect.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_txn.DrainEffect) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::DrainEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 193:40-193:42 -/
+@[reducible]
+def mvcc_txn.DrainEffect.Insts.CoreCmpEq : core.cmp.Eq mvcc_txn.DrainEffect
+  := {
+  partialEqInst := mvcc_txn.DrainEffect.Insts.CoreCmpPartialEqDrainEffect
+  assert_fields_are_eq :=
+    mvcc_txn.DrainEffect.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::DrainInput}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 211:9-211:14
+    Visibility: public -/
+def mvcc_txn.DrainInput.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.DrainInput) : Result mvcc_txn.DrainInput := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::DrainInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 211:9-211:14 -/
+@[reducible]
+def mvcc_txn.DrainInput.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.DrainInput := {
+  clone := mvcc_txn.DrainInput.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::DrainInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 211:16-211:20 -/
+@[reducible]
+def mvcc_txn.DrainInput.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.DrainInput := {
+  cloneInst := mvcc_txn.DrainInput.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::DrainInput}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 211:22-211:27
+    Visibility: public -/
+def mvcc_txn.DrainInput.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.DrainInput) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_txn.DrainInput.Start => core.fmt.Formatter.write_str f (toStr "Start")
+  | mvcc_txn.DrainInput.Ok => core.fmt.Formatter.write_str f (toStr "Ok")
+  | mvcc_txn.DrainInput.Taken __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugUsize) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Taken") __self_01
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::DrainInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 211:22-211:27 -/
+@[reducible]
+def mvcc_txn.DrainInput.Insts.CoreFmtDebug : core.fmt.Debug mvcc_txn.DrainInput
+  := {
+  fmt := mvcc_txn.DrainInput.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::DrainInput> for turso_protocols::mvcc_txn::DrainInput}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 211:29-211:38
+    Visibility: public -/
+def mvcc_txn.DrainInput.Insts.CoreCmpPartialEqDrainInput.eq
+  (self : mvcc_txn.DrainInput) (other : mvcc_txn.DrainInput) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | mvcc_txn.DrainInput.Start => ok true
+    | mvcc_txn.DrainInput.Ok => ok true
+    | mvcc_txn.DrainInput.Taken __self_0 =>
+      match other with
+      | mvcc_txn.DrainInput.Start => ok true
+      | mvcc_txn.DrainInput.Ok => ok true
+      | mvcc_txn.DrainInput.Taken __arg1_0 =>
+        lift (core.cmp.impls.PartialEqUsize.eq __self_0 __arg1_0)
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::DrainInput> for turso_protocols::mvcc_txn::DrainInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 211:29-211:38 -/
+@[reducible]
+def mvcc_txn.DrainInput.Insts.CoreCmpPartialEqDrainInput : core.cmp.PartialEq
+  mvcc_txn.DrainInput mvcc_txn.DrainInput := {
+  eq := mvcc_txn.DrainInput.Insts.CoreCmpPartialEqDrainInput.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::DrainInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 211:29-211:38 -/
+@[reducible]
+def mvcc_txn.DrainInput.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.DrainInput := {
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::DrainInput}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 211:40-211:42
+    Visibility: public -/
+def mvcc_txn.DrainInput.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_txn.DrainInput) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::DrainInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 211:40-211:42 -/
+@[reducible]
+def mvcc_txn.DrainInput.Insts.CoreCmpEq : core.cmp.Eq mvcc_txn.DrainInput := {
+  partialEqInst := mvcc_txn.DrainInput.Insts.CoreCmpPartialEqDrainInput
+  assert_fields_are_eq :=
+    mvcc_txn.DrainInput.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::DrainViolation}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 221:9-221:14
+    Visibility: public -/
+def mvcc_txn.DrainViolation.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.DrainViolation) : Result mvcc_txn.DrainViolation := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::DrainViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 221:9-221:14 -/
+@[reducible]
+def mvcc_txn.DrainViolation.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.DrainViolation := {
+  clone := mvcc_txn.DrainViolation.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::DrainViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 221:16-221:20 -/
+@[reducible]
+def mvcc_txn.DrainViolation.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.DrainViolation := {
+  cloneInst := mvcc_txn.DrainViolation.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::DrainViolation}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 221:22-221:27
+    Visibility: public -/
+def mvcc_txn.DrainViolation.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.DrainViolation) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  core.fmt.Formatter.write_str f (toStr "RollbackNotActiveOrPreparing")
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::DrainViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 221:22-221:27 -/
+@[reducible]
+def mvcc_txn.DrainViolation.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_txn.DrainViolation := {
+  fmt := mvcc_txn.DrainViolation.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::DrainViolation> for turso_protocols::mvcc_txn::DrainViolation}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 221:29-221:38
+    Visibility: public -/
+def mvcc_txn.DrainViolation.Insts.CoreCmpPartialEqDrainViolation.eq
+  (self : mvcc_txn.DrainViolation) (other : mvcc_txn.DrainViolation) :
+  Result Bool
+  := do
+  ok true
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::DrainViolation> for turso_protocols::mvcc_txn::DrainViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 221:29-221:38 -/
+@[reducible]
+def mvcc_txn.DrainViolation.Insts.CoreCmpPartialEqDrainViolation :
+  core.cmp.PartialEq mvcc_txn.DrainViolation mvcc_txn.DrainViolation := {
+  eq := mvcc_txn.DrainViolation.Insts.CoreCmpPartialEqDrainViolation.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::DrainViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 221:29-221:38 -/
+@[reducible]
+def mvcc_txn.DrainViolation.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.DrainViolation := {
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::DrainViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 221:40-221:42 -/
+@[reducible]
+impl_def mvcc_txn.DrainViolation.Insts.CoreCmpEq : core.cmp.Eq
+  mvcc_txn.DrainViolation := {
+  partialEqInst := mvcc_txn.DrainViolation.Insts.CoreCmpPartialEqDrainViolation
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    mvcc_txn.DrainViolation.Insts.CoreCmpEq
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::DrainStep}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 227:9-227:14
+    Visibility: public -/
+def mvcc_txn.DrainStep.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.DrainStep) : Result mvcc_txn.DrainStep := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::DrainStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 227:9-227:14 -/
+@[reducible]
+def mvcc_txn.DrainStep.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.DrainStep := {
+  clone := mvcc_txn.DrainStep.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::DrainStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 227:16-227:20 -/
+@[reducible]
+def mvcc_txn.DrainStep.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.DrainStep := {
+  cloneInst := mvcc_txn.DrainStep.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::DrainStep}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 227:22-227:27
+    Visibility: public -/
+def mvcc_txn.DrainStep.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.DrainStep) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_txn.DrainStep.Emit __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared mvcc_txn.DrainEffect.Insts.CoreFmtDebug)
+        __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Emit") __self_01
+  | mvcc_txn.DrainStep.Done => core.fmt.Formatter.write_str f (toStr "Done")
+  | mvcc_txn.DrainStep.Impossible __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared
+        mvcc_txn.DrainViolation.Insts.CoreFmtDebug) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Impossible")
+      __self_01
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::DrainStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 227:22-227:27 -/
+@[reducible]
+def mvcc_txn.DrainStep.Insts.CoreFmtDebug : core.fmt.Debug mvcc_txn.DrainStep
+  := {
+  fmt := mvcc_txn.DrainStep.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::DrainStep> for turso_protocols::mvcc_txn::DrainStep}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 227:29-227:38
+    Visibility: public -/
+def mvcc_txn.DrainStep.Insts.CoreCmpPartialEqDrainStep.eq
+  (self : mvcc_txn.DrainStep) (other : mvcc_txn.DrainStep) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | mvcc_txn.DrainStep.Emit __self_0 =>
+      match other with
+      | mvcc_txn.DrainStep.Emit __arg1_0 =>
+        mvcc_txn.DrainEffect.Insts.CoreCmpPartialEqDrainEffect.eq __self_0
+          __arg1_0
+      | mvcc_txn.DrainStep.Done => ok true
+      | mvcc_txn.DrainStep.Impossible _ => ok true
+    | mvcc_txn.DrainStep.Done => ok true
+    | mvcc_txn.DrainStep.Impossible __self_0 =>
+      match other with
+      | mvcc_txn.DrainStep.Emit _ => ok true
+      | mvcc_txn.DrainStep.Done => ok true
+      | mvcc_txn.DrainStep.Impossible __arg1_0 =>
+        mvcc_txn.DrainViolation.Insts.CoreCmpPartialEqDrainViolation.eq
+          __self_0 __arg1_0
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::DrainStep> for turso_protocols::mvcc_txn::DrainStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 227:29-227:38 -/
+@[reducible]
+def mvcc_txn.DrainStep.Insts.CoreCmpPartialEqDrainStep : core.cmp.PartialEq
+  mvcc_txn.DrainStep mvcc_txn.DrainStep := {
+  eq := mvcc_txn.DrainStep.Insts.CoreCmpPartialEqDrainStep.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::DrainStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 227:29-227:38 -/
+@[reducible]
+def mvcc_txn.DrainStep.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.DrainStep := {
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::DrainStep}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 227:40-227:42
+    Visibility: public -/
+def mvcc_txn.DrainStep.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_txn.DrainStep) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::DrainStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 227:40-227:42 -/
+@[reducible]
+def mvcc_txn.DrainStep.Insts.CoreCmpEq : core.cmp.Eq mvcc_txn.DrainStep := {
+  partialEqInst := mvcc_txn.DrainStep.Insts.CoreCmpPartialEqDrainStep
+  assert_fields_are_eq :=
+    mvcc_txn.DrainStep.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::DrainPhase}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 235:9-235:14
+    Visibility: public -/
+def mvcc_txn.DrainPhase.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.DrainPhase) : Result mvcc_txn.DrainPhase := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::DrainPhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 235:9-235:14 -/
+@[reducible]
+def mvcc_txn.DrainPhase.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.DrainPhase := {
+  clone := mvcc_txn.DrainPhase.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::DrainPhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 235:16-235:20 -/
+@[reducible]
+def mvcc_txn.DrainPhase.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.DrainPhase := {
+  cloneInst := mvcc_txn.DrainPhase.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::DrainPhase}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 235:22-235:27
+    Visibility: public -/
+def mvcc_txn.DrainPhase.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.DrainPhase) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_txn.DrainPhase.Start =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start LockDepSet TakeDependents SetAbortNow StoreAborted UnlockDepSet ReleaseCommitLock DecrementCounter Done")
+      0#usize
+  | mvcc_txn.DrainPhase.LockDepSet =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start LockDepSet TakeDependents SetAbortNow StoreAborted UnlockDepSet ReleaseCommitLock DecrementCounter Done")
+      6#usize
+  | mvcc_txn.DrainPhase.TakeDependents =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start LockDepSet TakeDependents SetAbortNow StoreAborted UnlockDepSet ReleaseCommitLock DecrementCounter Done")
+      17#usize
+  | mvcc_txn.DrainPhase.SetAbortNow =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start LockDepSet TakeDependents SetAbortNow StoreAborted UnlockDepSet ReleaseCommitLock DecrementCounter Done")
+      32#usize
+  | mvcc_txn.DrainPhase.StoreAborted =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start LockDepSet TakeDependents SetAbortNow StoreAborted UnlockDepSet ReleaseCommitLock DecrementCounter Done")
+      44#usize
+  | mvcc_txn.DrainPhase.UnlockDepSet =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start LockDepSet TakeDependents SetAbortNow StoreAborted UnlockDepSet ReleaseCommitLock DecrementCounter Done")
+      57#usize
+  | mvcc_txn.DrainPhase.ReleaseCommitLock =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start LockDepSet TakeDependents SetAbortNow StoreAborted UnlockDepSet ReleaseCommitLock DecrementCounter Done")
+      70#usize
+  | mvcc_txn.DrainPhase.DecrementCounter =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start LockDepSet TakeDependents SetAbortNow StoreAborted UnlockDepSet ReleaseCommitLock DecrementCounter Done")
+      88#usize
+  | mvcc_txn.DrainPhase.Done =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start LockDepSet TakeDependents SetAbortNow StoreAborted UnlockDepSet ReleaseCommitLock DecrementCounter Done")
+      105#usize
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::DrainPhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 235:22-235:27 -/
+@[reducible]
+def mvcc_txn.DrainPhase.Insts.CoreFmtDebug : core.fmt.Debug mvcc_txn.DrainPhase
+  := {
+  fmt := mvcc_txn.DrainPhase.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::DrainPhase> for turso_protocols::mvcc_txn::DrainPhase}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 235:29-235:38
+    Visibility: public -/
+def mvcc_txn.DrainPhase.Insts.CoreCmpPartialEqDrainPhase.eq
+  (self : mvcc_txn.DrainPhase) (other : mvcc_txn.DrainPhase) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::DrainPhase> for turso_protocols::mvcc_txn::DrainPhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 235:29-235:38 -/
+@[reducible]
+def mvcc_txn.DrainPhase.Insts.CoreCmpPartialEqDrainPhase : core.cmp.PartialEq
+  mvcc_txn.DrainPhase mvcc_txn.DrainPhase := {
+  eq := mvcc_txn.DrainPhase.Insts.CoreCmpPartialEqDrainPhase.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::DrainPhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 235:29-235:38 -/
+@[reducible]
+def mvcc_txn.DrainPhase.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.DrainPhase := {
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::DrainPhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 235:40-235:42 -/
+@[reducible]
+impl_def mvcc_txn.DrainPhase.Insts.CoreCmpEq : core.cmp.Eq mvcc_txn.DrainPhase
+  := {
+  partialEqInst := mvcc_txn.DrainPhase.Insts.CoreCmpPartialEqDrainPhase
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    mvcc_txn.DrainPhase.Insts.CoreCmpEq
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::DrainCore}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 262:9-262:14
+    Visibility: public -/
+def mvcc_txn.DrainCore.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.DrainCore) : Result mvcc_txn.DrainCore := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::DrainCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 262:9-262:14 -/
+@[reducible]
+def mvcc_txn.DrainCore.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.DrainCore := {
+  clone := mvcc_txn.DrainCore.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::DrainCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 262:16-262:20 -/
+@[reducible]
+def mvcc_txn.DrainCore.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.DrainCore := {
+  cloneInst := mvcc_txn.DrainCore.Insts.CoreCloneClone
 }
 
 /-- [turso_protocols::mvcc_visibility::{impl core::fmt::Debug for turso_protocols::mvcc_visibility::TxState}::fmt]:
@@ -98,6 +1480,29 @@ def mvcc_visibility.TxState.Insts.CoreFmtDebug.fmt
 def mvcc_visibility.TxState.Insts.CoreFmtDebug : core.fmt.Debug
   mvcc_visibility.TxState := {
   fmt := mvcc_visibility.TxState.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::DrainCore}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 262:22-262:27
+    Visibility: public -/
+def mvcc_txn.DrainCore.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.DrainCore) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ mvcc_txn.DrainPhase.Insts.CoreFmtDebug self.phase
+  let dyn1 := Dyn.mk _ core.fmt.DebugBool self.aborted
+  let dyn2 := Dyn.mk _ mvcc_visibility.TxState.Insts.CoreFmtDebug self.state
+  let dyn3 := Dyn.mk _ core.fmt.DebugUsize self.n
+  let dyn4 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugUsize) self.i
+  core.fmt.Formatter.debug_struct_field5_finish f (toStr
+    "DrainCore phase aborted state n i") dyn dyn1 dyn2 dyn3 dyn4
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::DrainCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 262:22-262:27 -/
+@[reducible]
+def mvcc_txn.DrainCore.Insts.CoreFmtDebug : core.fmt.Debug mvcc_txn.DrainCore
+  := {
+  fmt := mvcc_txn.DrainCore.Insts.CoreFmtDebug.fmt
 }
 
 /-- [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::TxState> for turso_protocols::mvcc_visibility::TxState}::eq]:
@@ -133,12 +1538,1085 @@ def mvcc_visibility.TxState.Insts.CoreCmpPartialEqTxState.eq
         lift (core.cmp.impls.PartialEqU64.eq __self_0 __arg1_0)
   else ok false
 
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::DrainCore> for turso_protocols::mvcc_txn::DrainCore}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 262:29-262:38
+    Visibility: public -/
+def mvcc_txn.DrainCore.Insts.CoreCmpPartialEqDrainCore.eq
+  (self : mvcc_txn.DrainCore) (other : mvcc_txn.DrainCore) : Result Bool := do
+  if self.aborted = other.aborted
+  then
+    let b ←
+      mvcc_txn.DrainPhase.Insts.CoreCmpPartialEqDrainPhase.eq self.phase
+        other.phase
+    if b
+    then
+      let b1 ←
+        mvcc_visibility.TxState.Insts.CoreCmpPartialEqTxState.eq self.state
+          other.state
+      if b1
+      then if self.n = other.n
+           then ok (self.i = other.i)
+           else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::DrainCore> for turso_protocols::mvcc_txn::DrainCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 262:29-262:38 -/
+@[reducible]
+def mvcc_txn.DrainCore.Insts.CoreCmpPartialEqDrainCore : core.cmp.PartialEq
+  mvcc_txn.DrainCore mvcc_txn.DrainCore := {
+  eq := mvcc_txn.DrainCore.Insts.CoreCmpPartialEqDrainCore.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::DrainCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 262:29-262:38 -/
+@[reducible]
+def mvcc_txn.DrainCore.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.DrainCore := {
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::DrainCore}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 262:40-262:42
+    Visibility: public -/
+def mvcc_txn.DrainCore.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_txn.DrainCore) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::DrainCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 262:40-262:42 -/
+@[reducible]
+def mvcc_txn.DrainCore.Insts.CoreCmpEq : core.cmp.Eq mvcc_txn.DrainCore := {
+  partialEqInst := mvcc_txn.DrainCore.Insts.CoreCmpPartialEqDrainCore
+  assert_fields_are_eq :=
+    mvcc_txn.DrainCore.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_txn::{turso_protocols::mvcc_txn::DrainCore}::commit]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 277:4-285:5
+    Visibility: public -/
+def mvcc_txn.DrainCore.commit : Result mvcc_txn.DrainCore := do
+  ok
+    {
+      phase := mvcc_txn.DrainPhase.Start,
+      aborted := false,
+      state := mvcc_visibility.TxState.Active,
+      n := 0#usize,
+      i := 0#usize
+    }
+
+/-- [turso_protocols::mvcc_txn::{turso_protocols::mvcc_txn::DrainCore}::abort]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 288:4-296:5
+    Visibility: public -/
+def mvcc_txn.DrainCore.abort
+  (state : mvcc_visibility.TxState) : Result mvcc_txn.DrainCore := do
+  ok
+    {
+      phase := mvcc_txn.DrainPhase.Start,
+      aborted := true,
+      state,
+      n := 0#usize,
+      i := 0#usize
+    }
+
+/-- [turso_protocols::mvcc_txn::{turso_protocols::mvcc_txn::DrainCore}::next_decrement]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 397:4-405:5 -/
+def mvcc_txn.DrainCore.next_decrement
+  (self : mvcc_txn.DrainCore) :
+  Result (mvcc_txn.DrainStep × mvcc_txn.DrainCore)
+  := do
+  if self.i < self.n
+  then
+    ok (mvcc_txn.DrainStep.Emit (mvcc_txn.DrainEffect.DecrementCounter 
+      self.i), { self with phase := mvcc_txn.DrainPhase.DecrementCounter })
+  else
+    ok (mvcc_txn.DrainStep.Done,
+      { self with phase := mvcc_txn.DrainPhase.Done })
+
+/-- [turso_protocols::mvcc_txn::{turso_protocols::mvcc_txn::DrainCore}::next_abort_now]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 387:4-395:5 -/
+def mvcc_txn.DrainCore.next_abort_now
+  (self : mvcc_txn.DrainCore) :
+  Result (mvcc_txn.DrainStep × mvcc_txn.DrainCore)
+  := do
+  if self.i < self.n
+  then
+    ok (mvcc_txn.DrainStep.Emit (mvcc_txn.DrainEffect.SetAbortNow self.i),
+      { self with phase := mvcc_txn.DrainPhase.SetAbortNow })
+  else
+    ok (mvcc_txn.DrainStep.Emit mvcc_txn.DrainEffect.StoreAborted,
+      { self with phase := mvcc_txn.DrainPhase.StoreAborted })
+
+/-- [turso_protocols::mvcc_txn::{turso_protocols::mvcc_txn::DrainCore}::emit_lock]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 382:4-385:5 -/
+def mvcc_txn.DrainCore.emit_lock
+  (self : mvcc_txn.DrainCore) :
+  Result (mvcc_txn.DrainStep × mvcc_txn.DrainCore)
+  := do
+  ok (mvcc_txn.DrainStep.Emit mvcc_txn.DrainEffect.LockDepSet,
+    { self with phase := mvcc_txn.DrainPhase.LockDepSet })
+
+/-- [turso_protocols::mvcc_txn::{turso_protocols::mvcc_txn::DrainCore}::step]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 300:4-380:5
+    Visibility: public -/
+def mvcc_txn.DrainCore.step
+  (self : mvcc_txn.DrainCore) (input : mvcc_txn.DrainInput) :
+  Result (mvcc_txn.DrainStep × mvcc_txn.DrainCore)
+  := do
+  match self.phase with
+  | mvcc_txn.DrainPhase.Start =>
+    match input with
+    | mvcc_txn.DrainInput.Start =>
+      if self.aborted
+      then
+        match self.state with
+        | mvcc_visibility.TxState.Active => mvcc_txn.DrainCore.emit_lock self
+        | mvcc_visibility.TxState.Preparing _ =>
+          mvcc_txn.DrainCore.emit_lock self
+        | mvcc_visibility.TxState.Aborted =>
+          ok (mvcc_txn.DrainStep.Impossible
+            mvcc_txn.DrainViolation.RollbackNotActiveOrPreparing,
+            { self with phase := mvcc_txn.DrainPhase.Done })
+        | mvcc_visibility.TxState.Terminated =>
+          ok (mvcc_txn.DrainStep.Impossible
+            mvcc_txn.DrainViolation.RollbackNotActiveOrPreparing,
+            { self with phase := mvcc_txn.DrainPhase.Done })
+        | mvcc_visibility.TxState.Committed _ =>
+          ok (mvcc_txn.DrainStep.Impossible
+            mvcc_txn.DrainViolation.RollbackNotActiveOrPreparing,
+            { self with phase := mvcc_txn.DrainPhase.Done })
+      else mvcc_txn.DrainCore.emit_lock self
+    | mvcc_txn.DrainInput.Ok => fail panic
+    | mvcc_txn.DrainInput.Taken _ => fail panic
+  | mvcc_txn.DrainPhase.LockDepSet =>
+    match input with
+    | mvcc_txn.DrainInput.Start => fail panic
+    | mvcc_txn.DrainInput.Ok =>
+      ok (mvcc_txn.DrainStep.Emit mvcc_txn.DrainEffect.TakeDependents,
+        { self with phase := mvcc_txn.DrainPhase.TakeDependents })
+    | mvcc_txn.DrainInput.Taken _ => fail panic
+  | mvcc_txn.DrainPhase.TakeDependents =>
+    match input with
+    | mvcc_txn.DrainInput.Start => fail panic
+    | mvcc_txn.DrainInput.Ok => fail panic
+    | mvcc_txn.DrainInput.Taken n =>
+      if self.aborted
+      then mvcc_txn.DrainCore.next_abort_now { self with n, i := 0#usize }
+      else
+        ok (mvcc_txn.DrainStep.Emit mvcc_txn.DrainEffect.UnlockDepSet,
+          {
+            self
+              with
+              phase := mvcc_txn.DrainPhase.UnlockDepSet, n, i := 0#usize
+          })
+  | mvcc_txn.DrainPhase.SetAbortNow =>
+    match input with
+    | mvcc_txn.DrainInput.Start => fail panic
+    | mvcc_txn.DrainInput.Ok =>
+      let i ← self.i + 1#usize
+      mvcc_txn.DrainCore.next_abort_now { self with i }
+    | mvcc_txn.DrainInput.Taken _ => fail panic
+  | mvcc_txn.DrainPhase.StoreAborted =>
+    match input with
+    | mvcc_txn.DrainInput.Start => fail panic
+    | mvcc_txn.DrainInput.Ok =>
+      ok (mvcc_txn.DrainStep.Emit mvcc_txn.DrainEffect.UnlockDepSet,
+        { self with phase := mvcc_txn.DrainPhase.UnlockDepSet })
+    | mvcc_txn.DrainInput.Taken _ => fail panic
+  | mvcc_txn.DrainPhase.UnlockDepSet =>
+    match input with
+    | mvcc_txn.DrainInput.Start => fail panic
+    | mvcc_txn.DrainInput.Ok =>
+      if self.aborted
+      then
+        ok (mvcc_txn.DrainStep.Emit mvcc_txn.DrainEffect.ReleaseCommitLock,
+          { self with phase := mvcc_txn.DrainPhase.ReleaseCommitLock })
+      else mvcc_txn.DrainCore.next_decrement { self with i := 0#usize }
+    | mvcc_txn.DrainInput.Taken _ => fail panic
+  | mvcc_txn.DrainPhase.ReleaseCommitLock =>
+    match input with
+    | mvcc_txn.DrainInput.Start => fail panic
+    | mvcc_txn.DrainInput.Ok =>
+      mvcc_txn.DrainCore.next_decrement { self with i := 0#usize }
+    | mvcc_txn.DrainInput.Taken _ => fail panic
+  | mvcc_txn.DrainPhase.DecrementCounter =>
+    match input with
+    | mvcc_txn.DrainInput.Start => fail panic
+    | mvcc_txn.DrainInput.Ok =>
+      let i ← self.i + 1#usize
+      mvcc_txn.DrainCore.next_decrement { self with i }
+    | mvcc_txn.DrainInput.Taken _ => fail panic
+  | mvcc_txn.DrainPhase.Done => fail panic
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::RemoveEffect}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 410:9-410:14
+    Visibility: public -/
+def mvcc_txn.RemoveEffect.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.RemoveEffect) : Result mvcc_txn.RemoveEffect := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::RemoveEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 410:9-410:14 -/
+@[reducible]
+def mvcc_txn.RemoveEffect.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.RemoveEffect := {
+  clone := mvcc_txn.RemoveEffect.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::RemoveEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 410:16-410:20 -/
+@[reducible]
+def mvcc_txn.RemoveEffect.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.RemoveEffect := {
+  cloneInst := mvcc_txn.RemoveEffect.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::RemoveEffect}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 410:22-410:27
+    Visibility: public -/
+def mvcc_txn.RemoveEffect.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.RemoveEffect) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_txn.RemoveEffect.RemoveSequenceAllocations =>
+    core.fmt.Formatter.write_str f (toStr "RemoveSequenceAllocations")
+  | mvcc_txn.RemoveEffect.LookupTx =>
+    core.fmt.Formatter.write_str f (toStr "LookupTx")
+  | mvcc_txn.RemoveEffect.LoadCheckpointRead =>
+    core.fmt.Formatter.write_str f (toStr "LoadCheckpointRead")
+  | mvcc_txn.RemoveEffect.LoadState =>
+    core.fmt.Formatter.write_str f (toStr "LoadState")
+  | mvcc_txn.RemoveEffect.LoadHasWrites =>
+    core.fmt.Formatter.write_str f (toStr "LoadHasWrites")
+  | mvcc_txn.RemoveEffect.InsertFinalized __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr
+      "InsertFinalized commit_ts") __self_01
+  | mvcc_txn.RemoveEffect.TakeDepSet =>
+    core.fmt.Formatter.write_str f (toStr "TakeDepSet")
+  | mvcc_txn.RemoveEffect.RemoveTx =>
+    core.fmt.Formatter.write_str f (toStr "RemoveTx")
+  | mvcc_txn.RemoveEffect.UnlockCheckpointRead =>
+    core.fmt.Formatter.write_str f (toStr "UnlockCheckpointRead")
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::RemoveEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 410:22-410:27 -/
+@[reducible]
+def mvcc_txn.RemoveEffect.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_txn.RemoveEffect := {
+  fmt := mvcc_txn.RemoveEffect.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::RemoveEffect> for turso_protocols::mvcc_txn::RemoveEffect}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 410:29-410:38
+    Visibility: public -/
+def mvcc_txn.RemoveEffect.Insts.CoreCmpPartialEqRemoveEffect.eq
+  (self : mvcc_txn.RemoveEffect) (other : mvcc_txn.RemoveEffect) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | mvcc_txn.RemoveEffect.RemoveSequenceAllocations => ok true
+    | mvcc_txn.RemoveEffect.LookupTx => ok true
+    | mvcc_txn.RemoveEffect.LoadCheckpointRead => ok true
+    | mvcc_txn.RemoveEffect.LoadState => ok true
+    | mvcc_txn.RemoveEffect.LoadHasWrites => ok true
+    | mvcc_txn.RemoveEffect.InsertFinalized __self_0 =>
+      match other with
+      | mvcc_txn.RemoveEffect.RemoveSequenceAllocations => ok true
+      | mvcc_txn.RemoveEffect.LookupTx => ok true
+      | mvcc_txn.RemoveEffect.LoadCheckpointRead => ok true
+      | mvcc_txn.RemoveEffect.LoadState => ok true
+      | mvcc_txn.RemoveEffect.LoadHasWrites => ok true
+      | mvcc_txn.RemoveEffect.InsertFinalized __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU64.eq __self_0 __arg1_0)
+      | mvcc_txn.RemoveEffect.TakeDepSet => ok true
+      | mvcc_txn.RemoveEffect.RemoveTx => ok true
+      | mvcc_txn.RemoveEffect.UnlockCheckpointRead => ok true
+    | mvcc_txn.RemoveEffect.TakeDepSet => ok true
+    | mvcc_txn.RemoveEffect.RemoveTx => ok true
+    | mvcc_txn.RemoveEffect.UnlockCheckpointRead => ok true
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::RemoveEffect> for turso_protocols::mvcc_txn::RemoveEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 410:29-410:38 -/
+@[reducible]
+def mvcc_txn.RemoveEffect.Insts.CoreCmpPartialEqRemoveEffect :
+  core.cmp.PartialEq mvcc_txn.RemoveEffect mvcc_txn.RemoveEffect := {
+  eq := mvcc_txn.RemoveEffect.Insts.CoreCmpPartialEqRemoveEffect.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::RemoveEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 410:29-410:38 -/
+@[reducible]
+def mvcc_txn.RemoveEffect.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.RemoveEffect := {
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::RemoveEffect}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 410:40-410:42
+    Visibility: public -/
+def mvcc_txn.RemoveEffect.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_txn.RemoveEffect) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::RemoveEffect}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 410:40-410:42 -/
+@[reducible]
+def mvcc_txn.RemoveEffect.Insts.CoreCmpEq : core.cmp.Eq mvcc_txn.RemoveEffect
+  := {
+  partialEqInst := mvcc_txn.RemoveEffect.Insts.CoreCmpPartialEqRemoveEffect
+  assert_fields_are_eq :=
+    mvcc_txn.RemoveEffect.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::RemoveInput}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 434:9-434:14
+    Visibility: public -/
+def mvcc_txn.RemoveInput.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.RemoveInput) : Result mvcc_txn.RemoveInput := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::RemoveInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 434:9-434:14 -/
+@[reducible]
+def mvcc_txn.RemoveInput.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.RemoveInput := {
+  clone := mvcc_txn.RemoveInput.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::RemoveInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 434:16-434:20 -/
+@[reducible]
+def mvcc_txn.RemoveInput.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.RemoveInput := {
+  cloneInst := mvcc_txn.RemoveInput.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::RemoveInput}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 434:22-434:27
+    Visibility: public -/
+def mvcc_txn.RemoveInput.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.RemoveInput) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_txn.RemoveInput.Start =>
+    core.fmt.Formatter.write_str f (toStr "Start")
+  | mvcc_txn.RemoveInput.Ok => core.fmt.Formatter.write_str f (toStr "Ok")
+  | mvcc_txn.RemoveInput.Flag __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugBool) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Flag") __self_01
+  | mvcc_txn.RemoveInput.State __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared
+        mvcc_visibility.TxState.Insts.CoreFmtDebug) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "State") __self_01
+  | mvcc_txn.RemoveInput.Taken __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugUsize) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Taken") __self_01
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::RemoveInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 434:22-434:27 -/
+@[reducible]
+def mvcc_txn.RemoveInput.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_txn.RemoveInput := {
+  fmt := mvcc_txn.RemoveInput.Insts.CoreFmtDebug.fmt
+}
+
 /-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::TxState> for turso_protocols::mvcc_visibility::TxState}]
     Source: 'protocols/src/mvcc_visibility.rs', lines 13:29-13:38 -/
 @[reducible]
 def mvcc_visibility.TxState.Insts.CoreCmpPartialEqTxState : core.cmp.PartialEq
   mvcc_visibility.TxState mvcc_visibility.TxState := {
   eq := mvcc_visibility.TxState.Insts.CoreCmpPartialEqTxState.eq
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::RemoveInput> for turso_protocols::mvcc_txn::RemoveInput}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 434:29-434:38
+    Visibility: public -/
+def mvcc_txn.RemoveInput.Insts.CoreCmpPartialEqRemoveInput.eq
+  (self : mvcc_txn.RemoveInput) (other : mvcc_txn.RemoveInput) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | mvcc_txn.RemoveInput.Start => ok true
+    | mvcc_txn.RemoveInput.Ok => ok true
+    | mvcc_txn.RemoveInput.Flag __self_0 =>
+      match other with
+      | mvcc_txn.RemoveInput.Start => ok true
+      | mvcc_txn.RemoveInput.Ok => ok true
+      | mvcc_txn.RemoveInput.Flag __arg1_0 =>
+        core.cmp.impls.PartialEqBool.eq __self_0 __arg1_0
+      | mvcc_txn.RemoveInput.State _ => ok true
+      | mvcc_txn.RemoveInput.Taken _ => ok true
+    | mvcc_txn.RemoveInput.State __self_0 =>
+      match other with
+      | mvcc_txn.RemoveInput.Start => ok true
+      | mvcc_txn.RemoveInput.Ok => ok true
+      | mvcc_txn.RemoveInput.Flag _ => ok true
+      | mvcc_txn.RemoveInput.State __arg1_0 =>
+        mvcc_visibility.TxState.Insts.CoreCmpPartialEqTxState.eq __self_0
+          __arg1_0
+      | mvcc_txn.RemoveInput.Taken _ => ok true
+    | mvcc_txn.RemoveInput.Taken __self_0 =>
+      match other with
+      | mvcc_txn.RemoveInput.Start => ok true
+      | mvcc_txn.RemoveInput.Ok => ok true
+      | mvcc_txn.RemoveInput.Flag _ => ok true
+      | mvcc_txn.RemoveInput.State _ => ok true
+      | mvcc_txn.RemoveInput.Taken __arg1_0 =>
+        lift (core.cmp.impls.PartialEqUsize.eq __self_0 __arg1_0)
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::RemoveInput> for turso_protocols::mvcc_txn::RemoveInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 434:29-434:38 -/
+@[reducible]
+def mvcc_txn.RemoveInput.Insts.CoreCmpPartialEqRemoveInput : core.cmp.PartialEq
+  mvcc_txn.RemoveInput mvcc_txn.RemoveInput := {
+  eq := mvcc_txn.RemoveInput.Insts.CoreCmpPartialEqRemoveInput.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::RemoveInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 434:29-434:38 -/
+@[reducible]
+def mvcc_txn.RemoveInput.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.RemoveInput := {
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::RemoveInput}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 434:40-434:42
+    Visibility: public -/
+def mvcc_txn.RemoveInput.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_txn.RemoveInput) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::RemoveInput}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 434:40-434:42 -/
+@[reducible]
+def mvcc_txn.RemoveInput.Insts.CoreCmpEq : core.cmp.Eq mvcc_txn.RemoveInput
+  := {
+  partialEqInst := mvcc_txn.RemoveInput.Insts.CoreCmpPartialEqRemoveInput
+  assert_fields_are_eq :=
+    mvcc_txn.RemoveInput.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::RemoveViolation}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 444:9-444:14
+    Visibility: public -/
+def mvcc_txn.RemoveViolation.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.RemoveViolation) : Result mvcc_txn.RemoveViolation := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::RemoveViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 444:9-444:14 -/
+@[reducible]
+def mvcc_txn.RemoveViolation.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.RemoveViolation := {
+  clone := mvcc_txn.RemoveViolation.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::RemoveViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 444:16-444:20 -/
+@[reducible]
+def mvcc_txn.RemoveViolation.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.RemoveViolation := {
+  cloneInst := mvcc_txn.RemoveViolation.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::RemoveViolation}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 444:22-444:27
+    Visibility: public -/
+def mvcc_txn.RemoveViolation.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.RemoveViolation) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  core.fmt.Formatter.write_str f (toStr "DepSetNotEmpty")
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::RemoveViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 444:22-444:27 -/
+@[reducible]
+def mvcc_txn.RemoveViolation.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_txn.RemoveViolation := {
+  fmt := mvcc_txn.RemoveViolation.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::RemoveViolation> for turso_protocols::mvcc_txn::RemoveViolation}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 444:29-444:38
+    Visibility: public -/
+def mvcc_txn.RemoveViolation.Insts.CoreCmpPartialEqRemoveViolation.eq
+  (self : mvcc_txn.RemoveViolation) (other : mvcc_txn.RemoveViolation) :
+  Result Bool
+  := do
+  ok true
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::RemoveViolation> for turso_protocols::mvcc_txn::RemoveViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 444:29-444:38 -/
+@[reducible]
+def mvcc_txn.RemoveViolation.Insts.CoreCmpPartialEqRemoveViolation :
+  core.cmp.PartialEq mvcc_txn.RemoveViolation mvcc_txn.RemoveViolation := {
+  eq := mvcc_txn.RemoveViolation.Insts.CoreCmpPartialEqRemoveViolation.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::RemoveViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 444:29-444:38 -/
+@[reducible]
+def mvcc_txn.RemoveViolation.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.RemoveViolation := {
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::RemoveViolation}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 444:40-444:42 -/
+@[reducible]
+impl_def mvcc_txn.RemoveViolation.Insts.CoreCmpEq : core.cmp.Eq
+  mvcc_txn.RemoveViolation := {
+  partialEqInst :=
+    mvcc_txn.RemoveViolation.Insts.CoreCmpPartialEqRemoveViolation
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    mvcc_txn.RemoveViolation.Insts.CoreCmpEq
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::RemoveStep}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 450:9-450:14
+    Visibility: public -/
+def mvcc_txn.RemoveStep.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.RemoveStep) : Result mvcc_txn.RemoveStep := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::RemoveStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 450:9-450:14 -/
+@[reducible]
+def mvcc_txn.RemoveStep.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.RemoveStep := {
+  clone := mvcc_txn.RemoveStep.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::RemoveStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 450:16-450:20 -/
+@[reducible]
+def mvcc_txn.RemoveStep.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.RemoveStep := {
+  cloneInst := mvcc_txn.RemoveStep.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::RemoveStep}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 450:22-450:27
+    Visibility: public -/
+def mvcc_txn.RemoveStep.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.RemoveStep) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_txn.RemoveStep.Emit __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared mvcc_txn.RemoveEffect.Insts.CoreFmtDebug)
+        __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Emit") __self_01
+  | mvcc_txn.RemoveStep.Done => core.fmt.Formatter.write_str f (toStr "Done")
+  | mvcc_txn.RemoveStep.Impossible __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared
+        mvcc_txn.RemoveViolation.Insts.CoreFmtDebug) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Impossible")
+      __self_01
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::RemoveStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 450:22-450:27 -/
+@[reducible]
+def mvcc_txn.RemoveStep.Insts.CoreFmtDebug : core.fmt.Debug mvcc_txn.RemoveStep
+  := {
+  fmt := mvcc_txn.RemoveStep.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::RemoveStep> for turso_protocols::mvcc_txn::RemoveStep}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 450:29-450:38
+    Visibility: public -/
+def mvcc_txn.RemoveStep.Insts.CoreCmpPartialEqRemoveStep.eq
+  (self : mvcc_txn.RemoveStep) (other : mvcc_txn.RemoveStep) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | mvcc_txn.RemoveStep.Emit __self_0 =>
+      match other with
+      | mvcc_txn.RemoveStep.Emit __arg1_0 =>
+        mvcc_txn.RemoveEffect.Insts.CoreCmpPartialEqRemoveEffect.eq __self_0
+          __arg1_0
+      | mvcc_txn.RemoveStep.Done => ok true
+      | mvcc_txn.RemoveStep.Impossible _ => ok true
+    | mvcc_txn.RemoveStep.Done => ok true
+    | mvcc_txn.RemoveStep.Impossible __self_0 =>
+      match other with
+      | mvcc_txn.RemoveStep.Emit _ => ok true
+      | mvcc_txn.RemoveStep.Done => ok true
+      | mvcc_txn.RemoveStep.Impossible __arg1_0 =>
+        mvcc_txn.RemoveViolation.Insts.CoreCmpPartialEqRemoveViolation.eq
+          __self_0 __arg1_0
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::RemoveStep> for turso_protocols::mvcc_txn::RemoveStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 450:29-450:38 -/
+@[reducible]
+def mvcc_txn.RemoveStep.Insts.CoreCmpPartialEqRemoveStep : core.cmp.PartialEq
+  mvcc_txn.RemoveStep mvcc_txn.RemoveStep := {
+  eq := mvcc_txn.RemoveStep.Insts.CoreCmpPartialEqRemoveStep.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::RemoveStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 450:29-450:38 -/
+@[reducible]
+def mvcc_txn.RemoveStep.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.RemoveStep := {
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::RemoveStep}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 450:40-450:42
+    Visibility: public -/
+def mvcc_txn.RemoveStep.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_txn.RemoveStep) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::RemoveStep}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 450:40-450:42 -/
+@[reducible]
+def mvcc_txn.RemoveStep.Insts.CoreCmpEq : core.cmp.Eq mvcc_txn.RemoveStep := {
+  partialEqInst := mvcc_txn.RemoveStep.Insts.CoreCmpPartialEqRemoveStep
+  assert_fields_are_eq :=
+    mvcc_txn.RemoveStep.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::RemovePhase}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 458:9-458:14
+    Visibility: public -/
+def mvcc_txn.RemovePhase.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.RemovePhase) : Result mvcc_txn.RemovePhase := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::RemovePhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 458:9-458:14 -/
+@[reducible]
+def mvcc_txn.RemovePhase.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.RemovePhase := {
+  clone := mvcc_txn.RemovePhase.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::RemovePhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 458:16-458:20 -/
+@[reducible]
+def mvcc_txn.RemovePhase.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.RemovePhase := {
+  cloneInst := mvcc_txn.RemovePhase.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::RemovePhase}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 458:22-458:27
+    Visibility: public -/
+def mvcc_txn.RemovePhase.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.RemovePhase) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_txn.RemovePhase.Start =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start RemoveSequenceAllocations LookupTx LoadCheckpointRead LoadState LoadHasWrites InsertFinalized TakeDepSet RemoveTx UnlockCheckpointRead Done")
+      0#usize
+  | mvcc_txn.RemovePhase.RemoveSequenceAllocations =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start RemoveSequenceAllocations LookupTx LoadCheckpointRead LoadState LoadHasWrites InsertFinalized TakeDepSet RemoveTx UnlockCheckpointRead Done")
+      6#usize
+  | mvcc_txn.RemovePhase.LookupTx =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start RemoveSequenceAllocations LookupTx LoadCheckpointRead LoadState LoadHasWrites InsertFinalized TakeDepSet RemoveTx UnlockCheckpointRead Done")
+      32#usize
+  | mvcc_txn.RemovePhase.LoadCheckpointRead =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start RemoveSequenceAllocations LookupTx LoadCheckpointRead LoadState LoadHasWrites InsertFinalized TakeDepSet RemoveTx UnlockCheckpointRead Done")
+      41#usize
+  | mvcc_txn.RemovePhase.LoadState =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start RemoveSequenceAllocations LookupTx LoadCheckpointRead LoadState LoadHasWrites InsertFinalized TakeDepSet RemoveTx UnlockCheckpointRead Done")
+      60#usize
+  | mvcc_txn.RemovePhase.LoadHasWrites =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start RemoveSequenceAllocations LookupTx LoadCheckpointRead LoadState LoadHasWrites InsertFinalized TakeDepSet RemoveTx UnlockCheckpointRead Done")
+      70#usize
+  | mvcc_txn.RemovePhase.InsertFinalized =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start RemoveSequenceAllocations LookupTx LoadCheckpointRead LoadState LoadHasWrites InsertFinalized TakeDepSet RemoveTx UnlockCheckpointRead Done")
+      84#usize
+  | mvcc_txn.RemovePhase.TakeDepSet =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start RemoveSequenceAllocations LookupTx LoadCheckpointRead LoadState LoadHasWrites InsertFinalized TakeDepSet RemoveTx UnlockCheckpointRead Done")
+      100#usize
+  | mvcc_txn.RemovePhase.RemoveTx =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start RemoveSequenceAllocations LookupTx LoadCheckpointRead LoadState LoadHasWrites InsertFinalized TakeDepSet RemoveTx UnlockCheckpointRead Done")
+      111#usize
+  | mvcc_txn.RemovePhase.UnlockCheckpointRead =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start RemoveSequenceAllocations LookupTx LoadCheckpointRead LoadState LoadHasWrites InsertFinalized TakeDepSet RemoveTx UnlockCheckpointRead Done")
+      120#usize
+  | mvcc_txn.RemovePhase.Done =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Start RemoveSequenceAllocations LookupTx LoadCheckpointRead LoadState LoadHasWrites InsertFinalized TakeDepSet RemoveTx UnlockCheckpointRead Done")
+      141#usize
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::RemovePhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 458:22-458:27 -/
+@[reducible]
+def mvcc_txn.RemovePhase.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_txn.RemovePhase := {
+  fmt := mvcc_txn.RemovePhase.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::RemovePhase> for turso_protocols::mvcc_txn::RemovePhase}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 458:29-458:38
+    Visibility: public -/
+def mvcc_txn.RemovePhase.Insts.CoreCmpPartialEqRemovePhase.eq
+  (self : mvcc_txn.RemovePhase) (other : mvcc_txn.RemovePhase) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::RemovePhase> for turso_protocols::mvcc_txn::RemovePhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 458:29-458:38 -/
+@[reducible]
+def mvcc_txn.RemovePhase.Insts.CoreCmpPartialEqRemovePhase : core.cmp.PartialEq
+  mvcc_txn.RemovePhase mvcc_txn.RemovePhase := {
+  eq := mvcc_txn.RemovePhase.Insts.CoreCmpPartialEqRemovePhase.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::RemovePhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 458:29-458:38 -/
+@[reducible]
+def mvcc_txn.RemovePhase.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.RemovePhase := {
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::RemovePhase}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 458:40-458:42 -/
+@[reducible]
+impl_def mvcc_txn.RemovePhase.Insts.CoreCmpEq : core.cmp.Eq
+  mvcc_txn.RemovePhase := {
+  partialEqInst := mvcc_txn.RemovePhase.Insts.CoreCmpPartialEqRemovePhase
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    mvcc_txn.RemovePhase.Insts.CoreCmpEq
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::RemoveCore}::clone]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 481:9-481:14
+    Visibility: public -/
+def mvcc_txn.RemoveCore.Insts.CoreCloneClone.clone
+  (self : mvcc_txn.RemoveCore) : Result mvcc_txn.RemoveCore := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::RemoveCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 481:9-481:14 -/
+@[reducible]
+def mvcc_txn.RemoveCore.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_txn.RemoveCore := {
+  clone := mvcc_txn.RemoveCore.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::Copy for turso_protocols::mvcc_txn::RemoveCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 481:16-481:20 -/
+@[reducible]
+def mvcc_txn.RemoveCore.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_txn.RemoveCore := {
+  cloneInst := mvcc_txn.RemoveCore.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::RemoveCore}::fmt]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 481:22-481:27
+    Visibility: public -/
+def mvcc_txn.RemoveCore.Insts.CoreFmtDebug.fmt
+  (self : mvcc_txn.RemoveCore) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ mvcc_txn.RemovePhase.Insts.CoreFmtDebug self.phase
+  let dyn1 := Dyn.mk _ core.fmt.DebugBool self.found
+  let dyn2 := Dyn.mk _ core.fmt.DebugBool self.held_checkpoint_read
+  let dyn3 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) self.commit_ts
+  core.fmt.Formatter.debug_struct_field4_finish f (toStr
+    "RemoveCore phase found held_checkpoint_read commit_ts") dyn dyn1 dyn2 dyn3
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::fmt::Debug for turso_protocols::mvcc_txn::RemoveCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 481:22-481:27 -/
+@[reducible]
+def mvcc_txn.RemoveCore.Insts.CoreFmtDebug : core.fmt.Debug mvcc_txn.RemoveCore
+  := {
+  fmt := mvcc_txn.RemoveCore.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::RemoveCore> for turso_protocols::mvcc_txn::RemoveCore}::eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 481:29-481:38
+    Visibility: public -/
+def mvcc_txn.RemoveCore.Insts.CoreCmpPartialEqRemoveCore.eq
+  (self : mvcc_txn.RemoveCore) (other : mvcc_txn.RemoveCore) :
+  Result Bool
+  := do
+  if self.found = other.found
+  then
+    if self.held_checkpoint_read = other.held_checkpoint_read
+    then
+      if self.commit_ts = other.commit_ts
+      then
+        mvcc_txn.RemovePhase.Insts.CoreCmpPartialEqRemovePhase.eq self.phase
+          other.phase
+      else ok false
+    else ok false
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::PartialEq<turso_protocols::mvcc_txn::RemoveCore> for turso_protocols::mvcc_txn::RemoveCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 481:29-481:38 -/
+@[reducible]
+def mvcc_txn.RemoveCore.Insts.CoreCmpPartialEqRemoveCore : core.cmp.PartialEq
+  mvcc_txn.RemoveCore mvcc_txn.RemoveCore := {
+  eq := mvcc_txn.RemoveCore.Insts.CoreCmpPartialEqRemoveCore.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_txn::RemoveCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 481:29-481:38 -/
+@[reducible]
+def mvcc_txn.RemoveCore.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_txn.RemoveCore := {
+}
+
+/-- [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::RemoveCore}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 481:40-481:42
+    Visibility: public -/
+def mvcc_txn.RemoveCore.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_txn.RemoveCore) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::cmp::Eq for turso_protocols::mvcc_txn::RemoveCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 481:40-481:42 -/
+@[reducible]
+def mvcc_txn.RemoveCore.Insts.CoreCmpEq : core.cmp.Eq mvcc_txn.RemoveCore := {
+  partialEqInst := mvcc_txn.RemoveCore.Insts.CoreCmpPartialEqRemoveCore
+  assert_fields_are_eq :=
+    mvcc_txn.RemoveCore.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_txn::{turso_protocols::mvcc_txn::RemoveCore}::new]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 493:4-500:5
+    Visibility: public -/
+def mvcc_txn.RemoveCore.new : Result mvcc_txn.RemoveCore := do
+  ok
+    {
+      phase := mvcc_txn.RemovePhase.Start,
+      found := false,
+      held_checkpoint_read := false,
+      commit_ts := 0#u64
+    }
+
+/-- [turso_protocols::mvcc_txn::{turso_protocols::mvcc_txn::RemoveCore}::finish]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 609:4-612:5 -/
+def mvcc_txn.RemoveCore.finish
+  (self : mvcc_txn.RemoveCore) :
+  Result (mvcc_txn.RemoveStep × mvcc_txn.RemoveCore)
+  := do
+  ok (mvcc_txn.RemoveStep.Done,
+    { self with phase := mvcc_txn.RemovePhase.Done })
+
+/-- [turso_protocols::mvcc_txn::{turso_protocols::mvcc_txn::RemoveCore}::emit]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 604:4-607:5 -/
+def mvcc_txn.RemoveCore.emit
+  (self : mvcc_txn.RemoveCore) (next : mvcc_txn.RemovePhase)
+  (effect : mvcc_txn.RemoveEffect) :
+  Result (mvcc_txn.RemoveStep × mvcc_txn.RemoveCore)
+  := do
+  ok (mvcc_txn.RemoveStep.Emit effect, { self with phase := next })
+
+/-- [turso_protocols::mvcc_txn::{turso_protocols::mvcc_txn::RemoveCore}::step]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 504:4-602:5
+    Visibility: public -/
+def mvcc_txn.RemoveCore.step
+  (self : mvcc_txn.RemoveCore) (input : mvcc_txn.RemoveInput) :
+  Result (mvcc_txn.RemoveStep × mvcc_txn.RemoveCore)
+  := do
+  match self.phase with
+  | mvcc_txn.RemovePhase.Start =>
+    match input with
+    | mvcc_txn.RemoveInput.Start =>
+      mvcc_txn.RemoveCore.emit self
+        mvcc_txn.RemovePhase.RemoveSequenceAllocations
+        mvcc_txn.RemoveEffect.RemoveSequenceAllocations
+    | mvcc_txn.RemoveInput.Ok => fail panic
+    | mvcc_txn.RemoveInput.Flag _ => fail panic
+    | mvcc_txn.RemoveInput.State _ => fail panic
+    | mvcc_txn.RemoveInput.Taken _ => fail panic
+  | mvcc_txn.RemovePhase.RemoveSequenceAllocations =>
+    match input with
+    | mvcc_txn.RemoveInput.Start => fail panic
+    | mvcc_txn.RemoveInput.Ok =>
+      mvcc_txn.RemoveCore.emit self mvcc_txn.RemovePhase.LookupTx
+        mvcc_txn.RemoveEffect.LookupTx
+    | mvcc_txn.RemoveInput.Flag _ => fail panic
+    | mvcc_txn.RemoveInput.State _ => fail panic
+    | mvcc_txn.RemoveInput.Taken _ => fail panic
+  | mvcc_txn.RemovePhase.LookupTx =>
+    match input with
+    | mvcc_txn.RemoveInput.Start => fail panic
+    | mvcc_txn.RemoveInput.Ok => fail panic
+    | mvcc_txn.RemoveInput.Flag found =>
+      if found
+      then
+        mvcc_txn.RemoveCore.emit { self with found }
+          mvcc_txn.RemovePhase.LoadCheckpointRead
+          mvcc_txn.RemoveEffect.LoadCheckpointRead
+      else
+        mvcc_txn.RemoveCore.emit { self with found }
+          mvcc_txn.RemovePhase.RemoveTx mvcc_txn.RemoveEffect.RemoveTx
+    | mvcc_txn.RemoveInput.State _ => fail panic
+    | mvcc_txn.RemoveInput.Taken _ => fail panic
+  | mvcc_txn.RemovePhase.LoadCheckpointRead =>
+    match input with
+    | mvcc_txn.RemoveInput.Start => fail panic
+    | mvcc_txn.RemoveInput.Ok => fail panic
+    | mvcc_txn.RemoveInput.Flag held =>
+      mvcc_txn.RemoveCore.emit { self with held_checkpoint_read := held }
+        mvcc_txn.RemovePhase.LoadState mvcc_txn.RemoveEffect.LoadState
+    | mvcc_txn.RemoveInput.State _ => fail panic
+    | mvcc_txn.RemoveInput.Taken _ => fail panic
+  | mvcc_txn.RemovePhase.LoadState =>
+    match input with
+    | mvcc_txn.RemoveInput.Start => fail panic
+    | mvcc_txn.RemoveInput.Ok => fail panic
+    | mvcc_txn.RemoveInput.Flag _ => fail panic
+    | mvcc_txn.RemoveInput.State state =>
+      match state with
+      | mvcc_visibility.TxState.Active =>
+        mvcc_txn.RemoveCore.emit self mvcc_txn.RemovePhase.TakeDepSet
+          mvcc_txn.RemoveEffect.TakeDepSet
+      | mvcc_visibility.TxState.Preparing _ =>
+        mvcc_txn.RemoveCore.emit self mvcc_txn.RemovePhase.TakeDepSet
+          mvcc_txn.RemoveEffect.TakeDepSet
+      | mvcc_visibility.TxState.Aborted =>
+        mvcc_txn.RemoveCore.emit self mvcc_txn.RemovePhase.TakeDepSet
+          mvcc_txn.RemoveEffect.TakeDepSet
+      | mvcc_visibility.TxState.Terminated =>
+        mvcc_txn.RemoveCore.emit self mvcc_txn.RemovePhase.TakeDepSet
+          mvcc_txn.RemoveEffect.TakeDepSet
+      | mvcc_visibility.TxState.Committed commit_ts =>
+        mvcc_txn.RemoveCore.emit { self with commit_ts }
+          mvcc_txn.RemovePhase.LoadHasWrites
+          mvcc_txn.RemoveEffect.LoadHasWrites
+    | mvcc_txn.RemoveInput.Taken _ => fail panic
+  | mvcc_txn.RemovePhase.LoadHasWrites =>
+    match input with
+    | mvcc_txn.RemoveInput.Start => fail panic
+    | mvcc_txn.RemoveInput.Ok => fail panic
+    | mvcc_txn.RemoveInput.Flag has_writes =>
+      if has_writes
+      then
+        mvcc_txn.RemoveCore.emit self mvcc_txn.RemovePhase.InsertFinalized
+          (mvcc_txn.RemoveEffect.InsertFinalized self.commit_ts)
+      else
+        mvcc_txn.RemoveCore.emit self mvcc_txn.RemovePhase.TakeDepSet
+          mvcc_txn.RemoveEffect.TakeDepSet
+    | mvcc_txn.RemoveInput.State _ => fail panic
+    | mvcc_txn.RemoveInput.Taken _ => fail panic
+  | mvcc_txn.RemovePhase.InsertFinalized =>
+    match input with
+    | mvcc_txn.RemoveInput.Start => fail panic
+    | mvcc_txn.RemoveInput.Ok =>
+      mvcc_txn.RemoveCore.emit self mvcc_txn.RemovePhase.TakeDepSet
+        mvcc_txn.RemoveEffect.TakeDepSet
+    | mvcc_txn.RemoveInput.Flag _ => fail panic
+    | mvcc_txn.RemoveInput.State _ => fail panic
+    | mvcc_txn.RemoveInput.Taken _ => fail panic
+  | mvcc_txn.RemovePhase.TakeDepSet =>
+    match input with
+    | mvcc_txn.RemoveInput.Start => fail panic
+    | mvcc_txn.RemoveInput.Ok => fail panic
+    | mvcc_txn.RemoveInput.Flag _ => fail panic
+    | mvcc_txn.RemoveInput.State _ => fail panic
+    | mvcc_txn.RemoveInput.Taken n =>
+      if n = 0#usize
+      then
+        mvcc_txn.RemoveCore.emit self mvcc_txn.RemovePhase.RemoveTx
+          mvcc_txn.RemoveEffect.RemoveTx
+      else
+        ok (mvcc_txn.RemoveStep.Impossible
+          mvcc_txn.RemoveViolation.DepSetNotEmpty,
+          { self with phase := mvcc_txn.RemovePhase.Done })
+  | mvcc_txn.RemovePhase.RemoveTx =>
+    match input with
+    | mvcc_txn.RemoveInput.Start => fail panic
+    | mvcc_txn.RemoveInput.Ok =>
+      if self.found
+      then
+        if self.held_checkpoint_read
+        then
+          mvcc_txn.RemoveCore.emit self
+            mvcc_txn.RemovePhase.UnlockCheckpointRead
+            mvcc_txn.RemoveEffect.UnlockCheckpointRead
+        else mvcc_txn.RemoveCore.finish self
+      else mvcc_txn.RemoveCore.finish self
+    | mvcc_txn.RemoveInput.Flag _ => fail panic
+    | mvcc_txn.RemoveInput.State _ => fail panic
+    | mvcc_txn.RemoveInput.Taken _ => fail panic
+  | mvcc_txn.RemovePhase.UnlockCheckpointRead =>
+    match input with
+    | mvcc_txn.RemoveInput.Start => fail panic
+    | mvcc_txn.RemoveInput.Ok => mvcc_txn.RemoveCore.finish self
+    | mvcc_txn.RemoveInput.Flag _ => fail panic
+    | mvcc_txn.RemoveInput.State _ => fail panic
+    | mvcc_txn.RemoveInput.Taken _ => fail panic
+  | mvcc_txn.RemovePhase.Done => fail panic
+
+/-- [turso_protocols::mvcc_txn::{impl core::default::Default for turso_protocols::mvcc_txn::RemoveCore}::default]:
+    Source: 'protocols/src/mvcc_txn.rs', lines 616:4-618:5
+    Visibility: public -/
+def mvcc_txn.RemoveCore.Insts.CoreDefaultDefault.default
+  : Result mvcc_txn.RemoveCore := do
+  mvcc_txn.RemoveCore.new
+
+/-- Trait implementation: [turso_protocols::mvcc_txn::{impl core::default::Default for turso_protocols::mvcc_txn::RemoveCore}]
+    Source: 'protocols/src/mvcc_txn.rs', lines 615:0-619:1 -/
+@[reducible]
+def mvcc_txn.RemoveCore.Insts.CoreDefaultDefault : core.default.Default
+  mvcc_txn.RemoveCore := {
+  default := mvcc_txn.RemoveCore.Insts.CoreDefaultDefault.default
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::clone::Clone for turso_protocols::mvcc_visibility::TxState}::clone]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 13:9-13:14
+    Visibility: public -/
+def mvcc_visibility.TxState.Insts.CoreCloneClone.clone
+  (self : mvcc_visibility.TxState) : Result mvcc_visibility.TxState := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::clone::Clone for turso_protocols::mvcc_visibility::TxState}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 13:9-13:14 -/
+@[reducible]
+def mvcc_visibility.TxState.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_visibility.TxState := {
+  clone := mvcc_visibility.TxState.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::marker::Copy for turso_protocols::mvcc_visibility::TxState}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 13:16-13:20 -/
+@[reducible]
+def mvcc_visibility.TxState.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_visibility.TxState := {
+  cloneInst := mvcc_visibility.TxState.Insts.CoreCloneClone
 }
 
 /-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_visibility::TxState}]

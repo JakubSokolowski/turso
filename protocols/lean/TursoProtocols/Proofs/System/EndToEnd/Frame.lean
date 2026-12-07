@@ -1,4 +1,4 @@
-import TursoProtocols.System.EndToEnd.Base
+import TursoProtocols.Proofs.System.EndToEnd.Base
 
 /-! # Congruence of the invariant `G`
 
@@ -42,7 +42,7 @@ theorem SameF.prev {f f' : Frame} (h : SameF f f') : f'.prev = f.prev := by
 theorem SameF.seq {f f' : Frame} (h : SameF f f') : f'.seq = f.seq := by
   have := congrArg Frame.seq h.1; exact this
 theorem SameF.cnt {f f' : Frame} (h : SameF f f') : cnt f' = cnt f := by
-  have := congrArg Durability.cnt h.1; exact this
+  have := congrArg System.cnt h.1; exact this
 
 theorem sameF_refl (w : List Frame) : List.Forall₂ SameF w w :=
   List.forall₂_same.2 fun _ _ => ⟨rfl, id⟩

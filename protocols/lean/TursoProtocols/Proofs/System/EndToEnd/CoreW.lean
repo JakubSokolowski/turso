@@ -1,4 +1,4 @@
-import TursoProtocols.System.EndToEnd.CoreG
+import TursoProtocols.Proofs.System.EndToEnd.CoreG
 
 /-! # One step of the core of the writer keeps `G` -/
 

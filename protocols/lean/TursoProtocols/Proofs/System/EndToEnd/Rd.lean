@@ -1,4 +1,4 @@
-import TursoProtocols.System.Model
+import TursoProtocols.Trusted.Model
 
 /-! # The reader invariant
 

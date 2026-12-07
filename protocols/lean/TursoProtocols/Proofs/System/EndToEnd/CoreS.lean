@@ -1,4 +1,4 @@
-import TursoProtocols.System.EndToEnd.CoreW
+import TursoProtocols.Proofs.System.EndToEnd.CoreW
 
 /-! # Each stage of a commit core keeps `G` -/
 

@@ -1,4 +1,4 @@
-import TursoProtocols.Funs
+import TursoProtocols.Extracted.Funs
 
 open Aeneas Aeneas.Std Result ControlFlow
 open turso_protocols turso_protocols.wal_commit

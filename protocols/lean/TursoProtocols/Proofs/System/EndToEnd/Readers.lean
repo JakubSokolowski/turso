@@ -1,4 +1,4 @@
-import TursoProtocols.System.EndToEnd.Main
+import TursoProtocols.Proofs.System.EndToEnd.Main
 
 /-! # Reader safety in every reachable state
 
@@ -23,20 +23,6 @@ theorem conn_job_of_ne_idle {s : Sys} {i : Nat} (h : (s.conn i).job ≠ .idle) :
   by_contra hi
   apply h
   simp [Sys.conn, List.getD_eq_getElem?_getD, hi]
-
-/-- The step that starts a new WAL generation. `apply_restart` (Model.lean,
-`applyRestart`: max frame 0, backfill count 0, new read marks) runs only in
-`PagerCkptCore::finish_restart`, which the pager checkpoint core calls in the
-phases `TruncateWal` and `Finalize` and which restarts only when
-`wal.restart_held` is set (Funs.lean, `wal_checkpoint.PagerCkptCore.finish_restart`).
-The other caller, the `restartEarly` branch of `wckStep`, is off in `gateOpts`. -/
-def RestartStep (s s' : Sys) : Prop :=
-  ∃ i c ret l, (s.conn i).job = .pck c ret ∧ c.wal.restart_held = true ∧
-    (c.phase = .TruncateWal ∨ c.phase = .Finalize) ∧ (l, s') ∈ pckStep s i c ret
-
-/-- The state `s` is reachable by the gated system. -/
-abbrev Reach (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat) (s : Sys) : Prop :=
-  Relation.ReflTransGen (Step gateOpts) (init scripts pages errs ckpts reads) s
 
 /-- The restart is safe for readers: in every reachable state, while a
 connection holds the read slots 1..4 for a restart, no reader holds a read slot

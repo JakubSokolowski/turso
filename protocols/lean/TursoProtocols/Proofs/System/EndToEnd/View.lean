@@ -1,4 +1,4 @@
-import TursoProtocols.System.EndToEnd.Readers
+import TursoProtocols.Proofs.System.EndToEnd.Readers
 
 /-! # The view of a reader stays the same
 
@@ -12,10 +12,6 @@ open turso_protocols turso_protocols.wal_commit
 
 namespace TursoProtocols.System.EndToEnd
 open TursoProtocols.System TursoProtocols.System.Durability
-
-/-- The database that a reader with snapshot `sn` reads: the page-cache view of
-the database file with the WAL frames `1..sn` on top. -/
-def view (s : Sys) (sn : Nat) : List Nat := applyC ((s.wal.take sn).map cnt) (merge s.dbDur s.dbVol)
 
 attribute [local simp] CommitCore.step_once CommitCore.emit CommitCore.take_result
   CommitCore.after_sync CommitCore.after_header CommitCore.sync_error CommitCore.committed_range
@@ -209,10 +205,6 @@ theorem view_of_G {sc z} {s : Sys} {B g P} (hG : G sc z s B g P) {k m sn : Nat}
   have hq : (flat P).take sn = flat Q := by rw [← hsn]; exact (List.prefix_iff_eq_take.1 hfq).symm
   unfold view
   rw [d5, ← htake, applyC_take_le _ (by omega), hq, applyC_flat, applyTxs_append]
-
-/-- One step of a run in which reader `r` stays active on slot `k` with read mark `m`. -/
-def StepA (r k m : Nat) (s s' : Sys) : Prop :=
-  Step gateOpts s s' ∧ ∃ sn, (s'.rdr r).st = .active k m sn
 
 /-- View stability: take a reachable state `s` with a reader `r` on read slot
 `k ≥ 1` with read mark `m` and snapshot `sn`, and a run from `s` to `s'` in which

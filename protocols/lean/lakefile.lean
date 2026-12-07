@@ -6,10 +6,14 @@ require aeneas from git "https://github.com/AeneasVerif/aeneas" @ "7d2dc3990a594
 package turso_protocols
 
 @[default_target] lean_lib TursoProtocols where
-  roots := #[`TursoProtocols.Types, `TursoProtocols.FunsExternal, `TursoProtocols.Funs,
-    `TursoProtocols.Proofs.WalCommit, `TursoProtocols.Proofs.Steps, `TursoProtocols.Proofs.Theorems, `TursoProtocols.System.Model, `TursoProtocols.System.RecoveryScan, `TursoProtocols.System.Durability,
-    `TursoProtocols.System.EndToEnd, `TursoProtocols.System.EndToEnd.Readers, `TursoProtocols.System.EndToEnd.View]
+  roots := #[`TursoProtocols.Extracted.Types, `TursoProtocols.Extracted.Funs,
+    `TursoProtocols.Trusted.External, `TursoProtocols.Trusted.State, `TursoProtocols.Trusted.Leaves,
+    `TursoProtocols.Trusted.Model, `TursoProtocols.Trusted.Props,
+    `TursoProtocols.Proofs.WalCommit, `TursoProtocols.Proofs.Steps, `TursoProtocols.Proofs.Theorems,
+    `TursoProtocols.Proofs.System.RecoveryScan, `TursoProtocols.Proofs.System.Durability,
+    `TursoProtocols.Proofs.System.EndToEnd, `TursoProtocols.Proofs.System.EndToEnd.Readers,
+    `TursoProtocols.Proofs.System.EndToEnd.View, `TursoProtocols.Proofs.Top, `TursoProtocols.Check]
 
 /-- Bounded search over the system model: `lake exe wal_search [config-name-part]`. -/
 lean_exe wal_search where
-  root := `TursoProtocols.System.Search
+  root := `TursoProtocols.Search.Main

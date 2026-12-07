@@ -1,5 +1,5 @@
-import TursoProtocols.System.Model
-import TursoProtocols.System.RecoveryScan
+import TursoProtocols.Trusted.Model
+import TursoProtocols.Proofs.System.RecoveryScan
 import Mathlib.Logic.Relation
 import TursoProtocols.Proofs.Steps
 
@@ -25,13 +25,6 @@ instance : LawfulBEq FSt where
   rfl {a} := by cases a <;> rfl
 
 /-! ## Frame contents and the database -/
-
-abbrev Cnt := Nat × Nat × Bool
-
-/-- The contents of a frame: page, value, commit mark. -/
-def cnt (f : Frame) : Cnt := (f.page, f.val, f.commit)
-
-def applyC (l : List Cnt) (d : List Nat) : List Nat := l.foldl (fun d x => d.set x.1 x.2.1) d
 
 theorem applyC_append (a b : List Cnt) (d) : applyC (a ++ b) d = applyC b (applyC a d) := by
   simp [applyC, List.foldl_append]
@@ -611,9 +604,6 @@ theorem rdrSuccs_mono {s : Sys} {x : Label × Sys} (hx : x ∈ rdrSuccs s) :
   · simp only [List.mem_singleton] at hx; subst hx
     exact ⟨⟨id, rfl, id, fun _ h => h⟩, by simp⟩
 
-/-- Turso with the WAL fsync gate. -/
-def gateOpts : Opts := { serialSync := true }
-
 theorem succs_gate (s : Sys) (hg : GateInv s) : ∀ x ∈ succs gateOpts s, GateInv x.2 := by
   intro x hx
   unfold succs at hx
@@ -675,9 +665,6 @@ theorem succs_gate (s : Sys) (hg : GateInv s) : ∀ x ∈ succs gateOpts s, Gate
         have hr : (s.ops.getD j ⟨0, 0, none⟩).res = some true := hop ▸ hres
         split <;> exact gate_erase hg hr (by simp [ckptEnd, Sys.updConn])
           (by simp [ckptEnd, Sys.updConn]) (by simp [ckptEnd, Sys.updConn]) (by simp [ckptEnd, Sys.updConn])
-
-/-- One step of the system. -/
-def Step (o : Opts) (a b : Sys) : Prop := ∃ l, (l, b) ∈ succs o a
 
 theorem gate_reach {scripts : List (List Tx)} {pages errs ckpts : Nat} {reads : List Nat} {s : Sys}
     (h : Relation.ReflTransGen (Step gateOpts) (init scripts pages errs ckpts reads) s) : GateInv s := by

@@ -1,5 +1,5 @@
-import TursoProtocols.System.Durability
-import TursoProtocols.System.EndToEnd.Rd
+import TursoProtocols.Proofs.System.Durability
+import TursoProtocols.Proofs.System.EndToEnd.Rd
 
 /-! # End-to-end durability of the system model with the WAL fsync gate
 
@@ -91,9 +91,6 @@ theorem recover_gen (s : Sys) (P : List Tx) (L : Nat) (Y : List Cnt) (z : List N
         List.take_length, flat_snoc, applyC_append, hdb, ← applyC_append, ← flat_snoc, applyC_flat]
 
 /-! ## The database file -/
-
-/-- The page-cache view of the database file. -/
-def merge (d : List Nat) (v : List (Option Nat)) : List Nat := List.zipWith (fun d v => v.getD d) d v
 
 theorem merge_set (d : List Nat) (v : List (Option Nat)) (h : d.length = v.length) (p x : Nat) :
     merge d (v.set p (some x)) = (merge d v).set p x := by
@@ -251,16 +248,6 @@ theorem newCore_append : newCore appendCfg = ⟨.LoadPages, appendCfg, none, 0#u
 
 /-! ## The invariant -/
 
-/-- `t` is a transaction of one of the scripts. -/
-def InS (sc : List (List Tx)) (t : Tx) : Prop := ∃ l ∈ sc, t ∈ l
-
-/-- The scripts that the theorem covers: each transaction has commit pages,
-and the page counts fit in a `u32`. -/
-def GoodScripts (sc : List (List Tx)) : Prop :=
-  ∀ l ∈ sc, ∀ t ∈ l, t.pages ≠ [] ∧ t.spill.length < 2 ^ 32 ∧ t.pages.length < 2 ^ 32
-
-def ids (P : List Tx) : List Nat := P.map (·.id)
-
 def allDur (s : Sys) : Prop := ∀ f ∈ s.wal, f.st = .durable
 
 /-- The WAL holds frames `A` of this generation (sequence numbers above `g`)
@@ -373,12 +360,6 @@ def restarts : CkptMode → Bool
 /-- The mode truncates the WAL file (`is_truncate`). -/
 def isTrunc : CkptMode → Bool
   | .Truncate _ => true
-  | _ => false
-
-/-- The job holds the checkpoint guard. -/
-def guardOf : Job → Bool
-  | .wck c _ _ => c.guard_held
-  | .pck c _ => c.wal.guard_held
   | _ => false
 
 /-- The job holds the read slots 1..4 for a restart. -/

@@ -1,4 +1,4 @@
-import TursoProtocols.System.EndToEnd.StepCore
+import TursoProtocols.Proofs.System.EndToEnd.StepCore
 
 /-! # The invariant `G` after one step of the writer core -/
 

@@ -1,4 +1,4 @@
-import TursoProtocols.System.EndToEnd.StepSys
+import TursoProtocols.Proofs.System.EndToEnd.StepSys
 
 /-! # One `step_once` of a commit core
 

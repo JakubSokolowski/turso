@@ -1,5 +1,5 @@
-import TursoProtocols.System.EndToEnd.CoreS
-import TursoProtocols.System.EndToEnd.CkLoops
+import TursoProtocols.Proofs.System.EndToEnd.CoreS
+import TursoProtocols.Proofs.System.EndToEnd.CkLoops
 
 /-! # The steps of the checkpoint cores keep `G` -/
 

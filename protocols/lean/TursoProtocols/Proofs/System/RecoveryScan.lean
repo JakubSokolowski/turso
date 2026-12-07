@@ -1,4 +1,4 @@
-import TursoProtocols.Funs
+import TursoProtocols.Extracted.Funs
 
 /-! # The frame scan of the WAL recovery core on a list of verdicts
 

@@ -1,4 +1,4 @@
-import TursoProtocols.System.EndToEnd.CoreCk
+import TursoProtocols.Proofs.System.EndToEnd.CoreCk
 
 /-! # Each step of the gated system keeps `G`, and the end-to-end theorem -/
 

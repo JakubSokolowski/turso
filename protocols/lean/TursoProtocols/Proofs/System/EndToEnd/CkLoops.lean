@@ -1,4 +1,4 @@
-import TursoProtocols.System.Model
+import TursoProtocols.Trusted.Model
 
 /-! # The read-slot loops of the WAL checkpoint core on `CkSh`
 

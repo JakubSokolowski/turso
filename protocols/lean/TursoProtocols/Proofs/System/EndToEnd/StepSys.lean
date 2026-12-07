@@ -1,4 +1,4 @@
-import TursoProtocols.System.EndToEnd.Frame
+import TursoProtocols.Proofs.System.EndToEnd.Frame
 
 /-! # Steps of the system that do not run a core
 

@@ -1,4 +1,4 @@
-import TursoProtocols.System.Model
+import TursoProtocols.Trusted.Model
 import Std.Data.HashMap
 
 /-! # Bounded search (BFS) over `succs`
@@ -53,12 +53,12 @@ def readersOk (s : Sys) : Bool :=
 
 /-- The data that a reader with snapshot `sn` sees: the database file (durable
 pages under the page cache) with the WAL frames `1..sn` applied. Same as `view`
-(EndToEnd/View.lean). -/
+(Trusted/Model.lean). -/
 def viewOf (s : Sys) (sn : Nat) : List Nat :=
   (s.wal.take sn).foldl (fun d f => d.set f.page f.val)
     (List.zipWith (fun d v => v.getD d) s.dbDur s.dbVol)
 
-/-- The rule of `view_stable` (EndToEnd/View.lean) for one step `s → s'`: a
+/-- The rule of `view_stable` (Proofs/System/EndToEnd/View.lean) for one step `s → s'`: a
 reader on slot `k ≥ 1` that keeps its slot, mark and snapshot sees the same
 data before and after the step. -/
 def viewsOk (s s' : Sys) : Bool :=

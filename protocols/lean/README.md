@@ -13,4 +13,14 @@ These proofs are about `CommitCore` in `protocols/src/wal_commit.rs`. Aeneas tra
 
 To make the Lean files again after a change to the Rust code, run `protocols/lean/extract.sh`. It needs `charon` and `aeneas` in `PATH`.
 
+The directories of `TursoProtocols/`:
+
+| Directory | Trusted | Who writes it | What to review |
+|---|---|---|---|
+| `Extracted/` | yes | `extract.sh` (Aeneas) | nothing; do not edit, run `extract.sh` again |
+| `Trusted/` | yes | people | each leaf against the Rust code that it cites; `Props.lean` states the results |
+| `Proofs/` | no | people or agents | nothing; Lean checks it |
+| `Check.lean` | no | people | its output in `lake build`: only `propext`, `Classical.choice`, `Quot.sound` |
+| `Search/` | no | people or agents | nothing for the proofs; `lake exe wal_search` runs the bounded search |
+
 To check the proofs, run `lake build` in `protocols/lean`.

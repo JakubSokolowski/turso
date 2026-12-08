@@ -62,6 +62,10 @@ impl Dialect for CustomTypesDialect {
         "custom-types"
     }
 
+    fn enforces_foreign_keys_by_default(&self) -> bool {
+        false
+    }
+
     fn parse_internal(
         &self,
         sql: &str,

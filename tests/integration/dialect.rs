@@ -169,6 +169,10 @@ impl Dialect for TestDialect {
         "test"
     }
 
+    fn enforces_foreign_keys_by_default(&self) -> bool {
+        false
+    }
+
     fn parse_internal(
         &self,
         sql: &str,
@@ -539,6 +543,10 @@ impl Dialect for StrictTestDialect {
 
     fn name(&self) -> &'static str {
         "strict-test"
+    }
+
+    fn enforces_foreign_keys_by_default(&self) -> bool {
+        false
     }
 
     fn parse_internal(
@@ -981,6 +989,10 @@ impl Dialect for NoFunctionsDialect {
         "nofuncs"
     }
 
+    fn enforces_foreign_keys_by_default(&self) -> bool {
+        false
+    }
+
     fn parse_internal(
         &self,
         sql: &str,
@@ -1098,6 +1110,10 @@ impl Dialect for ShoutingUpperDialect {
 
     fn name(&self) -> &'static str {
         "shouting"
+    }
+
+    fn enforces_foreign_keys_by_default(&self) -> bool {
+        false
     }
 
     fn parse_internal(
@@ -1251,6 +1267,10 @@ impl Dialect for NoMinusForTextDialect {
 
     fn name(&self) -> &'static str {
         "no-minus-for-text"
+    }
+
+    fn enforces_foreign_keys_by_default(&self) -> bool {
+        false
     }
 
     fn requires_custom_types(&self) -> bool {
@@ -2528,6 +2548,10 @@ impl Dialect for NamespacesAndOwnBuilderDialect {
         "namespaces-and-own-builder"
     }
 
+    fn enforces_foreign_keys_by_default(&self) -> bool {
+        false
+    }
+
     fn parse_internal(
         &self,
         sql: &str,
@@ -2759,6 +2783,10 @@ impl<C: turso_core::Catalog + 'static> Dialect for DialectWithCatalog<C> {
 
     fn name(&self) -> &'static str {
         "catalog-test"
+    }
+
+    fn enforces_foreign_keys_by_default(&self) -> bool {
+        false
     }
 
     fn requires_custom_types(&self) -> bool {
@@ -3292,6 +3320,10 @@ impl Dialect for DialectThatKeepsNan {
         "nan-test"
     }
 
+    fn enforces_foreign_keys_by_default(&self) -> bool {
+        false
+    }
+
     fn parse(&self, sql: &str) -> Result<(Option<Cmd>, usize)> {
         SqliteDialect.parse(sql)
     }
@@ -3528,6 +3560,10 @@ impl Dialect for LabelledDialect {
 
     fn name(&self) -> &'static str {
         "labelled"
+    }
+
+    fn enforces_foreign_keys_by_default(&self) -> bool {
+        false
     }
 
     fn parse_internal(

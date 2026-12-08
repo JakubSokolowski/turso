@@ -1087,6 +1087,10 @@ fn test_errors_on_zero_divisor_dialect() {
             SqliteDialect.name()
         }
 
+        fn enforces_foreign_keys_by_default(&self) -> bool {
+            SqliteDialect.enforces_foreign_keys_by_default()
+        }
+
         fn parse_internal(
             &self,
             sql: &str,

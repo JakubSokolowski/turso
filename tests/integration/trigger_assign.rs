@@ -57,6 +57,10 @@ impl Dialect for AssignDialect {
         }
     }
 
+    fn enforces_foreign_keys_by_default(&self) -> bool {
+        false
+    }
+
     fn requires_custom_types(&self) -> bool {
         self.custom_types
     }

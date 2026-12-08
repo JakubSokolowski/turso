@@ -929,6 +929,10 @@ impl Dialect for SecretTableDialect {
         "secret-table-test"
     }
 
+    fn enforces_foreign_keys_by_default(&self) -> bool {
+        false
+    }
+
     fn parse(&self, sql: &str) -> turso_core::Result<(Option<turso_core::ast::Cmd>, usize)> {
         turso_sqlite::SqliteDialect.parse(sql)
     }

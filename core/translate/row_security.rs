@@ -1030,6 +1030,10 @@ mod tests {
             "row-security-in-schemas-with-state"
         }
 
+        fn enforces_foreign_keys_by_default(&self) -> bool {
+            false
+        }
+
         fn parse(&self, sql: &str) -> crate::Result<(Option<ast::Cmd>, usize)> {
             DialectThatCannotParse.parse(sql)
         }

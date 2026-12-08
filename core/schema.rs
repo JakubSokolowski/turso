@@ -10230,6 +10230,10 @@ mod tests {
             "stored-views"
         }
 
+        fn enforces_foreign_keys_by_default(&self) -> bool {
+            false
+        }
+
         fn parse(&self, sql: &str) -> Result<(Option<Cmd>, usize)> {
             self.parse_internal(sql)
         }

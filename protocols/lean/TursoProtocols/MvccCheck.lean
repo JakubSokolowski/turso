@@ -1,4 +1,5 @@
 import TursoProtocols.Proofs.Mvcc.Theorems
+import TursoProtocols.Proofs.Mvcc.TxnTheorems
 import TursoProtocols.CheckLib
 
 /-! # The check of the top theorems of the MVCC visibility model
@@ -8,4 +9,5 @@ check sees only the citations of the MVCC tree. `CheckLib.lean` says what the
 checks are. -/
 
 run_cmd TursoProtocols.Check.checkProps `TursoProtocols.MvccProps
+run_cmd TursoProtocols.Check.checkProps `TursoProtocols.MvccTxnProps
 run_cmd TursoProtocols.Check.checkCites

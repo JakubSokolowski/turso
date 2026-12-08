@@ -21,7 +21,8 @@ package turso_protocols
     `TursoProtocols.Trusted.MvccModel, `TursoProtocols.Trusted.MvccProps,
     `TursoProtocols.Proofs.Mvcc.Theorems,
     `TursoProtocols.Trusted.MvccTxnModel, `TursoProtocols.Trusted.MvccTxnProps,
-    `TursoProtocols.Proofs.Mvcc.TxnTheorems, `TursoProtocols.MvccCheck]
+    `TursoProtocols.Proofs.Mvcc.TxnTheorems,
+    `TursoProtocols.Trusted.MvccSysModel, `TursoProtocols.Trusted.MvccSysProps, `TursoProtocols.MvccCheck]
 
 /-- Bounded search over the system model: `lake exe wal_search [config-name-part]`. -/
 lean_exe wal_search where

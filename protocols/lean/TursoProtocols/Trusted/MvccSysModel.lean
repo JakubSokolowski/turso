@@ -4,13 +4,13 @@ import TursoProtocols.Trusted.MvccModel
 import TursoProtocols.Trusted.MvccTxnModel
 import Mathlib.Logic.Relation
 
-/-! # The MVCC version store with one key
+/-! # The MVCC version store
 
 The cores of `protocols/src/mvcc_visibility.rs` and
 `protocols/src/mvcc_versions.rs` decide. The shell in
 `core/mvcc/database/mod.rs` runs their effects on the clock, on the map of
-transactions, on the cache of finalized states and on the version chain of one
-key. This file models that memory and how one effect changes it.
+transactions, on the cache of finalized states and on the version chains of the
+keys. This file models that memory and how one effect changes it.
 
 The system is a set of transactions with the IDs `ids`. In one `Step`, the
 scheduler picks one transaction and runs one effect. The step is atomic. A scan
@@ -33,8 +33,13 @@ shell, and each failure of a core function, is a step to `Pc.panicked`.
   model `MvccTxnModel.lean` proves that the wait gives `Proceed` only then
   (`MvccTxnProps.proceed_only_after_dep_resolved`). A rollback can start at
   each place where the shell can roll back.
-- The chain lock is a read-write lock. A transaction holds it while its pc is at
-  a scan (`readerAt`, `writerAt`). An atomic write step needs a free lock.
+- Each chain has a read-write lock. A transaction holds the lock of a chain
+  while its pc is at a scan of that chain (`readerAt`, `writerAt`). An atomic
+  write step needs a free lock of its chain.
+- The conflict check, the rewrite and the rollback go over the write set one
+  key at a time, with the lock of that key only
+  (core/mvcc/database/mod.rs:2431-2440, 3332-3340). The rewrite and the
+  rollback of one chain are one step each.
 - A statement that gets a write-write conflict leaves the transaction idle. The
   shell then rolls back (core/vdbe/execute.rs:15086); the model also lets it go
   on.
@@ -42,7 +47,7 @@ shell, and each failure of a core function, is a step to `Pc.panicked`.
 ## Not modeled
 
 - Memory orderings. The model is sequentially consistent.
-- More than one key, the B-tree, tombstones, the checkpoint, the logical log,
+- The B-tree, tombstones, the checkpoint, the logical log,
   garbage collection and the prune of the finalized cache.
 - The fast path `is_visible_at` of the read (core/mvcc/database/mod.rs:11280).
 - Exclusive transactions and schema conflicts: the model never refuses a
@@ -71,46 +76,48 @@ structure Ver where
 def Ver.rv (v : Ver) : Mvcc.RowVersion := ⟨v.begin, v.end⟩
 
 /-- The memory of one transaction. `endTs` is the timestamp that prepare took;
-the commit state machine holds it. `wrote` is true when the write set holds the
-key. -/
-@[rust "core/mvcc/database/mod.rs:1280" "core/mvcc/database/mod.rs:1386"]
+the commit state machine holds it. `ws` is the write set: the keys that the
+transaction wrote, in the order of the first write, each one time. -/
+@[rust "core/mvcc/database/mod.rs:1280" "core/mvcc/database/mod.rs:1236-1238"]
 structure Tx where
   begin : U64
   endTs : Option U64
   state : TxState
-  wrote : Bool
+  ws : List Nat
 
-def Tx.empty : Tx := ⟨0#u64, none, .Active, false⟩
+def Tx.empty : Tx := ⟨0#u64, none, .Active, []⟩
 
-/-- Where a transaction is. `i` in a scan is the number of versions that the
-scan did not check yet: the scan goes from the newest version (the end of the
-list) to the oldest. -/
+/-- Where a transaction is. `k` in a scan is the key of the chain. `i` in a
+scan is the number of versions that the scan did not check yet: the scan goes
+from the newest version (the end of the list) to the oldest. `ks` is the part
+of the write set that the conflict check, the rewrite or the rollback did not
+do yet; its head is the current key. -/
 inductive Pc where
   | init
   /-- The transaction runs statements, or waits for its next commit attempt. -/
   | idle
   /-- The read checks the begin field of version `i - 1`. -/
-  | read (i : Nat)
+  | read (k i : Nat)
   /-- The read checks the end field of version `i`. -/
-  | readEnd (i : Nat)
+  | readEnd (k i : Nat)
   /-- The delete checks the begin field of version `i - 1`. -/
-  | delBegin (i : Nat)
+  | delBegin (k i : Nat)
   /-- The delete checks the end field of version `i`. -/
-  | delEnd (i : Nat)
+  | delEnd (k i : Nat)
   /-- The delete decides on version `i`; `vis` is true when `i` is visible. -/
-  | delDecide (i : Nat) (vis : Bool)
+  | delDecide (k i : Nat) (vis : Bool)
   /-- Prepare is done; the commit takes the read lock for the conflict check. -/
   | prepared
   /-- The conflict check checks the end field of version `i - 1`. -/
-  | chk (i : Nat)
+  | chk (ks : List Nat) (i : Nat)
   /-- The conflict check checks the begin field of version `i`. -/
-  | chkBegin (i : Nat)
+  | chkBegin (ks : List Nat) (i : Nat)
   /-- The commit waits for its dependencies. -/
   | waitDeps
-  /-- The commit stored `Committed`; it rewrites its IDs in the chain. -/
-  | rewrite
-  /-- The rollback stored `Aborted`; it rolls back the chain. -/
-  | rbChain
+  /-- The commit stored `Committed`; it rewrites its IDs in the chains. -/
+  | rewrite (ks : List Nat)
+  /-- The rollback stored `Aborted`; it rolls back the chains. -/
+  | rbChain (ks : List Nat)
   /-- The rollback stores `Terminated`. -/
   | terminate
   /-- The transaction calls `remove_tx`. -/
@@ -118,15 +125,17 @@ inductive Pc where
   | gone
   | panicked
 
-/-- The ghost log of events, for the properties. `read x r w`: a read of `x`
-found the version `r`, or no version; `w` is true when `x` wrote the key before
-the read. `conflict x`: the conflict check of `x` found a conflict. -/
+/-- The ghost log of events, for the properties. `read x k r w`: a read of `x`
+on the key `k` found the version `r`, or no version; `w` is true when `x` wrote
+the key before the read. `conflict x`: the conflict check of `x` found a
+conflict. -/
 inductive Ev where
-  | read (x : U64) (r : Option Nat) (w : Bool)
+  | read (x : U64) (k : Nat) (r : Option Nat) (w : Bool)
   | conflict (x : U64)
 
 /-- The system. `clock`, `tx`, `live` (the map `txs`), `fin` (the cache
-`finalized_tx_states`) and `chain` are the shared memory. `tx x` stays after
+`finalized_tx_states`) and `chain` (the chain of each key) are the shared
+memory. `tx x` stays after
 `remove_tx`: it is the memory that a removed transaction had. `nextVid`,
 `deps` and `log` are ghost. -/
 @[rust "core/mvcc/clock.rs:92-107" "core/mvcc/database/mod.rs:7094-7102"]
@@ -135,7 +144,7 @@ structure Sys where
   tx : U64 → Tx
   live : U64 → Bool
   fin : U64 → Option TxState
-  chain : List Ver
+  chain : Nat → List Ver
   nextVid : Nat
   deps : U64 → U64 → Bool
   pc : U64 → Pc
@@ -143,7 +152,7 @@ structure Sys where
 
 /-- The clock is 0, the memory is empty, and no transaction began. -/
 def Sys.init : Sys :=
-  ⟨0#u64, fun _ => Tx.empty, fun _ => false, fun _ => none, [], 0, fun _ _ => false,
+  ⟨0#u64, fun _ => Tx.empty, fun _ => false, fun _ => none, fun _ => [], 0, fun _ _ => false,
     fun _ => .init, []⟩
 
 def Sys.setPc (s : Sys) (x : U64) (p : Pc) : Sys := { s with pc := Function.update s.pc x p }
@@ -163,18 +172,22 @@ def Sys.reader (s : Sys) (x : U64) : mvcc_visibility.Reader := ⟨x, (s.tx x).be
 
 /-! ## Locks -/
 
-/-- The places that hold the read lock of the chain. -/
-def readerAt : Pc → Bool
-  | .read _ | .readEnd _ | .chk _ | .chkBegin _ => true
+/-- The places that hold the read lock of the chain of `k`. The conflict check
+takes the lock of a key before its newest version and gives it back after its
+oldest version (core/mvcc/database/mod.rs:2431-2440). -/
+def readerAt (k : Nat) : Pc → Bool
+  | .read k' _ | .readEnd k' _ => k' == k
+  | .chk (k' :: _) (_ + 1) | .chkBegin (k' :: _) _ => k' == k
   | _ => false
 
-/-- The places that hold the write lock of the chain. -/
-def writerAt : Pc → Bool
-  | .delBegin _ | .delEnd _ | .delDecide _ _ => true
+/-- The places that hold the write lock of the chain of `k`. -/
+def writerAt (k : Nat) : Pc → Bool
+  | .delBegin k' _ | .delEnd k' _ | .delDecide k' _ _ => k' == k
   | _ => false
 
-def noWriter (s : Sys) : Prop := ∀ y, writerAt (s.pc y) = false
-def lockFree (s : Sys) : Prop := ∀ y, readerAt (s.pc y) = false ∧ writerAt (s.pc y) = false
+def noWriter (s : Sys) (k : Nat) : Prop := ∀ y, writerAt k (s.pc y) = false
+def lockFree (s : Sys) (k : Nat) : Prop :=
+  ∀ y, readerAt k (s.pc y) = false ∧ writerAt k (s.pc y) = false
 
 /-! ## Leaves -/
 
@@ -198,7 +211,7 @@ leaf beginTx (rust := "core/mvcc/clock.rs:101-107" "core/mvcc/database/mod.rs:66
     (s : Sys) (x : U64) (next : U64) : Sys :=
   { s with
     clock := next
-    tx := Function.update s.tx x ⟨s.clock, none, .Active, false⟩
+    tx := Function.update s.tx x ⟨s.clock, none, .Active, []⟩
     live := Function.update s.live x true
     pc := Function.update s.pc x .idle }
 
@@ -257,31 +270,37 @@ leaf resolveBegin (rust := "core/mvcc/database/mod.rs:8979-8995")
 /-- The walk of `insert_version_raw` from the newest version, with `i`
 versions left. It gives the new chain. -/
 leaf insertWalk (rust := "core/mvcc/database/mod.rs:9161-9201")
-    (s : Sys) (nv : Ver) : Nat → Out (List Ver)
-  | 0 => .go (s.chain.insertIdx 0 nv)
+    (s : Sys) (k : Nat) (nv : Ver) : Nat → Out (List Ver)
+  | 0 => .go ((s.chain k).insertIdx 0 nv)
   | i + 1 =>
-    match s.chain[i]? with
+    match (s.chain k)[i]? with
     | none => .panic
     | some v =>
       match resolveBegin s v.begin, resolveBegin s nv.begin with
       | some eb, some nb =>
         match mvcc_versions.insert_scan eb nb (coreField v.begin) (coreField nv.begin) |>.match with
-        | .ok .Next => insertWalk s nv i
-        | .ok .InsertAfter => .go (s.chain.insertIdx (i + 1) nv)
-        | .ok .Replace => .go (s.chain.set i nv)
+        | .ok .Next => insertWalk s k nv i
+        | .ok .InsertAfter => .go ((s.chain k).insertIdx (i + 1) nv)
+        | .ok .Replace => .go ((s.chain k).set i nv)
         | _ => .panic
       | _, _ => .panic
 
-/-- `insert_row_version`: under the write lock of the chain, the transaction
-inserts a version that it created, and the key goes in its write set. The
-insert checks no conflict. -/
+/-- `add_to_write_set`: the key goes at the end of the write set when the
+write set does not hold it. -/
+leaf addKey (rust := "core/mvcc/database/mod.rs:1253-1259" "core/mvcc/database/mod.rs:1386-1392")
+    (t : Tx) (k : Nat) : Tx :=
+  if k ∈ t.ws then t else { t with ws := t.ws ++ [k] }
+
+/-- `insert_row_version`: under the write lock of the chain of `k`, the
+transaction inserts a version that it created, and the key goes in its write
+set. The insert checks no conflict. -/
 leaf insertVer (rust := "core/mvcc/database/mod.rs:5756-5815")
-    (s : Sys) (x : U64) : Out Sys :=
+    (s : Sys) (x : U64) (k : Nat) : Out Sys :=
   let nv : Ver := ⟨s.nextVid, some (.tx x), none⟩
-  match insertWalk s nv s.chain.length with
+  match insertWalk s k nv (s.chain k).length with
   | .go c =>
-    .go ({ (s.modTx x fun t => { t with wrote := true }) with
-      chain := c, nextVid := s.nextVid + 1 })
+    .go ({ (s.modTx x fun t => addKey t k) with
+      chain := Function.update s.chain k c, nextVid := s.nextVid + 1 })
   | .block => .block
   | .panic => .panic
 
@@ -292,7 +311,7 @@ leaf prepareTx (rust := "core/mvcc/database/mod.rs:3401-3468")
     (s : Sys) (x : U64) (next : U64) : Out Sys :=
   if s.clock ≤ (s.tx x).begin then .panic
   else .go ({ (s.modTx x fun t => { t with endTs := some s.clock, state := .Preparing s.clock })
-    with clock := next }.setPc x (if (s.tx x).wrote then .prepared else .waitDeps))
+    with clock := next }.setPc x (if (s.tx x).ws = [] then .waitDeps else .prepared))
 
 /-- `rewrite_txid_to_timestamp` on one field. -/
 leaf rewriteField (rust := "core/mvcc/database/mod.rs:11254-11265")
@@ -328,11 +347,18 @@ cache, and then the transaction leaves the map. -/
 leaf removeTx (rust := "core/mvcc/database/mod.rs:6962" "protocols/src/mvcc_txn.rs:535-575")
     (s : Sys) (x : U64) : Sys :=
   let fin := match (s.tx x).state with
-    | .Committed c => if (s.tx x).wrote then Function.update s.fin x (some (.Committed c)) else s.fin
+    | .Committed c =>
+      if (s.tx x).ws = [] then s.fin else Function.update s.fin x (some (.Committed c))
     | _ => s.fin
   { s with fin := fin, live := Function.update s.live x false, pc := Function.update s.pc x .gone }
 
 /-! ## One effect of a scan -/
+
+/-- The conflict check of the keys `ks`: it starts at the newest version of the
+first key, or waits for the dependencies when no key is left. -/
+def chkFrom (s : Sys) : List Nat → Pc
+  | [] => .waitDeps
+  | k :: ks => .chk (k :: ks) (s.chain k).length
 
 /-- The committer that the conflict check gives to the core. -/
 def committer (s : Sys) (x : U64) : mvcc_versions.Committer :=
@@ -345,36 +371,37 @@ rollback. It gives the next system, waits for the lock, or panics. -/
   "core/mvcc/database/mod.rs:2516-2571" "core/mvcc/database/mod.rs:3315-3345"
   "core/mvcc/database/mod.rs:7331-7408"]
 def tick (s : Sys) (x : U64) : Pc → Out Sys
-  | .read 0 => .go ((s.note (.read x none (s.tx x).wrote)).setPc x .idle)
-  | .read (i + 1) => match s.chain[i]? with
+  | .read k 0 => .go ((s.note (.read x k none (decide (k ∈ (s.tx x).ws)))).setPc x .idle)
+  | .read k (i + 1) => match (s.chain k)[i]? with
     | none => .panic
     | some v => match beginVisible s x v with
-      | .go (s', true) => .go (s'.setPc x (.readEnd i))
-      | .go (s', false) => .go (s'.setPc x (.read i))
+      | .go (s', true) => .go (s'.setPc x (.readEnd k i))
+      | .go (s', false) => .go (s'.setPc x (.read k i))
       | .block => .block
       | .panic => .panic
-  | .readEnd i => match s.chain[i]? with
+  | .readEnd k i => match (s.chain k)[i]? with
     | none => .panic
     | some v => match endVisible s x v with
-      | .go (s', true) => .go ((s'.note (.read x (some v.id) (s.tx x).wrote)).setPc x .idle)
-      | .go (s', false) => .go (s'.setPc x (.read i))
+      | .go (s', true) =>
+        .go ((s'.note (.read x k (some v.id) (decide (k ∈ (s.tx x).ws)))).setPc x .idle)
+      | .go (s', false) => .go (s'.setPc x (.read k i))
       | .block => .block
       | .panic => .panic
-  | .delBegin 0 => .go (s.setPc x .idle)
-  | .delBegin (i + 1) => match s.chain[i]? with
+  | .delBegin _ 0 => .go (s.setPc x .idle)
+  | .delBegin k (i + 1) => match (s.chain k)[i]? with
     | none => .panic
     | some v => match beginVisible s x v with
-      | .go (s', true) => .go (s'.setPc x (.delEnd i))
-      | .go (s', false) => .go (s'.setPc x (.delDecide i false))
+      | .go (s', true) => .go (s'.setPc x (.delEnd k i))
+      | .go (s', false) => .go (s'.setPc x (.delDecide k i false))
       | .block => .block
       | .panic => .panic
-  | .delEnd i => match s.chain[i]? with
+  | .delEnd k i => match (s.chain k)[i]? with
     | none => .panic
     | some v => match endVisible s x v with
-      | .go (s', b) => .go (s'.setPc x (.delDecide i b))
+      | .go (s', b) => .go (s'.setPc x (.delDecide k i b))
       | .block => .block
       | .panic => .panic
-  | .delDecide i vis => match s.chain[i]? with
+  | .delDecide k i vis => match (s.chain k)[i]? with
     | none => .panic
     | some v =>
       let unset := v.begin.isNone
@@ -385,48 +412,55 @@ def tick (s : Sys) (x : U64) : Pc → Out Sys
       | .ok c => match mvcc_versions.delete_step vis unset c |>.match with
         | .ok .Conflict => .go (s.setPc x .idle)
         | .ok .Mark =>
-          .go (({ s with chain := s.chain.set i { v with «end» := some (.tx x) } }.modTx x
-            fun t => { t with wrote := true }).setPc x .idle)
-        | .ok .Next => .go (s.setPc x (.delBegin i))
+          let c := (s.chain k).set i { v with «end» := some (.tx x) }
+          .go (({ s with chain := Function.update s.chain k c }.modTx x
+            fun t => addKey t k).setPc x .idle)
+        | .ok .Next => .go (s.setPc x (.delBegin k i))
         | _ => .panic
       | _ => .panic
-  | .prepared => .go (s.setPc x (.chk s.chain.length))
-  | .chk 0 => .go (s.setPc x .waitDeps)
-  | .chk (i + 1) => match s.chain[i]? with
+  | .prepared => .go (s.setPc x (chkFrom s (s.tx x).ws))
+  | .chk (_ :: ks) 0 => .go (s.setPc x (chkFrom s ks))
+  | .chk (k :: ks) (i + 1) => match (s.chain k)[i]? with
     | none => .panic
     | some v =>
       match mvcc_versions.check_end (committer s x) (commitMark s x v.end) v.begin.isNone |>.match with
       | .ok .Conflict => .go ((s.note (.conflict x)).setPc x .idle)
-      | .ok .Skip => .go (s.setPc x (.chk i))
+      | .ok .Skip => .go (s.setPc x (.chk (k :: ks) i))
       | .ok (.SkipWithDependency a) =>
         .go ({ s with deps := Function.update s.deps x (Function.update (s.deps x) a true) }.setPc
-          x (.chk i))
-      | .ok .CheckBegin => .go (s.setPc x (.chkBegin i))
+          x (.chk (k :: ks) i))
+      | .ok .CheckBegin => .go (s.setPc x (.chkBegin (k :: ks) i))
       | _ => .panic
-  | .chkBegin i => match s.chain[i]? with
+  | .chkBegin (k :: ks) i => match (s.chain k)[i]? with
     | none => .panic
     | some v =>
       match mvcc_versions.check_begin (committer s x) (commitMark s x v.begin) |>.match with
       | .ok .Conflict => .go ((s.note (.conflict x)).setPc x .idle)
-      | .ok .Ok => .go (s.setPc x (.chk i))
+      | .ok .Ok => .go (s.setPc x (.chk (k :: ks) i))
       | _ => .panic
-  | .rewrite => match (s.tx x).state with
-    | .Committed e => match rewriteChain x e s.chain with
-      | .go c => .go ({ s with chain := c }.setPc x .finishing)
+  | .rewrite [] => .go (s.setPc x .finishing)
+  | .rewrite (k :: ks) => match (s.tx x).state with
+    | .Committed e => match rewriteChain x e (s.chain k) with
+      | .go c => .go ({ s with chain := Function.update s.chain k c }.setPc x (.rewrite ks))
       | _ => .panic
     | _ => .panic
-  | .rbChain => match rollbackChain x s.chain with
-    | .go c => .go ({ s with chain := c }.setPc x .terminate)
+  | .rbChain [] => .go (s.setPc x .terminate)
+  | .rbChain (k :: ks) => match rollbackChain x (s.chain k) with
+    | .go c => .go ({ s with chain := Function.update s.chain k c }.setPc x (.rbChain ks))
     | _ => .panic
   | .terminate => .go ((s.modTx x fun t => { t with state := .Terminated }).setPc x .finishing)
   | .finishing => .go (removeTx s x)
   | _ => .block
 
-/-- The lock that an effect at `p` takes: the read lock for the conflict check,
-the write lock for the rewrite and the rollback of the chain. -/
-def lockOk (s : Sys) : Pc → Prop
-  | .prepared => noWriter s
-  | .rewrite | .rbChain => lockFree s
+/-- The lock that an effect of `x` at `p` takes: the read lock of the next key
+for the conflict check, the write lock of the current key for the rewrite and
+the rollback of its chain. -/
+def lockOk (s : Sys) (x : U64) : Pc → Prop
+  | .prepared => match (s.tx x).ws with
+    | [] => True
+    | k :: _ => noWriter s k
+  | .chk (_ :: k :: _) 0 => noWriter s k
+  | .rewrite (k :: _) | .rbChain (k :: _) => lockFree s k
   | _ => True
 
 /-! ## Steps -/
@@ -442,26 +476,27 @@ inductive Step (ids : List U64) : Sys → Sys → Prop where
   /-- A `begin_tx` takes a timestamp and stops. -/
   | skip (s : Sys) (next : U64) :
       s.clock.val + 1 = next.val → Step ids s (skipTs s next)
-  /-- A statement reads the key: the scan takes the read lock. -/
-  | readStart (s : Sys) (x : U64) :
-      s.pc x = .idle → (s.tx x).state = .Active → noWriter s →
-      Step ids s (s.setPc x (.read s.chain.length))
-  /-- A statement deletes the key: the scan takes the write lock. An update is a
-  delete and then an insert, with no lock between them. -/
-  | delStart (s : Sys) (x : U64) :
-      s.pc x = .idle → (s.tx x).state = .Active → lockFree s →
-      Step ids s (s.setPc x (.delBegin s.chain.length))
-  /-- A statement inserts a version under the write lock. Before the insert,
-  `NotExists` (core/vdbe/execute.rs:13705) refuses a key that the transaction
-  sees, so a transaction does not insert over a version that it inserted and
-  did not delete. -/
-  | insert (s s' : Sys) (x : U64) :
-      s.pc x = .idle → (s.tx x).state = .Active → lockFree s →
-      (∀ v ∈ s.chain, v.begin = some (.tx x) → v.end ≠ none) → insertVer s x = .go s' →
+  /-- A statement reads the key `k`: the scan takes the read lock of its
+  chain. -/
+  | readStart (s : Sys) (x : U64) (k : Nat) :
+      s.pc x = .idle → (s.tx x).state = .Active → noWriter s k →
+      Step ids s (s.setPc x (.read k (s.chain k).length))
+  /-- A statement deletes the key `k`: the scan takes the write lock of its
+  chain. An update is a delete and then an insert, with no lock between them. -/
+  | delStart (s : Sys) (x : U64) (k : Nat) :
+      s.pc x = .idle → (s.tx x).state = .Active → lockFree s k →
+      Step ids s (s.setPc x (.delBegin k (s.chain k).length))
+  /-- A statement inserts a version of the key `k` under the write lock of its
+  chain. Before the insert, `NotExists` (core/vdbe/execute.rs:13705) refuses a
+  key that the transaction sees, so a transaction does not insert over a
+  version that it inserted and did not delete. -/
+  | insert (s s' : Sys) (x : U64) (k : Nat) :
+      s.pc x = .idle → (s.tx x).state = .Active → lockFree s k →
+      (∀ v ∈ s.chain k, v.begin = some (.tx x) → v.end ≠ none) → insertVer s x k = .go s' →
       Step ids s s'
-  | insertPanic (s : Sys) (x : U64) :
-      s.pc x = .idle → (s.tx x).state = .Active → lockFree s →
-      (∀ v ∈ s.chain, v.begin = some (.tx x) → v.end ≠ none) → insertVer s x = .panic →
+  | insertPanic (s : Sys) (x : U64) (k : Nat) :
+      s.pc x = .idle → (s.tx x).state = .Active → lockFree s k →
+      (∀ v ∈ s.chain k, v.begin = some (.tx x) → v.end ≠ none) → insertVer s x k = .panic →
       Step ids s (s.setPc x .panicked)
   /-- Prepare. -/
   | prepare (s s' : Sys) (x next : U64) :
@@ -471,24 +506,24 @@ inductive Step (ids : List U64) : Sys → Sys → Prop where
       s.pc x = .idle → (s.tx x).state = .Active → s.clock.val + 1 = next.val →
       prepareTx s x next = .panic → Step ids s (s.setPc x .panicked)
   /-- The wait gives `Proceed`: each dependency committed. The commit stores
-  `Committed`. A writer then rewrites the chain; a reader removes itself. -/
+  `Committed`. It then rewrites the chain of each key of its write set. -/
   | commit (s : Sys) (x e : U64) :
       s.pc x = .waitDeps → (s.tx x).state = .Preparing e →
       (∀ a, s.deps x a = true → ∃ c, (s.tx a).state = .Committed c) →
       Step ids s ((s.modTx x fun t => { t with state := .Committed e }).setPc x
-        (if (s.tx x).wrote then .rewrite else .finishing))
+        (.rewrite (s.tx x).ws))
   /-- A rollback of an idle transaction, or of a commit that found a conflict
   or waits. The drain stores `Aborted`. -/
   | rollback (s : Sys) (x : U64) :
       (s.pc x = .idle ∨ s.pc x = .waitDeps) →
       (s.tx x).state ≠ .Terminated → (∀ c, (s.tx x).state ≠ .Committed c) →
       Step ids s ((s.modTx x fun t => { t with state := .Aborted }).setPc x
-        (if (s.tx x).wrote then .rbChain else .terminate))
+        (.rbChain (s.tx x).ws))
   /-- One effect of a scan, or of the end of a commit or a rollback. -/
   | tick (s s' : Sys) (x : U64) :
-      lockOk s (s.pc x) → tick s x (s.pc x) = .go s' → Step ids s s'
+      lockOk s x (s.pc x) → tick s x (s.pc x) = .go s' → Step ids s s'
   | tickPanic (s : Sys) (x : U64) :
-      lockOk s (s.pc x) → tick s x (s.pc x) = .panic → Step ids s (s.setPc x .panicked)
+      lockOk s x (s.pc x) → tick s x (s.pc x) = .panic → Step ids s (s.setPc x .panicked)
 
 /-- The states that the system reaches from `Sys.init`. -/
 def Reach (ids : List U64) (s : Sys) : Prop := Relation.ReflTransGen (Step ids) Sys.init s

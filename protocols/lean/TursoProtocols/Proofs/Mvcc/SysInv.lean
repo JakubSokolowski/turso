@@ -17,8 +17,29 @@ macro "lock_free" : tactic => `(tactic| (
        split_ifs <;> rfl))))
 
 theorem tick_step {ids : List U64} {s s' : Sys} {x : U64} (p : Pc) (hp : s.pc x = p)
-    (hl : lockOk s p) (ht : tick s x p = .go s') : Step ids s s' :=
+    (hl : lockOk s x p) (ht : tick s x p = .go s') : Step ids s s' :=
   Step.tick s s' x (hp ▸ hl) (hp ▸ ht)
+
+@[simp] theorem addKey_begin (t : Tx) (k : Nat) : (addKey t k).begin = t.begin := by
+  unfold addKey; split <;> rfl
+
+@[simp] theorem addKey_endTs (t : Tx) (k : Nat) : (addKey t k).endTs = t.endTs := by
+  unfold addKey; split <;> rfl
+
+@[simp] theorem addKey_state (t : Tx) (k : Nat) : (addKey t k).state = t.state := by
+  unfold addKey; split <;> rfl
+
+theorem addKey_ws (t : Tx) (k : Nat) : ∀ j, j ∈ (addKey t k).ws ↔ j ∈ t.ws ∨ j = k := by
+  intro j; unfold addKey; split
+  · rename_i hk; constructor
+    · exact Or.inl
+    · rintro (h | rfl)
+      · exact h
+      · exact hk
+  · simp
+
+@[simp] theorem chkFrom_ne_init (s : Sys) (ks : List Nat) : chkFrom s ks ≠ .init := by
+  cases ks <;> simp [chkFrom]
 
 theorem reach_tail {ids : List U64} {s s' : Sys} (h : Reach ids s) (hs : Step ids s s') :
     Reach ids s' := Relation.ReflTransGen.tail h hs
@@ -45,17 +66,20 @@ theorem rewriteChain_eq (x e : U64) (c : List Ver) :
   | nil => rfl
   | cons v vs ih => simp [rewriteChain, rewriteField_eq, ih, rwC]
 
-theorem rewrite_step {ids : List U64} {s : Sys} {x e : U64} (hp : s.pc x = .rewrite)
-    (hst : (s.tx x).state = .Committed e) (hl : lockFree s) :
-    Step ids s ({ s with chain := rwC x e s.chain }.setPc x .finishing) :=
-  tick_step .rewrite hp hl (by simp [tick, hst, rewriteChain_eq])
+theorem rewrite_step {ids : List U64} {s : Sys} {x e : U64} {k : Nat} {ks : List Nat}
+    (hp : s.pc x = .rewrite (k :: ks))
+    (hst : (s.tx x).state = .Committed e) (hl : lockFree s k) :
+    Step ids s ({ s with chain := Function.update s.chain k (rwC x e (s.chain k)) }.setPc x
+      (.rewrite ks)) :=
+  tick_step (.rewrite (k :: ks)) hp hl (by simp [tick, hst, rewriteChain_eq])
 
-theorem delMark_step {ids : List U64} {s : Sys} {x : U64} {i : Nat} {v : Ver}
-    (hp : s.pc x = .delDecide i true) (hv : s.chain[i]? = some v)
+theorem delMark_step {ids : List U64} {s : Sys} {x : U64} {k i : Nat} {v : Ver}
+    (hp : s.pc x = .delDecide k i true) (hv : (s.chain k)[i]? = some v)
     (hc : Mvcc.conflict s.table (s.reader x) v.rv = .ok false) :
-    Step ids s (({ s with chain := s.chain.set i { v with «end» := some (.tx x) } }.modTx x
-      fun t => { t with wrote := true }).setPc x .idle) :=
-  tick_step (.delDecide i true) hp trivial (by
+    Step ids s (({ s with
+      chain := Function.update s.chain k ((s.chain k).set i { v with «end» := some (.tx x) }) }.modTx x
+      fun t => addKey t k).setPc x .idle) :=
+  tick_step (.delDecide k i true) hp trivial (by
     simp [tick, hv, hc, mvcc_versions.delete_checks_conflict, mvcc_versions.delete_step,
       Result.match.ok])
 
@@ -123,6 +147,8 @@ macro "frame_tac" hx:ident : tactic => `(tactic| first
      | exact (Frame.rfl' _).note _
      | exact (Frame.rfl' _).modTx (fun _ => ⟨rfl, rfl⟩)
      | exact (frame_base (by rfl) (by rfl) (by rfl)).modTx (fun _ => ⟨rfl, rfl⟩)
+     | exact (frame_base (by rfl) (by rfl) (by rfl)).modTx
+         (fun t => ⟨addKey_begin t _, addKey_endTs t _⟩)
      | exact beginVisible_frame ‹_›
      | exact (endVisible_frame ‹_›).note _
      | exact endVisible_frame ‹_›))
@@ -222,7 +248,7 @@ theorem TU.prepare {s s' : Sys} {x next : U64} (h : TU s) (hx : s.pc x = .idle)
   · simp [hb] at hs
   simp only [hb, ite_false] at hs
   cases hs
-  generalize hq : (if (s.tx x).wrote then Pc.prepared else Pc.waitDeps) = q
+  generalize hq : (if (s.tx x).ws = [] then Pc.waitDeps else Pc.prepared) = q
   have hqi : q ≠ .init := by rw [← hq]; split <;> simp
   have hb : (s.tx x).begin.val < s.clock.val := by
     simp only [not_le] at hb; exact hb
@@ -294,9 +320,9 @@ theorem TU.step {ids : List U64} {s s' : Sys} (h : TU s) (hs : Step ids s s') : 
   | begin x next _ hx hn => exact h.begin hx hn
   | skip next hn =>
     exact h.frame ⟨by simp [skipTs]; omega, fun _ => rfl, fun _ => rfl, fun _ => Iff.rfl⟩
-  | readStart x hx => exact h.frame ((Frame.rfl' _).setPc (by rw [hx]; simp) (by simp))
-  | delStart x hx => exact h.frame ((Frame.rfl' _).setPc (by rw [hx]; simp) (by simp))
-  | insert _ x hx _ _ _ hi =>
+  | readStart x k hx => exact h.frame ((Frame.rfl' _).setPc (by rw [hx]; simp) (by simp))
+  | delStart x k hx => exact h.frame ((Frame.rfl' _).setPc (by rw [hx]; simp) (by simp))
+  | insert _ x k hx _ _ _ hi =>
     unfold insertVer at hi
     dsimp only at hi
     split at hi <;> cases hi
@@ -307,18 +333,18 @@ theorem TU.step {ids : List U64} {s s' : Sys} (h : TU s) (hs : Step ids s s') : 
       by_cases hyx : y = x
       · subst hyx; simp [Sys.modTx]
       · simp [Sys.modTx, hyx], fun _ => Iff.rfl⟩
-  | insertPanic x hx => exact h.frame ((Frame.rfl' _).setPc (by rw [hx]; simp) (by simp))
+  | insertPanic x k hx => exact h.frame ((Frame.rfl' _).setPc (by rw [hx]; simp) (by simp))
   | prepare _ x next hx _ hn hp => exact h.prepare hx hn hp
   | preparePanic x _ hx => exact h.frame ((Frame.rfl' _).setPc (by rw [hx]; simp) (by simp))
   | commit x e hx =>
     refine h.frame (Frame.setPc (Frame.modTx (Frame.rfl' _) ?_) (by rw [hx]; simp) ?_)
     · exact fun _ => ⟨rfl, rfl⟩
-    · split <;> simp
+    · simp
   | rollback x hx =>
     refine h.frame (Frame.setPc (Frame.modTx (Frame.rfl' _) ?_)
       (by rcases hx with hx | hx <;> rw [hx] <;> simp) ?_)
     · exact fun _ => ⟨rfl, rfl⟩
-    · split <;> simp
+    · simp
   | tick _ x _ ht => exact h.frame (tick_frame rfl ht)
   | tickPanic x _ ht =>
     exact h.frame ((Frame.rfl' _).setPc (tick_ne_init ht (by simp)) (by simp))

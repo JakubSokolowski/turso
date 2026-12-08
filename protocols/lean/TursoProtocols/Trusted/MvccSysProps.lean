@@ -1,11 +1,11 @@
 import TursoProtocols.Trusted.MvccSysModel
 
-/-! # The properties of the MVCC version store with one key
+/-! # The properties of the MVCC version store
 
 `MvccCheck.lean` fails the build unless each `Prop` definition in the namespace
 `TursoProtocols.MvccSysProps` has a proof that uses only `propext`,
 `Classical.choice` and `Quot.sound`. Together the properties give snapshot
-isolation for the histories of one key. -/
+isolation for the histories of each key. -/
 
 open Aeneas Aeneas.Std Result
 open turso_protocols TursoProtocols.MvccSys
@@ -64,25 +64,26 @@ namespace TursoProtocols.MvccSysProps
 reader committed, and did not write the key before the read: a found version is
 live at the begin timestamp in each later state, and when the read found no
 version, no version is live at that timestamp. -/
-property read_sees_snapshot (ids : List U64) (s : Sys) (x : U64) (r : Option Nat) (c : U64)
+property read_sees_snapshot (ids : List U64) (s : Sys) (x : U64) (k : Nat) (r : Option Nat)
+    (c : U64)
   requires
     Reach ids s
-    Ev.read x r false ∈ s.log
+    Ev.read x k r false ∈ s.log
     (s.tx x).state = .Committed c
   ensures
-    ∀ i, r = some i → ∃ v ∈ s.chain, v.id = i ∧ liveAt s (s.tx x).begin v
-    r = none → ∀ v ∈ s.chain, ¬ liveAt s (s.tx x).begin v
+    ∀ i, r = some i → ∃ v ∈ s.chain k, v.id = i ∧ liveAt s (s.tx x).begin v
+    r = none → ∀ v ∈ s.chain k, ¬ liveAt s (s.tx x).begin v
 
-/-- First committer wins: two transactions that wrote the key and committed do
-not overlap. One committed before the other began. -/
-property first_committer_wins (ids : List U64) (s : Sys) (x y ex ey : U64)
+/-- First committer wins: two transactions that wrote the same key and
+committed do not overlap. One committed before the other began. -/
+property first_committer_wins (ids : List U64) (s : Sys) (x y ex ey : U64) (k : Nat)
   requires
     Reach ids s
     x ≠ y
     (s.tx x).state = .Committed ex
     (s.tx y).state = .Committed ey
-    (s.tx x).wrote = true
-    (s.tx y).wrote = true
+    k ∈ (s.tx x).ws
+    k ∈ (s.tx y).ws
   ensures
     ex < (s.tx y).begin ∨ ey < (s.tx x).begin
 
@@ -99,21 +100,22 @@ property timestamps_unique (ids : List U64) (s : Sys) (x y : U64)
     ∀ e, (s.tx x).endTs = some e → (s.tx y).begin ≠ e
     x ≠ y → ∀ e, (s.tx x).endTs = some e → (s.tx y).endTs ≠ some e
 
-/-- The chain is well formed in each state. -/
+/-- Each chain is well formed in each state. -/
 property chain_well_formed (ids : List U64) (s : Sys)
   requires
     Reach ids s
   ensures
-    chainWellFormed s s.chain
+    ∀ k, chainWellFormed s (s.chain k)
 
-/-- The assumptions are not always false. With the transactions 1 and 2: 1
-inserts and commits, and then 2 reads the version of 1 and commits. In a second
-run 1 and 2 both insert, 1 commits, and the conflict check of 2 finds a
-conflict. -/
+/-- The assumptions are not always false. With the transactions 1 and 2 and
+the key 0: 1 inserts and commits, and then 2 reads the version of 1 and
+commits. In a second run 1 and 2 both insert, 1 commits, and the conflict check
+of 2 finds a conflict. -/
 property nonvacuous
   ensures
-    ∃ s, Reach [1#u64, 2#u64] s ∧ Ev.read 2#u64 (some 0) false ∈ s.log ∧
-      (∃ c, (s.tx 2#u64).state = .Committed c) ∧ (∃ v ∈ s.chain, liveAt s (s.tx 2#u64).begin v)
+    ∃ s, Reach [1#u64, 2#u64] s ∧ Ev.read 2#u64 0 (some 0) false ∈ s.log ∧
+      (∃ c, (s.tx 2#u64).state = .Committed c) ∧
+      (∃ v ∈ s.chain 0, liveAt s (s.tx 2#u64).begin v)
     ∃ s, Reach [1#u64, 2#u64] s ∧ (∃ c, (s.tx 1#u64).state = .Committed c) ∧
       Ev.conflict 2#u64 ∈ s.log
 

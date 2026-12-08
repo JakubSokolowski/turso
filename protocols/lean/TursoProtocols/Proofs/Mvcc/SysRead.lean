@@ -30,7 +30,7 @@ def Ee (s : Sys) (x : U64) (f : Option Mvcc.Field) : Prop :=
 structure SM (s t : Sys) : Prop where
   mo : Mono s t
   endNew : ∀ d ed, (t.tx d).endTs = some ed → (s.tx d).endTs = some ed ∨ s.clock.val ≤ ed.val
-  wr : ∀ y, (s.tx y).wrote = true → (t.tx y).wrote = true
+  wr : ∀ y k, k ∈ (s.tx y).ws → k ∈ (t.tx y).ws
   dc : ∀ y c, (t.tx y).state = .Committed c → ∀ a, t.deps y a = true →
     ((s.tx y).state = .Committed c ∧ s.deps y a = true) ∨ isCommitted s a
 
@@ -42,11 +42,11 @@ theorem SM.modX {s t : Sys} {x : U64}
     (hc : ∀ c, (s.tx x).state = .Committed c → (t.tx x).state = .Committed c)
     (ha : (s.tx x).state = .Aborted ∨ (s.tx x).state = .Terminated →
       (t.tx x).state = .Aborted ∨ (t.tx x).state = .Terminated)
-    (hw : (s.tx x).wrote = true → (t.tx x).wrote = true)
+    (hw : ∀ k, k ∈ (s.tx x).ws → k ∈ (t.tx x).ws)
     (hdc : ∀ c, (t.tx x).state = .Committed c →
       (s.tx x).state = .Committed c ∨ ∀ a, s.deps x a = true → isCommitted s a) : SM s t := by
   refine ⟨⟨fun y hy => ?_, fun y e h => ?_, fun y a h => by rw [hd]; exact h, fun a c h => ?_,
-    fun a h => ?_⟩, fun d ed h => ?_, fun y h => ?_, fun y c h a hda => ?_⟩
+    fun a h => ?_⟩, fun d ed h => ?_, fun y k h => ?_, fun y c h a hda => ?_⟩
   · by_cases hyx : y = x
     · subst hyx; exact hb hy
     · rw [htx y hyx]
@@ -63,7 +63,7 @@ theorem SM.modX {s t : Sys} {x : U64}
     · subst hyx; exact hen ed h
     · rw [htx d hyx] at h; exact Or.inl h
   · by_cases hyx : y = x
-    · subst hyx; exact hw h
+    · subst hyx; exact hw k h
     · rw [htx y hyx]; exact h
   · rw [hd] at hda
     by_cases hyx : y = x
@@ -77,7 +77,7 @@ theorem SM.same {s t : Sys} (ht : t.tx = s.tx) (hg : ∀ y a, s.deps y a = true 
     (hf : ∀ y, t.deps y = s.deps y ∨ ∀ c, (s.tx y).state ≠ .Committed c) : SM s t := by
   refine ⟨⟨fun y _ => by rw [ht], fun y e h => by rw [ht]; exact h, hg,
     fun a c h => by rw [ht]; exact h, fun a h => by rw [ht]; exact h⟩,
-    fun d ed h => by rw [ht] at h; exact Or.inl h, fun y h => by rw [ht]; exact h,
+    fun d ed h => by rw [ht] at h; exact Or.inl h, fun y k h => by rw [ht]; exact h,
     fun y c h a hda => ?_⟩
   rw [ht] at h
   rcases hf y with h1 | h1
@@ -229,13 +229,14 @@ theorem ev_ee {s s' : Sys} {x : U64} {v : Ver} (hb : endVisible s x v = .go (s',
       simp [Sys.reader] at h1
       exact Or.inr ⟨d, c, rfl, Or.inr ⟨c, hst⟩, hb4c d c hst, h1⟩
 
-theorem SM.wrote {s t : Sys} {x : U64}
-    (htx : t.tx = Function.update s.tx x { s.tx x with wrote := true }) (hd : t.deps = s.deps) :
+theorem SM.addK {s t : Sys} {x : U64} {k : Nat}
+    (htx : t.tx = Function.update s.tx x (addKey (s.tx x) k)) (hd : t.deps = s.deps) :
     SM s t :=
   SM.modX (x := x) (fun y hy => by rw [htx]; simp [hy]) hd (fun _ => by rw [htx]; simp)
     (fun e h => by rw [htx]; simpa using h) (fun ed h => by rw [htx] at h; simp at h; exact Or.inl h)
     (fun c h => by rw [htx]; simpa using h) (fun h => by rw [htx]; simpa using h)
-    (fun _ => by rw [htx]; simp) (fun c h => by rw [htx] at h; simp at h; exact Or.inl h)
+    (fun j h => by rw [htx, Function.update_self]; exact (addKey_ws _ _ j).2 (Or.inl h))
+    (fun c h => by rw [htx] at h; simp at h; exact Or.inl h)
 
 theorem rv_lp {s s' : Sys} {x : U64} {vd : mvcc_visibility.Verdict} {b : Bool}
     (h : runVerdict s x vd = .go (s', b)) :
@@ -282,11 +283,12 @@ theorem tick_deps {s t : Sys} {x : U64} {p : Pc} (hst : PcSt p (s.tx x).state)
   cases p <;> simp only [tick] at h
   all_goals (repeat' split at h)
   all_goals cases h
+  all_goals (try (first | contradiction | (injections; done)))
   all_goals first
     | exact ⟨fun _ _ h => h, fun _ => Or.inl rfl⟩
     | exact deps_fin (x := x) (fun c hc => by simp only [PcSt] at hst; rw [hst] at hc; cases hc) (beginVisible_move ‹beginVisible _ _ _ = _› _).dg
         (fun y hy => by simpa [Sys.setPc] using (bvis_lp ‹beginVisible _ _ _ = _›).2.2 y hy)
-    | exact deps_fin (x := x) (fun c hc => by simp only [PcSt] at hst; rw [hst] at hc; cases hc) ((endVisible_move ‹endVisible _ _ _ = _› _).2 _ _).dg
+    | exact deps_fin (x := x) (fun c hc => by simp only [PcSt] at hst; rw [hst] at hc; cases hc) ((endVisible_move ‹endVisible _ _ _ = _› _).2 _ _ _).dg
         (fun y hy => by simpa [Sys.setPc, Sys.note] using (evis_lp ‹endVisible _ _ _ = _›).2.2 y hy)
     | exact deps_fin (x := x) (fun c hc => by simp only [PcSt] at hst; rw [hst] at hc; cases hc) (endVisible_move ‹endVisible _ _ _ = _› _).1.dg
         (fun y hy => by simpa [Sys.setPc] using (evis_lp ‹endVisible _ _ _ = _›).2.2 y hy)
@@ -294,16 +296,16 @@ theorem tick_deps {s t : Sys} {x : U64} {p : Pc} (hst : PcSt p (s.tx x).state)
         (fun y hy => by simp [Sys.setPc, Function.update_of_ne hy])
     | (exfalso; simp_all)
 
-theorem SM.tickDelDecide {s t : Sys} {x : U64} {i : Nat} {vis : Bool}
-    (ht : tick s x (.delDecide i vis) = .go t) : SM s t := by
+theorem SM.tickDelDecide {s t : Sys} {x : U64} {k i : Nat} {vis : Bool}
+    (ht : tick s x (.delDecide k i vis) = .go t) : SM s t := by
   have same : SM s (s.setPc x .idle) := SM.same rfl (fun _ _ h => h) (fun _ => Or.inl rfl)
   simp only [tick] at ht
-  rcases hv : s.chain[i]? with _ | v <;> simp only [hv] at ht
+  rcases hv : (s.chain k)[i]? with _ | v <;> simp only [hv] at ht
   · cases ht
   split at ht
   · split at ht
     · cases ht; exact same
-    · cases ht; exact SM.wrote rfl rfl
+    · cases ht; exact SM.addK rfl rfl
     · cases ht; exact SM.same rfl (fun _ _ h => h) (fun _ => Or.inl rfl)
     · cases ht
   · cases ht
@@ -317,12 +319,12 @@ theorem SM.step {ids : List U64} {s t : Sys} (hi : Inv s) (hs : Step ids s t) : 
     refine SM.modX (x := x) (fun y hy => by simp [beginTx, Function.update_of_ne hy]) rfl
       (fun h => absurd hx h) ?_ ?_ ?_ ?_ ?_ ?_ <;> simp [beginTx, h0, Tx.empty]
   | skip next _ => exact SM.same rfl (fun _ _ h => h) (fun _ => Or.inl rfl)
-  | readStart x _ _ _ => exact triv _ _
-  | delStart x _ _ _ => exact triv _ _
-  | insert _ x _ _ _ _ hi' =>
-    obtain ⟨k, _, rfl⟩ := insertVer_eq hi'
-    exact SM.wrote rfl rfl
-  | insertPanic x _ => exact triv _ _
+  | readStart x k _ _ _ => exact triv _ _
+  | delStart x k _ _ _ => exact triv _ _
+  | insert _ x k _ _ _ _ hi' =>
+    obtain ⟨j, _, rfl⟩ := insertVer_eq hi'
+    exact SM.addK rfl rfl
+  | insertPanic x k _ => exact triv _ _
   | prepare _ x next _ hact _ hp =>
     unfold prepareTx at hp
     by_cases hb : s.clock ≤ (s.tx x).begin
@@ -334,32 +336,40 @@ theorem SM.step {ids : List U64} {s t : Sys} (hi : Inv s) (hs : Step ids s t) : 
       (fun _ => by simp [Sys.setPc, Sys.modTx]) (fun e h => by rw [he] at h; cases h)
       (fun ed h => by simp [Sys.setPc, Sys.modTx] at h; subst h; exact Or.inr (le_refl _))
       (fun c h => by rw [hact] at h; cases h) (fun h => by rw [hact] at h; simp at h)
-      (fun _ => by simp [Sys.setPc, Sys.modTx]; assumption) (fun c h => by simp [Sys.setPc, Sys.modTx] at h)
+      (fun _ h => by simpa [Sys.setPc, Sys.modTx] using h)
+      (fun c h => by simp [Sys.setPc, Sys.modTx] at h)
   | preparePanic x _ _ => exact triv _ _
   | commit x e _ hxe hdeps =>
     refine SM.modX (x := x) (fun y hy => by simp [Sys.setPc, Sys.modTx, hy]) rfl
       (fun _ => by simp [Sys.setPc, Sys.modTx]) (fun e h => by simp [Sys.setPc, Sys.modTx]; exact h)
       (fun ed h => by simp [Sys.setPc, Sys.modTx] at h; exact Or.inl h)
       (fun c h => by rw [hxe] at h; cases h) (fun h => by rw [hxe] at h; simp at h)
-      (fun _ => by simp [Sys.setPc, Sys.modTx]; assumption) (fun c _ => Or.inr hdeps)
+      (fun _ h => by simpa [Sys.setPc, Sys.modTx] using h) (fun c _ => Or.inr hdeps)
   | rollback x _ _ hnc =>
     refine SM.modX (x := x) (fun y hy => by simp [Sys.setPc, Sys.modTx, hy]) rfl
       (fun _ => by simp [Sys.setPc, Sys.modTx]) (fun e h => by simp [Sys.setPc, Sys.modTx]; exact h)
       (fun ed h => by simp [Sys.setPc, Sys.modTx] at h; exact Or.inl h)
       (fun c h => absurd h (hnc c)) (fun _ => by simp [Sys.setPc, Sys.modTx])
-      (fun _ => by simp [Sys.setPc, Sys.modTx]; assumption) (fun c h => by simp [Sys.setPc, Sys.modTx] at h)
+      (fun _ h => by simpa [Sys.setPc, Sys.modTx] using h)
+      (fun c h => by simp [Sys.setPc, Sys.modTx] at h)
   | tick _ x hlk ht =>
     have hst := hi.pcst x
     generalize hq : s.pc x = q at hlk ht hst
     cases q with
-    | delDecide i vis => exact SM.tickDelDecide ht
-    | rewrite =>
-      obtain ⟨e, he⟩ := hst
-      simp only [tick, he, rewriteChain_eq] at ht
-      cases ht; exact SM.same rfl (fun _ _ h => h) (fun _ => Or.inl rfl)
-    | rbChain =>
-      simp only [tick, rollbackChain_eq] at ht
-      cases ht; exact SM.same rfl (fun _ _ h => h) (fun _ => Or.inl rfl)
+    | delDecide k i vis => exact SM.tickDelDecide ht
+    | rewrite ks =>
+      cases ks with
+      | nil => simp only [tick] at ht; cases ht; exact triv _ _
+      | cons k0 ks =>
+        obtain ⟨e, he⟩ := hst
+        simp only [tick, he, rewriteChain_eq] at ht
+        cases ht; exact SM.same rfl (fun _ _ h => h) (fun _ => Or.inl rfl)
+    | rbChain ks =>
+      cases ks with
+      | nil => simp only [tick] at ht; cases ht; exact triv _ _
+      | cons k0 ks =>
+        simp only [tick, rollbackChain_eq] at ht
+        cases ht; exact SM.same rfl (fun _ _ h => h) (fun _ => Or.inl rfl)
     | terminate =>
       simp only [tick] at ht; cases ht
       have hab : (s.tx x).state = .Aborted := hst
@@ -367,7 +377,7 @@ theorem SM.step {ids : List U64} {s t : Sys} (hi : Inv s) (hs : Step ids s t) : 
         (fun _ => by simp [Sys.setPc, Sys.modTx]) (fun e h => by simp [Sys.setPc, Sys.modTx]; exact h)
         (fun ed h => by simp [Sys.setPc, Sys.modTx] at h; exact Or.inl h)
         (fun c h => by rw [hab] at h; cases h) (fun _ => by simp [Sys.setPc, Sys.modTx])
-        (fun _ => by simp [Sys.setPc, Sys.modTx]; assumption)
+        (fun _ h => by simpa [Sys.setPc, Sys.modTx] using h)
         (fun c h => by simp [Sys.setPc, Sys.modTx] at h)
     | finishing =>
       simp only [tick] at ht; cases ht
@@ -382,8 +392,8 @@ theorem step_pcI {ids : List U64} {s t : Sys} (hs : Step ids s t) (z : U64)
     (hz : s.pc z ≠ .init) : t.pc z ≠ .init := by
   cases hs with
   | tick _ x _ ht => exact fun h => hz ((tick_frame rfl ht).pc z |>.1 h)
-  | insert _ x _ _ _ _ hi =>
-    obtain ⟨k, -, rfl⟩ := insertVer_eq hi; simpa [Sys.modTx] using hz
+  | insert _ x k _ _ _ _ hi =>
+    obtain ⟨j, -, rfl⟩ := insertVer_eq hi; simpa [Sys.modTx] using hz
   | prepare _ x next _ _ _ hp =>
     unfold prepareTx at hp; split at hp
     · cases hp
@@ -400,30 +410,33 @@ def Snap (s : Sys) (ch : List Ver) (x : U64) (r : Option Nat) : Prop :=
   (∀ i, r = some i → ∃ v ∈ ch, v.id = i ∧ EndEarly s x v.begin ∧ Late s x v.end) ∧
   (r = none → ∀ v ∈ ch, Late s x v.begin ∨ Ee s x v.end)
 
-/-- What the read scan of `x` knows at its place. -/
+/-- What the read scan of `x` knows at its place, when `x` did not write the
+key that it reads. -/
 def Scan (s : Sys) (x : U64) : Pc → Prop
-  | .read n => ∀ j v, n ≤ j → s.chain[j]? = some v → Late s x v.begin ∨ Ee s x v.end
-  | .readEnd i => (∀ j v, i < j → s.chain[j]? = some v → Late s x v.begin ∨ Ee s x v.end) ∧
-      ∃ v, s.chain[i]? = some v ∧ EndEarly s x v.begin
+  | .read k n => k ∉ (s.tx x).ws →
+      ∀ j v, n ≤ j → (s.chain k)[j]? = some v → Late s x v.begin ∨ Ee s x v.end
+  | .readEnd k i => k ∉ (s.tx x).ws →
+      (∀ j v, i < j → (s.chain k)[j]? = some v → Late s x v.begin ∨ Ee s x v.end) ∧
+      ∃ v, (s.chain k)[i]? = some v ∧ EndEarly s x v.begin
   | _ => True
 
 structure RInv (s : Sys) : Prop where
-  ne : ∀ x r w, Ev.read x r w ∈ s.log → s.pc x ≠ .init
-  snap : ∀ x r, Ev.read x r false ∈ s.log → ¬ blocked s x → Snap s s.chain x r
+  ne : ∀ x k r w, Ev.read x k r w ∈ s.log → s.pc x ≠ .init
+  snap : ∀ x k r, Ev.read x k r false ∈ s.log → ¬ blocked s x → Snap s (s.chain k) x r
   dc : ∀ y c, (s.tx y).state = .Committed c → ∀ a, s.deps y a = true → isCommitted s a
-  scan : ∀ x, (s.tx x).wrote = false → ¬ blocked s x → Scan s x (s.pc x)
+  scan : ∀ x, ¬ blocked s x → Scan s x (s.pc x)
 
 theorem RInv.init : RInv Sys.init where
-  ne _ _ _ h := by simp [Sys.init] at h
-  snap _ _ h := by simp [Sys.init] at h
+  ne _ _ _ _ h := by simp [Sys.init] at h
+  snap _ _ _ h := by simp [Sys.init] at h
   dc _ _ h := by simp [Sys.init, Tx.empty] at h
-  scan _ _ _ := by simp [Sys.init, Scan]
+  scan _ _ := by simp [Sys.init, Scan]
 
-theorem scan_triv {s : Sys} {x : U64} {p : Pc} (h : ∀ n, p ≠ .read n ∧ p ≠ .readEnd n) :
+theorem scan_triv {s : Sys} {x : U64} {p : Pc} (h : ∀ k n, p ≠ .read k n ∧ p ≠ .readEnd k n) :
     Scan s x p := by
   cases p with
-  | read n => exact absurd rfl (h n).1
-  | readEnd n => exact absurd rfl (h n).2
+  | read k n => exact absurd rfl (h k n).1
+  | readEnd k n => exact absurd rfl (h k n).2
   | _ => trivial
 
 theorem Mono.setPc (s : Sys) (x : U64) (p : Pc) : Mono s (s.setPc x p) :=
@@ -432,11 +445,9 @@ theorem Mono.setPc (s : Sys) (x : U64) (p : Pc) : Mono s (s.setPc x p) :=
 theorem Mono.noteSetPc (s : Sys) (e : Ev) (x : U64) (p : Pc) : Mono s ((s.note e).setPc x p) :=
   ⟨fun _ _ => rfl, fun _ _ h => h, fun _ _ h => h, fun _ _ h => h, fun _ h => h⟩
 
-theorem SM.wrF {s t : Sys} (sm : SM s t) {z : U64} (hw : (t.tx z).wrote = false) :
-    (s.tx z).wrote = false := by
-  cases hs : (s.tx z).wrote
-  · rfl
-  · rw [sm.wr z hs] at hw; cases hw
+theorem SM.wrF {s t : Sys} (sm : SM s t) {z : U64} {k : Nat} (hw : k ∉ (t.tx z).ws) :
+    k ∉ (s.tx z).ws :=
+  fun h => hw (sm.wr z k h)
 
 theorem SM.nb {s t : Sys} (sm : SM s t) {z : U64} (hb : ¬ blocked t z) : ¬ blocked s z :=
   fun h => hb (sm.mo.blocked h)
@@ -448,17 +459,21 @@ theorem Snap.mono {s t : Sys} {ch : List Ver} {x : U64} {r : Option Nat} (sm : S
    fun hr v hv => (h.2 hr v hv).imp (Late.mono sm htu hx) (Ee.mono sm.mo hx)⟩
 
 theorem Scan.mono {s t : Sys} {x : U64} {p : Pc} (sm : SM s t) (htu : TU s)
-    (hc : t.chain = s.chain) (hp : s.pc x = p) (h : Scan s x p) : Scan t x p := by
+    (hc : ∀ k n, (p = .read k n ∨ p = .readEnd k n) → t.chain k = s.chain k)
+    (hp : s.pc x = p) (h : Scan s x p) : Scan t x p := by
   cases p with
-  | read n =>
+  | read k n =>
     have hx : s.pc x ≠ .init := by rw [hp]; simp
-    intro j v hj hv; rw [hc] at hv
-    exact (h j v hj hv).imp (Late.mono sm htu hx) (Ee.mono sm.mo hx)
-  | readEnd i =>
+    have hck := hc k n (Or.inl rfl)
+    intro hk j v hj hv; rw [hck] at hv
+    exact (h (sm.wrF hk) j v hj hv).imp (Late.mono sm htu hx) (Ee.mono sm.mo hx)
+  | readEnd k i =>
     have hx : s.pc x ≠ .init := by rw [hp]; simp
-    obtain ⟨h1, v, h2, h3⟩ := h
-    refine ⟨fun j u hj hu => ?_, v, by rw [hc]; exact h2, sm.mo.endEarly hx h3⟩
-    rw [hc] at hu
+    have hck := hc k i (Or.inr rfl)
+    intro hk
+    obtain ⟨h1, v, h2, h3⟩ := h (sm.wrF hk)
+    refine ⟨fun j u hj hu => ?_, v, by rw [hck]; exact h2, sm.mo.endEarly hx h3⟩
+    rw [hck] at hu
     exact (h1 j u hj hu).imp (Late.mono sm htu hx) (Ee.mono sm.mo hx)
   | _ => trivial
 
@@ -469,42 +484,54 @@ theorem RInv.dcStep {s t : Sys} (h : RInv s) (sm : SM s t) :
   · exact sm.mo.isC (h.dc y c h1 a h2)
   · exact sm.mo.isC h1
 
-/-- A step that keeps the chain and moves only `x`. -/
+/-- A step that keeps the chains and moves only `x`. -/
 theorem RInv.quiet {s t : Sys} {x : U64} (h : RInv s) (hi : Inv s) (sm : SM s t)
     (hpcI : ∀ z, s.pc z ≠ .init → t.pc z ≠ .init) (hc : t.chain = s.chain)
     (hpc : ∀ z, z ≠ x → t.pc z = s.pc z)
-    (hlog : ∀ z r w, Ev.read z r w ∈ t.log → Ev.read z r w ∈ s.log ∨
-      (z = x ∧ t.pc x ≠ .init ∧ (w = false → ¬ blocked t x → Snap t t.chain x r)))
-    (hx : (t.tx x).wrote = false → ¬ blocked t x → Scan t x (t.pc x)) : RInv t where
-  ne z r w hz := by
-    rcases hlog z r w hz with h1 | ⟨rfl, h2, -⟩
-    · exact hpcI z (h.ne z r w h1)
+    (hlog : ∀ z k r w, Ev.read z k r w ∈ t.log → Ev.read z k r w ∈ s.log ∨
+      (z = x ∧ t.pc x ≠ .init ∧ (w = false → ¬ blocked t x → Snap t (t.chain k) x r)))
+    (hx : ¬ blocked t x → Scan t x (t.pc x)) : RInv t where
+  ne z k r w hz := by
+    rcases hlog z k r w hz with h1 | ⟨rfl, h2, -⟩
+    · exact hpcI z (h.ne z k r w h1)
     · exact h2
-  snap z r hz hb := by
-    rcases hlog z r false hz with h1 | ⟨rfl, -, h2⟩
-    · rw [hc]; exact (h.snap z r h1 (sm.nb hb)).mono sm hi.tu (h.ne z r false h1)
+  snap z k r hz hb := by
+    rcases hlog z k r false hz with h1 | ⟨rfl, -, h2⟩
+    · rw [hc]; exact (h.snap z k r h1 (sm.nb hb)).mono sm hi.tu (h.ne z k r false h1)
     · exact h2 rfl hb
   dc := h.dcStep sm
-  scan z hw hb := by
+  scan z hb := by
     by_cases hzx : z = x
-    · subst hzx; exact hx hw hb
+    · subst hzx; exact hx hb
     · rw [hpc z hzx]
-      exact (h.scan z (sm.wrF hw) (sm.nb hb)).mono sm hi.tu hc rfl
+      exact (h.scan z (sm.nb hb)).mono sm hi.tu (fun k _ _ => congrFun hc k) rfl
 
-/-- A step that changes the chain while no scan reads it. -/
-theorem RInv.chg {s t : Sys} (h : RInv s) (hi : Inv s) (sm : SM s t)
+/-- A step that changes the chain of `k0` while no other scan reads it, and
+moves only `x`, to a place that is not a read. -/
+theorem RInv.chg {s t : Sys} {x : U64} {k0 : Nat} (h : RInv s) (hi : Inv s) (sm : SM s t)
     (hpcI : ∀ z, s.pc z ≠ .init → t.pc z ≠ .init) (hlog : t.log = s.log)
-    (hrd : ∀ z, readerAt (t.pc z) = false)
-    (hsnap : ∀ z r, ¬ blocked t z → Snap t s.chain z r → Snap t t.chain z r) : RInv t where
-  ne z r w hz := hpcI z (h.ne z r w (hlog ▸ hz))
-  snap z r hz hb := by
+    (hck : ∀ k, k ≠ k0 → t.chain k = s.chain k)
+    (hpc : ∀ z, z ≠ x → t.pc z = s.pc z)
+    (hrd : ∀ z, z ≠ x → readerAt k0 (s.pc z) = false)
+    (hx : ∀ k n, t.pc x ≠ .read k n ∧ t.pc x ≠ .readEnd k n)
+    (hsnap : ∀ z r, ¬ blocked t z → Snap t (s.chain k0) z r → Snap t (t.chain k0) z r) :
+    RInv t where
+  ne z k r w hz := hpcI z (h.ne z k r w (hlog ▸ hz))
+  snap z k r hz hb := by
     rw [hlog] at hz
-    exact hsnap z r hb ((h.snap z r hz (sm.nb hb)).mono sm hi.tu (h.ne z r false hz))
+    have hS := (h.snap z k r hz (sm.nb hb)).mono sm hi.tu (h.ne z k r false hz)
+    by_cases hk : k = k0
+    · subst hk; exact hsnap z r hb hS
+    · rw [hck k hk]; exact hS
   dc := h.dcStep sm
-  scan z _ _ := by
-    have := hrd z
-    exact scan_triv fun n => ⟨fun e => by rw [e] at this; simp [readerAt] at this,
-      fun e => by rw [e] at this; simp [readerAt] at this⟩
+  scan z hb := by
+    by_cases hzx : z = x
+    · subst hzx; exact scan_triv hx
+    · rw [hpc z hzx]
+      refine (h.scan z (sm.nb hb)).mono sm hi.tu (fun k n hp => hck k ?_) rfl
+      rintro rfl
+      have := hrd z hzx
+      rcases hp with hp | hp <;> rw [hp] at this <;> simp [readerAt] at this
 
 /-! ## The chain changes -/
 
@@ -514,11 +541,11 @@ theorem Snap.sub {t : Sys} {ch ch' : List Ver} {x : U64} {r : Option Nat}
   ⟨fun i hi => let ⟨v, hv, h3⟩ := h.1 i hi; ⟨v, h1 v hv, h3⟩,
    fun hr v hv => (h2 v hv).elim (h.2 hr v) Or.inl⟩
 
-theorem Snap.mark {s t : Sys} {x z : U64} {i : Nat} {v : Ver} {r : Option Nat}
-    (hv : s.chain[i]? = some v) (hct : t.chain = s.chain.set i { v with «end» := some (.tx x) })
+theorem Snap.mark {t : Sys} {ch ch' : List Ver} {x z : U64} {i : Nat} {v : Ver} {r : Option Nat}
+    (hv : ch[i]? = some v) (hct : ch' = ch.set i { v with «end» := some (.tx x) })
     (hlx : Late t z (some (.tx x))) (hnee : ¬ Ee t z v.end)
-    (h : Snap t s.chain z r) : Snap t t.chain z r := by
-  have hil : i < s.chain.length := (List.getElem?_eq_some_iff.1 hv).1
+    (h : Snap t ch z r) : Snap t ch' z r := by
+  have hil : i < ch.length := (List.getElem?_eq_some_iff.1 hv).1
   rw [hct]
   refine ⟨fun j hj => ?_, fun hr u hu => ?_⟩
   · obtain ⟨u, hu, h1, h2, h3⟩ := h.1 j hj
@@ -526,7 +553,7 @@ theorem Snap.mark {s t : Sys} {x z : U64} {i : Nat} {v : Ver} {r : Option Nat}
     · exact ⟨u, hu2, h1, h2, h3⟩
     · subst hu2
       exact ⟨{ u with «end» := some (.tx x) },
-        mem_of_get (l := s.chain.set i { u with «end» := some (.tx x) }) (i := i)
+        mem_of_get (l := ch.set i { u with «end» := some (.tx x) }) (i := i)
           (List.getElem?_set_self hil), h1, h2, hlx⟩
   · rcases List.mem_or_eq_of_mem_set hu with hu2 | hu2
     · exact h.2 hr u hu2
@@ -638,49 +665,57 @@ theorem Snap.rb {t : Sys} {ch : List Ver} {x z : U64} {r : Option Nat}
 
 /-! ## One step -/
 
+@[simp] theorem chkFrom_ne_read (s : Sys) (ks : List Nat) (k n : Nat) : chkFrom s ks ≠ .read k n := by
+  cases ks <;> simp [chkFrom]
+
+@[simp] theorem chkFrom_ne_readEnd (s : Sys) (ks : List Nat) (k n : Nat) :
+    chkFrom s ks ≠ .readEnd k n := by
+  cases ks <;> simp [chkFrom]
+
 /-- A tick moves only `x`, and only a read scan logs a read of `x`. -/
 theorem tick_lp {s t : Sys} {x : U64} {p : Pc} (h : tick s x p = .go t) :
     (∀ z, z ≠ x → t.pc z = s.pc z) ∧
-    (∀ z r w, Ev.read z r w ∈ t.log → Ev.read z r w ∈ s.log ∨
-      (z = x ∧ (p = .read 0 ∨ ∃ i, p = .readEnd i))) ∧
-    (∀ n, t.pc x = .read n ∨ t.pc x = .readEnd n → ∃ m, p = .read m ∨ p = .readEnd m) := by
+    (∀ z k r w, Ev.read z k r w ∈ t.log → Ev.read z k r w ∈ s.log ∨
+      (z = x ∧ (p = .read k 0 ∨ ∃ i, p = .readEnd k i))) ∧
+    (∀ k n, t.pc x = .read k n ∨ t.pc x = .readEnd k n → ∃ m, p = .read k m ∨ p = .readEnd k m) := by
   cases p <;> simp only [tick] at h
   all_goals (repeat' split at h)
   all_goals cases h
+  all_goals (try (first | contradiction | (injections; done)))
   all_goals first
-    | ((refine ⟨fun z hz => ?_, fun z r w hm => ?_, fun n hn => ?_⟩ <;>
+    | ((refine ⟨fun z hz => ?_, fun z k r w hm => ?_, fun k n hn => ?_⟩ <;>
         simp_all [Sys.setPc, Sys.note, Sys.modTx, removeTx]); done)
     | (have hb := bvis_lp ‹beginVisible _ _ _ = _›
-       (refine ⟨fun z hz => ?_, fun z r w hm => ?_, fun n hn => ?_⟩ <;>
+       (refine ⟨fun z hz => ?_, fun z k r w hm => ?_, fun k n hn => ?_⟩ <;>
         simp_all [Sys.setPc, Sys.note, Sys.modTx, removeTx]); done)
     | (have hb := evis_lp ‹endVisible _ _ _ = _›
-       (refine ⟨fun z hz => ?_, fun z r w hm => ?_, fun n hn => ?_⟩ <;>
+       (refine ⟨fun z hz => ?_, fun z k r w hm => ?_, fun k n hn => ?_⟩ <;>
         simp_all [Sys.setPc, Sys.note, Sys.modTx, removeTx]); done)
-    | (obtain ⟨⟩ := ‹Pc.read _ = Pc.read 0›
+    | (obtain ⟨⟩ := ‹Pc.read _ _ = Pc.read _ 0›
        refine ⟨fun z hz => by simp [Sys.setPc, Sys.note, Function.update_of_ne hz],
-         fun z r w hm => ?_, fun n _ => ⟨0, Or.inl rfl⟩⟩
+         fun z k r w hm => ?_, fun k n hn => by simp [Sys.setPc, Sys.note] at hn⟩
        simp only [Sys.setPc, Sys.note, List.mem_append, List.mem_singleton, Ev.read.injEq] at hm
-       rcases hm with hm | ⟨rfl, -, -⟩
+       rcases hm with hm | ⟨rfl, rfl, -, -⟩
        · exact Or.inl hm
        · exact Or.inr ⟨rfl, Or.inl rfl⟩)
     | (have hb := evis_lp ‹endVisible _ _ _ = _›
        refine ⟨fun z hz => by simp [Sys.setPc, Sys.note, Function.update_of_ne hz, hb.2.1],
-         fun z r w hm => ?_, fun n _ => ⟨_, Or.inr rfl⟩⟩
+         fun z k r w hm => ?_, fun k n hn => by simp [Sys.setPc, Sys.note] at hn⟩
        simp only [Sys.setPc, Sys.note, List.mem_append, List.mem_singleton, Ev.read.injEq, hb.1] at hm
-       rcases hm with hm | ⟨rfl, -, -⟩
+       rcases hm with hm | ⟨rfl, rfl, -, -⟩
        · exact Or.inl hm
        · exact Or.inr ⟨rfl, Or.inr ⟨_, rfl⟩⟩)
 
 theorem RInv.setPc {s : Sys} {x : U64} {p : Pc} (h : RInv s) (hi : Inv s) (sm : SM s (s.setPc x p))
     (hpcI : ∀ z, s.pc z ≠ .init → (s.setPc x p).pc z ≠ .init)
-    (hp : ∀ n, p ≠ .read n ∧ p ≠ .readEnd n) : RInv (s.setPc x p) :=
+    (hp : ∀ k n, p ≠ .read k n ∧ p ≠ .readEnd k n) : RInv (s.setPc x p) :=
   h.quiet (x := x) hi sm hpcI rfl (fun z hz => by simp [Sys.setPc, Function.update_of_ne hz])
-    (fun _ _ _ hm => Or.inl hm)
-    (fun _ _ => by rw [show (s.setPc x p).pc x = p by simp [Sys.setPc]]; exact scan_triv hp)
+    (fun _ _ _ _ hm => Or.inl hm)
+    (fun _ => by rw [show (s.setPc x p).pc x = p by simp [Sys.setPc]]; exact scan_triv hp)
 
-theorem RInv.tickRead {s t : Sys} {x : U64} {n : Nat} (h : RInv s) (hi : Inv s) (sm : SM s t)
+theorem RInv.tickRead {s t : Sys} {x : U64} {k n : Nat} (h : RInv s) (hi : Inv s) (sm : SM s t)
     (hpcI : ∀ z, s.pc z ≠ .init → t.pc z ≠ .init)
-    (hq : s.pc x = .read n) (ht : tick s x (.read n) = .go t) : RInv t := by
+    (hq : s.pc x = .read k n) (ht : tick s x (.read k n) = .go t) : RInv t := by
   have hxI : s.pc x ≠ .init := by rw [hq]; simp
   have hpc := (tick_lp ht).1
   have hc := (tick_same ht (by simp) (by simp) (by simp) (by simp)).2
@@ -690,58 +725,63 @@ theorem RInv.tickRead {s t : Sys} {x : U64} {n : Nat} (h : RInv s) (hi : Inv s) 
   cases n with
   | zero =>
     simp only [tick] at ht; cases ht
-    refine h.quiet hi sm hpcI hc hpc (fun z r w hm => ?_) (fun _ _ => by simp [Sys.setPc, Scan])
+    refine h.quiet hi sm hpcI hc hpc (fun z k' r w hm => ?_) (fun _ => by simp [Sys.setPc, Scan])
     simp only [Sys.setPc, Sys.note, List.mem_append, List.mem_singleton, Ev.read.injEq] at hm
-    rcases hm with hm | ⟨hz, rfl, rfl⟩
+    rcases hm with hm | ⟨hz, rfl, rfl, rfl⟩
     · exact Or.inl hm
     refine Or.inr ⟨hz, by simp [Sys.setPc], fun hw hb => ⟨fun i hi0 => (by cases hi0), fun _ v hv => ?_⟩⟩
-    have hsc := h.scan x hw (sm.nb hb)
+    have hsc := h.scan x (sm.nb hb)
     rw [hq] at hsc
     rw [hc] at hv
     obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 hv
-    exact (hsc j v (Nat.zero_le _) hj).imp (Late.mono sm hi.tu hxI) (Ee.mono sm.mo hxI)
+    exact (hsc (by simpa using hw) j v (Nat.zero_le _) hj).imp
+      (Late.mono sm hi.tu hxI) (Ee.mono sm.mo hxI)
   | succ i =>
     simp only [tick] at ht
-    rcases hv : s.chain[i]? with _ | v <;> simp only [hv] at ht
+    rcases hv : (s.chain k)[i]? with _ | v <;> simp only [hv] at ht
     · cases ht
     have hvm := mem_of_get hv
-    have hnw : (s.tx x).wrote = false → (v.begin = some (.tx x) ∨ v.end = some (.tx x)) → False :=
-      fun hw hm => by rw [(hi.fo v hvm x hm).2.1] at hw; cases hw
+    have hnw : k ∉ (s.tx x).ws → (v.begin = some (.tx x) ∨ v.end = some (.tx x)) → False :=
+      fun hw hm => hw (hi.fo k v hvm x hm).2.1
     split at ht
     · rename_i s' hb
       cases ht
-      refine h.quiet hi sm hpcI hc hpc (fun z r w hm => Or.inl ?_) (fun hw hbl => ?_)
+      refine h.quiet hi sm hpcI hc hpc (fun z k' r w hm => Or.inl ?_) (fun hbl => ?_)
       · simp only [Sys.setPc, (bvis_lp hb).1] at hm; exact hm
-      rw [show (s'.setPc x (.readEnd i)).pc x = .readEnd i by simp [Sys.setPc]]
+      rw [show (s'.setPc x (.readEnd k i)).pc x = .readEnd k i by simp [Sys.setPc]]
+      intro hw
       have hw' := sm.wrF hw
-      have hsc := h.scan x hw' (sm.nb hbl)
+      have hsc := h.scan x (sm.nb hbl)
       rw [hq] at hsc
+      have hsc := hsc hw'
       refine ⟨fun j u hj hu => ?_, v, by rw [hc]; exact hv, ?_⟩
       · rw [hc] at hu
         exact (hsc j u hj hu).imp (Late.mono sm hi.tu hxI) (Ee.mono sm.mo hxI)
-      · have hbv := bv_true hb (fun d hd => (hi.fo v hvm d (Or.inl hd)).1) hb4p hb4c
+      · have hbv := bv_true hb (fun d hd => (hi.fo k v hvm d (Or.inl hd)).1) hb4p hb4c
         exact (Mono.setPc s' x _).endEarly (by rw [(bvis_lp hb).2.1]; exact hxI)
           (bv_ee hbv fun e => hnw hw' (Or.inl e))
     · rename_i s' hb
       cases ht
-      refine h.quiet hi sm hpcI hc hpc (fun z r w hm => Or.inl ?_) (fun hw hbl => ?_)
+      refine h.quiet hi sm hpcI hc hpc (fun z k' r w hm => Or.inl ?_) (fun hbl => ?_)
       · simp only [Sys.setPc, (bvis_lp hb).1] at hm; exact hm
-      rw [show (s'.setPc x (.read i)).pc x = .read i by simp [Sys.setPc]]
-      have hsc := h.scan x (sm.wrF hw) (sm.nb hbl)
+      rw [show (s'.setPc x (.read k i)).pc x = .read k i by simp [Sys.setPc]]
+      intro hw
+      have hsc := h.scan x (sm.nb hbl)
       rw [hq] at hsc
+      have hsc := hsc (sm.wrF hw)
       intro j u hj hu
       rw [hc] at hu
       rcases Nat.lt_or_eq_of_le hj with hj | rfl
       · exact (hsc j u hj hu).imp (Late.mono sm hi.tu hxI) (Ee.mono sm.mo hxI)
       · rw [hv, Option.some_inj] at hu; subst hu
         exact Or.inl (Late.mono sm hi.tu hxI
-          (bv_false hb (fun d hd => (hi.fo v hvm d (Or.inl hd)).1) hb4 hb4p hb4c))
+          (bv_false hb (fun d hd => (hi.fo k v hvm d (Or.inl hd)).1) hb4 hb4p hb4c))
     · cases ht
     · cases ht
 
-theorem RInv.tickReadEnd {s t : Sys} {x : U64} {i : Nat} (h : RInv s) (hi : Inv s) (sm : SM s t)
+theorem RInv.tickReadEnd {s t : Sys} {x : U64} {k i : Nat} (h : RInv s) (hi : Inv s) (sm : SM s t)
     (hpcI : ∀ z, s.pc z ≠ .init → t.pc z ≠ .init)
-    (hq : s.pc x = .readEnd i) (ht : tick s x (.readEnd i) = .go t) : RInv t := by
+    (hq : s.pc x = .readEnd k i) (ht : tick s x (.readEnd k i) = .go t) : RInv t := by
   have hxI : s.pc x ≠ .init := by rw [hq]; simp
   have hpc := (tick_lp ht).1
   have hc := (tick_same ht (by simp) (by simp) (by simp) (by simp)).2
@@ -749,91 +789,94 @@ theorem RInv.tickReadEnd {s t : Sys} {x : U64} {i : Nat} (h : RInv s) (hi : Inv 
   have hb4p := fun a => (hi.b4 a).2.1
   have hb4c := fun a => (hi.b4 a).2.2
   simp only [tick] at ht
-  rcases hv : s.chain[i]? with _ | v <;> simp only [hv] at ht
+  rcases hv : (s.chain k)[i]? with _ | v <;> simp only [hv] at ht
   · cases ht
   have hvm := mem_of_get hv
   split at ht
   · rename_i s' hb
     cases ht
-    refine h.quiet hi sm hpcI hc hpc (fun z r w hm => ?_) (fun _ _ => by simp [Sys.setPc, Scan])
+    refine h.quiet hi sm hpcI hc hpc (fun z k' r w hm => ?_) (fun _ => by simp [Sys.setPc, Scan])
     simp only [Sys.setPc, Sys.note, List.mem_append, List.mem_singleton, Ev.read.injEq,
       (evis_lp hb).1] at hm
-    rcases hm with hm | ⟨hz, rfl, rfl⟩
+    rcases hm with hm | ⟨hz, rfl, rfl, rfl⟩
     · exact Or.inl hm
     refine Or.inr ⟨hz, by simp [Sys.setPc], fun hw hbl => ⟨fun j hj => ?_, fun hr => by cases hr⟩⟩
-    have hsc := h.scan x hw (sm.nb hbl)
+    have hsc := h.scan x (sm.nb hbl)
     rw [hq] at hsc
-    obtain ⟨-, v', hv', hee⟩ := hsc
+    obtain ⟨-, v', hv', hee⟩ := hsc (by simpa using hw)
     rw [hv, Option.some_inj] at hv'; subst hv'
     cases hj
     refine ⟨v, by rw [hc]; exact hvm, rfl, sm.mo.endEarly hxI hee, Late.mono sm hi.tu hxI ?_⟩
-    exact ev_late hb (fun d hd => (hi.fo v hvm d (Or.inr hd)).1) hb4 hb4p hb4c
+    exact ev_late hb (fun d hd => (hi.fo _ v hvm d (Or.inr hd)).1) hb4 hb4p hb4c
   · rename_i s' hb
     cases ht
-    refine h.quiet hi sm hpcI hc hpc (fun z r w hm => Or.inl ?_) (fun hw hbl => ?_)
+    refine h.quiet hi sm hpcI hc hpc (fun z k' r w hm => Or.inl ?_) (fun hbl => ?_)
     · simp only [Sys.setPc, (evis_lp hb).1] at hm; exact hm
-    rw [show (s'.setPc x (.read i)).pc x = .read i by simp [Sys.setPc]]
+    rw [show (s'.setPc x (.read k i)).pc x = .read k i by simp [Sys.setPc]]
+    intro hw
     have hw' := sm.wrF hw
-    have hsc := h.scan x hw' (sm.nb hbl)
+    have hsc := h.scan x (sm.nb hbl)
     rw [hq] at hsc
+    have hsc := hsc hw'
     intro j u hj hu
     rw [hc] at hu
     rcases Nat.lt_or_eq_of_le hj with hj | rfl
     · exact (hsc.1 j u hj hu).imp (Late.mono sm hi.tu hxI) (Ee.mono sm.mo hxI)
     · rw [hv, Option.some_inj] at hu; subst hu
-      have hne : v.end ≠ some (.tx x) := fun e => by
-        rw [(hi.fo v hvm x (Or.inr e)).2.1] at hw'; cases hw'
+      have hne : v.end ≠ some (.tx x) := fun e => hw' (hi.fo k v hvm x (Or.inr e)).2.1
       exact Or.inr (Ee.mono (Mono.setPc s' x _) (by rw [(evis_lp hb).2.1]; exact hxI)
-        (ev_ee hb (fun d hd => (hi.fo v hvm d (Or.inr hd)).1) hb4p hb4c hne))
+        (ev_ee hb (fun d hd => (hi.fo k v hvm d (Or.inr hd)).1) hb4p hb4c hne))
   · cases ht
   · cases ht
 
-theorem RInv.mark {s : Sys} {x : U64} {i : Nat} {v : Ver} (h : RInv s) (hi : Inv s)
-    (sm : SM s (({ s with chain := s.chain.set i { v with «end» := some (.tx x) } }.modTx x
-      fun t => { t with wrote := true }).setPc x .idle))
-    (hpcI : ∀ z, s.pc z ≠ .init → (({ s with chain := s.chain.set i { v with «end» := some (.tx x) } }.modTx x
-      fun t => { t with wrote := true }).setPc x .idle).pc z ≠ .init)
-    (hp : s.pc x = .delDecide i true) (hv : s.chain[i]? = some v)
-    (hc : Mvcc.conflict s.table (s.reader x) v.rv = .ok false) :
-    RInv (({ s with chain := s.chain.set i { v with «end» := some (.tx x) } }.modTx x
-      fun t => { t with wrote := true }).setPc x .idle) := by
+theorem RInv.mark {s t : Sys} {x : U64} {k0 i : Nat} {v : Ver} (h : RInv s) (hi : Inv s)
+    (sm : SM s t) (hpcI : ∀ z, s.pc z ≠ .init → t.pc z ≠ .init)
+    (hp : s.pc x = .delDecide k0 i true) (hv : (s.chain k0)[i]? = some v)
+    (hc : Mvcc.conflict s.table (s.reader x) v.rv = .ok false)
+    (ht : (({ s with
+        chain := Function.update s.chain k0 ((s.chain k0).set i { v with «end» := some (.tx x) }) }.modTx x
+      fun t => addKey t k0).setPc x .idle) = t) : RInv t := by
   have hvm := mem_of_get hv
   have hact : (s.tx x).state = .Active := by have := hi.pcst x; rw [hp] at this; exact this
   have hen : (s.tx x).endTs = none := (hi.b4 x).1 hact
-  have hds : DsAt s x (.delDecide i true) := hp ▸ hi.ds x
+  have hds : DsAt s x (.delDecide k0 i true) := hp ▸ hi.ds x
   obtain ⟨w0, hv0, _, hts⟩ := hds
   rw [hv, Option.some_inj] at hv0; subst hv0
-  have hcf := conflict_false hc (fun d hd => (hi.fo v hvm d (Or.inr hd)).1) hts
-  refine h.chg hi sm hpcI rfl (fun z => ?_) (fun z r hb hS => Snap.mark hv rfl ?_ ?_ hS)
-  · by_cases hzx : z = x
-    · rw [hzx]; simp [Sys.setPc, readerAt]
-    · simp only [Sys.setPc, Sys.modTx, Function.update_of_ne hzx]
-      exact (hi.lk x z (Ne.symm hzx) (by rw [hp]; rfl)).1
+  have hcf := conflict_false hc (fun d hd => (hi.fo k0 v hvm d (Or.inr hd)).1) hts
+  have htxx : (t.tx x).endTs = none := by subst ht; simp [Sys.setPc, Sys.modTx, hen]
+  have htxd : ∀ d, d ≠ x → t.tx d = s.tx d := fun d hd => by
+    subst ht; simp [Sys.setPc, Sys.modTx, hd]
+  refine h.chg (x := x) (k0 := k0) hi sm hpcI (by subst ht; rfl)
+    (fun k hk => by subst ht; simp [Sys.setPc, Sys.modTx, Function.update_apply, hk])
+    (fun z hz => by subst ht; simp [Sys.setPc, Sys.modTx, Function.update_of_ne hz])
+    (fun z hz => (hi.lk k0 x z (Ne.symm hz) (by rw [hp]; simp [writerAt])).1)
+    (fun _ _ => by subst ht; simp [Sys.setPc])
+    (fun z r hb hS => Snap.mark (x := x) hv (by subst ht; simp [Sys.setPc, Sys.modTx]) ?_ ?_ hS)
   · refine Or.inr (Or.inr ⟨x, rfl, Or.inr (Or.inr fun ed hed => ?_)⟩)
-    simp [Sys.setPc, Sys.modTx, hen] at hed
+    rw [htxx] at hed; cases hed
   · rintro (⟨e, he, -⟩ | ⟨d, ed, hd, h2, h3, -⟩)
     · rcases hcf with h1 | h1 | ⟨d, h1, -, -⟩ <;> rw [h1] at he <;> cases he
     · rcases hcf with h1 | h1 | ⟨d', h1, hdx, hab⟩
       · rw [h1] at hd; cases hd
       · rw [h1] at hd; cases hd
-        simp [Sys.setPc, Sys.modTx, hen] at h3
+        rw [htxx] at h3; cases h3
       · rw [h1] at hd; injection hd with hd; injection hd with hd; subst hd
         rcases h2 with h2 | ⟨c, h2⟩
-        · exact hb ⟨d', h2, by simpa [Sys.setPc, Sys.modTx, hdx] using hab⟩
-        · simp only [Sys.setPc, Sys.modTx, Function.update_of_ne hdx] at h2
+        · exact hb ⟨d', h2, by rw [htxd d' hdx]; exact hab⟩
+        · rw [htxd d' hdx] at h2
           rcases hab with hab | hab <;> rw [hab] at h2 <;> cases h2
 
-theorem RInv.tickDelDecide {s t : Sys} {x : U64} {i : Nat} {vis : Bool} (h : RInv s) (hi : Inv s)
-    (sm : SM s t) (hpcI : ∀ z, s.pc z ≠ .init → t.pc z ≠ .init)
-    (hp : s.pc x = .delDecide i vis) (ht : tick s x (.delDecide i vis) = .go t) : RInv t := by
+theorem RInv.tickDelDecide {s t : Sys} {x : U64} {k i : Nat} {vis : Bool} (h : RInv s)
+    (hi : Inv s) (sm : SM s t) (hpcI : ∀ z, s.pc z ≠ .init → t.pc z ≠ .init)
+    (hp : s.pc x = .delDecide k i vis) (ht : tick s x (.delDecide k i vis) = .go t) : RInv t := by
   simp only [tick] at ht
-  rcases hv : s.chain[i]? with _ | v <;> simp only [hv] at ht
+  rcases hv : (s.chain k)[i]? with _ | v <;> simp only [hv] at ht
   · cases ht
   split at ht
   · rename_i c hc
     have hc' := match_ok hc
     split at ht
-    · cases ht; exact h.setPc hi sm hpcI fun n => ⟨by simp, by simp⟩
+    · cases ht; exact h.setPc hi sm hpcI fun _ _ => ⟨by simp, by simp⟩
     · rename_i hm
       have hm' := match_ok hm
       cases vis
@@ -842,9 +885,9 @@ theorem RInv.tickDelDecide {s t : Sys} {x : U64} {i : Nat} {vis : Bool} (h : RIn
       · cases c
         · simp [mvcc_versions.delete_checks_conflict] at hc'
           cases ht
-          exact h.mark hi sm hpcI hp hv hc'
+          exact h.mark hi sm hpcI hp hv hc' rfl
         · simp [mvcc_versions.delete_step, mvcc_versions.delete_checks_conflict] at hm'
-    · cases ht; exact h.setPc hi sm hpcI fun n => ⟨by simp, by simp⟩
+    · cases ht; exact h.setPc hi sm hpcI fun _ _ => ⟨by simp, by simp⟩
     · cases ht
   · cases ht
 
@@ -855,29 +898,38 @@ theorem RInv.step {ids : List U64} {s t : Sys} (hi : Inv s) (h : RInv s) (hs : S
   cases hs with
   | begin x next _ hx _ =>
     refine h.quiet (x := x) hi sm hpcI rfl (fun z hz => by simp [beginTx, Function.update_of_ne hz])
-      (fun _ _ _ hm => Or.inl hm) (fun _ _ => by simp [beginTx, Scan])
+      (fun _ _ _ _ hm => Or.inl hm) (fun _ => by simp [beginTx, Scan])
   | skip next _ =>
-    refine h.quiet (x := next) hi sm hpcI rfl (fun _ _ => rfl) (fun _ _ _ hm => Or.inl hm)
-      (fun hw hb => (h.scan next (sm.wrF hw) (sm.nb hb)).mono sm hi.tu rfl rfl)
-  | readStart x _ _ _ =>
+    refine h.quiet (x := next) hi sm hpcI rfl (fun _ _ => rfl) (fun _ _ _ _ hm => Or.inl hm)
+      (fun hb => (h.scan next (sm.nb hb)).mono sm hi.tu (fun _ _ _ => rfl) rfl)
+  | readStart x k _ _ _ =>
     refine h.quiet (x := x) hi sm hpcI rfl (fun z hz => by simp [Sys.setPc, Function.update_of_ne hz])
-      (fun _ _ _ hm => Or.inl hm) (fun _ _ => ?_)
-    rw [show (s.setPc x (.read s.chain.length)).pc x = .read s.chain.length by simp [Sys.setPc]]
-    intro j v hj hv
-    rw [show (s.setPc x (.read s.chain.length)).chain = s.chain from rfl,
+      (fun _ _ _ _ hm => Or.inl hm) (fun _ => ?_)
+    rw [show (s.setPc x (.read k (s.chain k).length)).pc x = .read k (s.chain k).length by
+      simp [Sys.setPc]]
+    intro _ j v hj hv
+    rw [show (s.setPc x (.read k (s.chain k).length)).chain = s.chain from rfl,
       List.getElem?_eq_none hj] at hv
     cases hv
-  | delStart x _ _ _ => exact h.setPc hi sm hpcI fun n => ⟨by simp, by simp⟩
-  | insert _ x _ hact _ _ hi' =>
-    obtain ⟨k, hk, rfl⟩ := insertVer_eq hi'
+  | delStart x k _ _ _ => exact h.setPc hi sm hpcI fun _ _ => ⟨by simp, by simp⟩
+  | insert _ x k hx0 hact hl _ hi' =>
+    obtain ⟨j, hj, rfl⟩ := insertVer_eq hi'
     have hen : (s.tx x).endTs = none := (hi.b4 x).1 hact
-    refine h.chg hi sm hpcI rfl (fun z => (‹lockFree s› z).1) (fun z r _ hS => Snap.sub
-      (fun v hv => (List.mem_insertIdx hk).2 (Or.inr hv)) (fun v hv => ?_) hS)
-    rcases (List.mem_insertIdx hk).1 hv with rfl | hv
-    · refine Or.inr (Or.inr (Or.inr ⟨x, rfl, Or.inr (Or.inr fun ed hed => ?_)⟩))
-      simp [Sys.modTx, hen] at hed
-    · exact Or.inl hv
-  | insertPanic x _ => exact h.setPc hi sm hpcI fun n => ⟨by simp, by simp⟩
+    refine h.chg (x := x) (k0 := k) hi sm hpcI rfl
+      (fun k' hk => by
+        change Function.update s.chain k _ k' = s.chain k'; rw [Function.update_of_ne hk])
+      (fun z _ => rfl) (fun z _ => (hl z).1)
+      (fun _ _ => by
+        change s.pc x ≠ _ ∧ s.pc x ≠ _; rw [hx0]; simp)
+      (fun z r _ hS => Snap.sub (fun v hv => ?_) (fun v hv => ?_) hS)
+    · change v ∈ Function.update s.chain k _ k; rw [Function.update_self]
+      exact (List.mem_insertIdx hj).2 (Or.inr hv)
+    · change v ∈ Function.update s.chain k _ k at hv; rw [Function.update_self] at hv
+      rcases (List.mem_insertIdx hj).1 hv with rfl | hv
+      · refine Or.inr (Or.inr (Or.inr ⟨x, rfl, Or.inr (Or.inr fun ed hed => ?_)⟩))
+        simp [Sys.modTx, hen] at hed
+      · exact Or.inl hv
+  | insertPanic x k _ => exact h.setPc hi sm hpcI fun _ _ => ⟨by simp, by simp⟩
   | prepare _ x next _ _ _ hp =>
     unfold prepareTx at hp
     split at hp
@@ -885,57 +937,68 @@ theorem RInv.step {ids : List U64} {s t : Sys} (hi : Inv s) (h : RInv s) (hs : S
     cases hp
     refine h.quiet (x := x) hi sm hpcI rfl
       (fun z hz => by simp [Sys.setPc, Sys.modTx, Function.update_of_ne hz])
-      (fun _ _ _ hm => Or.inl hm) (fun _ _ => ?_)
-    cases (s.tx x).wrote <;> simp [Sys.setPc, Scan]
-  | preparePanic x _ _ => exact h.setPc hi sm hpcI fun n => ⟨by simp, by simp⟩
+      (fun _ _ _ _ hm => Or.inl hm) (fun _ => ?_)
+    by_cases hw : (s.tx x).ws = [] <;> simp [Sys.setPc, Scan, hw]
+  | preparePanic x _ _ => exact h.setPc hi sm hpcI fun _ _ => ⟨by simp, by simp⟩
   | commit x e _ _ _ =>
     refine h.quiet (x := x) hi sm hpcI rfl
       (fun z hz => by simp [Sys.setPc, Sys.modTx, Function.update_of_ne hz])
-      (fun _ _ _ hm => Or.inl hm) (fun _ _ => ?_)
-    cases (s.tx x).wrote <;> simp [Sys.setPc, Scan]
+      (fun _ _ _ _ hm => Or.inl hm) (fun _ => by simp [Sys.setPc, Scan])
   | rollback x _ _ _ =>
     refine h.quiet (x := x) hi sm hpcI rfl
       (fun z hz => by simp [Sys.setPc, Sys.modTx, Function.update_of_ne hz])
-      (fun _ _ _ hm => Or.inl hm) (fun _ _ => ?_)
-    cases (s.tx x).wrote <;> simp [Sys.setPc, Scan]
+      (fun _ _ _ _ hm => Or.inl hm) (fun _ => by simp [Sys.setPc, Scan])
   | tick _ x hlk ht =>
     have hst := hi.pcst x
     generalize hq : s.pc x = q at hlk ht hst
     cases q with
-    | read n => exact h.tickRead hi sm hpcI hq ht
-    | readEnd i => exact h.tickReadEnd hi sm hpcI hq ht
-    | delDecide i vis => exact h.tickDelDecide hi sm hpcI hq ht
-    | rewrite =>
-      obtain ⟨e, he⟩ := hst
-      simp only [tick, he, rewriteChain_eq] at ht
-      cases ht
-      refine h.chg hi sm hpcI rfl (fun z => ?_)
-        (fun z r _ hS => Snap.rw he ((hi.b4 x).2.2 e he) hS)
-      by_cases hzx : z = x
-      · rw [hzx]; simp [Sys.setPc, readerAt]
-      · simp only [Sys.setPc, Function.update_of_ne hzx]; exact (hlk z).1
-    | rbChain =>
-      simp only [tick, rollbackChain_eq] at ht
-      cases ht
-      refine h.chg hi sm hpcI rfl (fun z => ?_) (fun z r hb hS => Snap.rb hst hb hS)
-      by_cases hzx : z = x
-      · rw [hzx]; simp [Sys.setPc, readerAt]
-      · simp only [Sys.setPc, Function.update_of_ne hzx]; exact (hlk z).1
+    | read k n => exact h.tickRead hi sm hpcI hq ht
+    | readEnd k i => exact h.tickReadEnd hi sm hpcI hq ht
+    | delDecide k i vis => exact h.tickDelDecide hi sm hpcI hq ht
+    | rewrite ks =>
+      cases ks with
+      | nil =>
+        simp only [tick] at ht; cases ht
+        exact h.setPc hi sm hpcI fun _ _ => ⟨by simp, by simp⟩
+      | cons k0 ks =>
+        obtain ⟨e, he⟩ := hst
+        simp only [tick, he, rewriteChain_eq] at ht
+        cases ht
+        refine h.chg (x := x) (k0 := k0) hi sm hpcI rfl
+          (fun k hk => by simp [Sys.setPc, Function.update_apply, hk])
+          (fun z hz => by simp [Sys.setPc, Function.update_of_ne hz])
+          (fun z _ => (hlk z).1) (fun _ _ => by simp [Sys.setPc])
+          (fun z r _ hS => by
+            simp only [Sys.setPc, Function.update_self]; exact Snap.rw he ((hi.b4 x).2.2 e he) hS)
+    | rbChain ks =>
+      cases ks with
+      | nil =>
+        simp only [tick] at ht; cases ht
+        exact h.setPc hi sm hpcI fun _ _ => ⟨by simp, by simp⟩
+      | cons k0 ks =>
+        simp only [tick, rollbackChain_eq] at ht
+        cases ht
+        refine h.chg (x := x) (k0 := k0) hi sm hpcI rfl
+          (fun k hk => by simp [Sys.setPc, Function.update_apply, hk])
+          (fun z hz => by simp [Sys.setPc, Function.update_of_ne hz])
+          (fun z _ => (hlk z).1) (fun _ _ => by simp [Sys.setPc])
+          (fun z r hb hS => by
+            simp only [Sys.setPc, Function.update_self]; exact Snap.rb hst hb hS)
     | terminate =>
       simp only [tick] at ht; cases ht
       refine h.quiet (x := x) hi sm hpcI rfl
         (fun z hz => by simp [Sys.setPc, Sys.modTx, Function.update_of_ne hz])
-        (fun _ _ _ hm => Or.inl hm) (fun _ _ => by simp [Sys.setPc, Scan])
+        (fun _ _ _ _ hm => Or.inl hm) (fun _ => by simp [Sys.setPc, Scan])
     | _ =>
       obtain ⟨hpc, hlp, hrd⟩ := tick_lp ht
       refine h.quiet (x := x) hi sm hpcI (tick_same ht (by simp) (by simp) (by simp) (by simp)).2
-        hpc (fun z r w hm => ?_) (fun _ _ => scan_triv fun n => ⟨fun e => ?_, fun e => ?_⟩)
-      · rcases hlp z r w hm with h1 | ⟨-, h1 | ⟨_, h1⟩⟩
+        hpc (fun z k r w hm => ?_) (fun _ => scan_triv fun k n => ⟨fun e => ?_, fun e => ?_⟩)
+      · rcases hlp z k r w hm with h1 | ⟨-, h1 | ⟨_, h1⟩⟩
         · exact Or.inl h1
         all_goals cases h1
-      · obtain ⟨m, h1 | h1⟩ := hrd n (Or.inl e) <;> cases h1
-      · obtain ⟨m, h1 | h1⟩ := hrd n (Or.inr e) <;> cases h1
-  | tickPanic x _ _ => exact h.setPc hi sm hpcI fun n => ⟨by simp, by simp⟩
+      · obtain ⟨m, h1 | h1⟩ := hrd k n (Or.inl e) <;> cases h1
+      · obtain ⟨m, h1 | h1⟩ := hrd k n (Or.inr e) <;> cases h1
+  | tickPanic x _ _ => exact h.setPc hi sm hpcI fun _ _ => ⟨by simp, by simp⟩
 
 theorem RInv.reach {ids : List U64} {s : Sys} (h : Reach ids s) : RInv s := by
   induction h with
@@ -976,14 +1039,14 @@ theorem ee_res {s : Sys} {x : U64} {f : Option Mvcc.Field} (hi : Inv s)
     exact ⟨_, by simp [resolve, hc], h4⟩
 
 theorem read_sees_snapshot_holds : read_sees_snapshot := by
-  intro ids s x r c hr hlog hc
+  intro ids s x k r c hr hlog hc
   have hi := Inv.reach hr
   have hR := RInv.reach hr
   have hdc := hR.dc x c hc
   have hnb : ¬ blocked s x := fun ⟨d, hd, hab⟩ => by
     obtain ⟨c', hc'⟩ := hdc d hd
     rcases hab with hab | hab <;> rw [hab] at hc' <;> cases hc'
-  have hS := hR.snap x r hlog hnb
+  have hS := hR.snap x k r hlog hnb
   refine ⟨fun i hi' => ?_, fun hr' v hv hl => ?_⟩
   · obtain ⟨v, hv, h1, h2, h3⟩ := hS.1 i hi'
     exact ⟨v, hv, h1, endEarly_res hi hdc h2, late_res hi h3⟩

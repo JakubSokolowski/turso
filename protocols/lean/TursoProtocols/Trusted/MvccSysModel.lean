@@ -451,12 +451,17 @@ inductive Step (ids : List U64) : Sys → Sys → Prop where
   | delStart (s : Sys) (x : U64) :
       s.pc x = .idle → (s.tx x).state = .Active → lockFree s →
       Step ids s (s.setPc x (.delBegin s.chain.length))
-  /-- A statement inserts a version under the write lock. -/
+  /-- A statement inserts a version under the write lock. Before the insert,
+  `NotExists` (core/vdbe/execute.rs:13705) refuses a key that the transaction
+  sees, so a transaction does not insert over a version that it inserted and
+  did not delete. -/
   | insert (s s' : Sys) (x : U64) :
-      s.pc x = .idle → (s.tx x).state = .Active → lockFree s → insertVer s x = .go s' →
+      s.pc x = .idle → (s.tx x).state = .Active → lockFree s →
+      (∀ v ∈ s.chain, v.begin = some (.tx x) → v.end ≠ none) → insertVer s x = .go s' →
       Step ids s s'
   | insertPanic (s : Sys) (x : U64) :
-      s.pc x = .idle → (s.tx x).state = .Active → lockFree s → insertVer s x = .panic →
+      s.pc x = .idle → (s.tx x).state = .Active → lockFree s →
+      (∀ v ∈ s.chain, v.begin = some (.tx x) → v.end ≠ none) → insertVer s x = .panic →
       Step ids s (s.setPc x .panicked)
   /-- Prepare. -/
   | prepare (s s' : Sys) (x next : U64) :

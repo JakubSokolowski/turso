@@ -32,22 +32,26 @@ it. -/
 def liveAt (s : Sys) (b : U64) (v : Ver) : Prop :=
   (∃ c, resolve s v.begin = some c ∧ c < b) ∧ (∀ e, resolve s v.end = some e → b < e)
 
-/-- The lifetime that `version_chain_well_formed` gives to a version with a
-timestamp begin: its end timestamp, or `u64::MAX`. -/
-def lifeEnd (v : Ver) : Nat :=
-  match v.end with
-  | some (.ts e) => e.val
-  | _ => U64.max
+/-- The end of the lifetime of a version: the timestamp at which its delete
+took effect, or `u64::MAX`. -/
+def lifeEnd (s : Sys) (v : Ver) : Nat :=
+  match resolve s v.end with
+  | some e => e.val
+  | none => U64.max
 
-/-- `version_chain_well_formed` (core/mvcc/database/mod.rs:10962-10989), in a
-form that compares two versions at a time: each lifetime has begin ≤ end, and
-two non-empty lifetimes do not overlap. -/
-def chainWellFormed (c : List Ver) : Prop :=
-  (∀ v ∈ c, ∀ b, v.begin = some (.ts b) → b.val ≤ lifeEnd v) ∧
+/-- `version_chain_well_formed` (core/mvcc/database/mod.rs:10962-10989), with
+the IDs of committed transactions read as their commit timestamps, in a form
+that compares two versions at a time: each lifetime has begin ≤ end, and two
+non-empty lifetimes do not overlap. The Rust check reads an end ID as
+`u64::MAX`; between the commit of the deleter and its rewrite, a newer version
+can commit inside that lifetime, so the Rust form does not hold in each
+state. -/
+def chainWellFormed (s : Sys) (c : List Ver) : Prop :=
+  (∀ v ∈ c, ∀ b, resolve s v.begin = some b → b.val ≤ lifeEnd s v) ∧
   (∀ (i j : Nat) (vi vj : Ver) (bi bj : U64), i ≠ j → c[i]? = some vi → c[j]? = some vj →
-    vi.begin = some (.ts bi) → vj.begin = some (.ts bj) →
-    bi.val < lifeEnd vi → bj.val < lifeEnd vj →
-    lifeEnd vi ≤ bj.val ∨ lifeEnd vj ≤ bi.val)
+    resolve s vi.begin = some bi → resolve s vj.begin = some bj →
+    bi.val < lifeEnd s vi → bj.val < lifeEnd s vj →
+    lifeEnd s vi ≤ bj.val ∨ lifeEnd s vj ≤ bi.val)
 
 /-! ## Properties -/
 
@@ -95,7 +99,7 @@ property chain_well_formed (ids : List U64) (s : Sys)
   requires
     Reach ids s
   ensures
-    chainWellFormed s.chain
+    chainWellFormed s s.chain
 
 /-- The assumptions are not always false. With the transactions 1 and 2: 1
 inserts and commits, and then 2 reads the version of 1 and commits. In a second

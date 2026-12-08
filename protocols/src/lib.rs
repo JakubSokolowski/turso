@@ -8,6 +8,7 @@
 #![cfg_attr(not(test), no_std)]
 
 pub mod mvcc_txn;
+pub mod mvcc_versions;
 pub mod mvcc_visibility;
 pub mod wal_checkpoint;
 pub mod wal_commit;

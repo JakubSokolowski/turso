@@ -69,6 +69,7 @@ use tracing::instrument;
 use tracing::Level;
 use turso_macros::spec;
 use turso_protocols::mvcc_txn as txn;
+use turso_protocols::mvcc_versions as vers;
 use turso_protocols::mvcc_visibility as vis;
 
 pub mod checkpoint;
@@ -2519,131 +2520,80 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> CommitStateMachine<Clock, A> {
         mvcc_store: &Arc<MvStore<Clock, A>>,
         row_versions: &[RowVersion],
     ) -> Result<()> {
+        let committer = vers::Committer {
+            tx_id: self.tx_id,
+            begin_ts: tx.begin_ts,
+            end_ts,
+        };
         // Check for conflicts - iterate in reverse for faster early termination
         for version in row_versions.iter().rev() {
-            match version.end() {
-                Some(TxTimestampOrID::Timestamp(version_end_ts)) => {
-                    // A row that we are trying to commit was deleted/updated by another
-                    // committed transaction after our begin timestamp. Even if that
-                    // version is now "ended", this is still a write-write conflict.
-                    // If the deletion predates our snapshot, the version is not live.
-                    turso_assert!(
-                        version_end_ts != tx.begin_ts,
-                        "committed end_ts and begin_ts cannot be equal: txn timestamps are strictly monotonic"
-                    );
-                    if version_end_ts > tx.begin_ts {
-                        return Err(LimboError::WriteWriteConflict);
-                    }
+            let end = self.commit_conflict_mark(mvcc_store, version.end());
+            match vers::check_end(committer, end, version.begin().is_none()) {
+                vers::EndCheck::Conflict => return Err(LimboError::WriteWriteConflict),
+                vers::EndCheck::Skip => continue,
+                vers::EndCheck::SkipWithDependency(end_tx_id) => {
+                    register_commit_dependency(&mvcc_store.txs, tx, end_tx_id);
                     continue;
                 }
-                Some(TxTimestampOrID::TxID(end_tx_id)) => {
-                    if end_tx_id == self.tx_id {
-                        // We deleted this version ourselves, so it cannot conflict with our commit.
-                        continue;
-                    }
-                    // The deleting transaction may not have replaced its TxID with
-                    // its end timestamp yet. Resolve it the same way as `is_end_visible`.
-                    match lookup_tx_state(
-                        &mvcc_store.txs,
-                        &mvcc_store.finalized_tx_states,
-                        end_tx_id,
-                    ) {
-                        Some(TransactionState::Committed(committed_end_ts)) => {
-                            turso_assert!(
-                                committed_end_ts != tx.begin_ts,
-                                "committed end_ts and begin_ts cannot be equal: txn timestamps are strictly monotonic"
-                            );
-                            if committed_end_ts > tx.begin_ts {
-                                return Err(LimboError::WriteWriteConflict);
-                            }
-                            continue;
-                        }
-                        // Hekaton speculative ignore: the deletion is in our snapshot
-                        // if the deleting transaction commits, so we commit only if it does.
-                        Some(TransactionState::Preparing(other_end_ts))
-                            if other_end_ts < tx.begin_ts =>
-                        {
-                            register_commit_dependency(&mvcc_store.txs, tx, end_tx_id);
-                            continue;
-                        }
-                        Some(TransactionState::Preparing(other_end_ts)) => {
-                            // The deletion is not in our snapshot. A B-tree tombstone
-                            // (begin: None) acts as a write lock on a B-tree-resident row,
-                            // same as Hekaton's End field: lower end_ts wins. Other
-                            // versions fall through to check begin for conflicts.
-                            if version.begin().is_none() && other_end_ts < end_ts {
-                                return Err(LimboError::WriteWriteConflict);
-                            }
-                        }
-                        _ => {
-                            // Deleting tx is Active, Aborted, or gone.
-                            // The deletion may not stick, so this version may still be live.
-                            // Fall through to check begin for conflicts.
-                        }
-                    }
+                vers::EndCheck::Impossible(vis::Violation::EqualTimestamps) => {
+                    turso_assert_unreachable!(
+                        "committed end_ts and begin_ts cannot be equal: txn timestamps are strictly monotonic"
+                    )
                 }
-                None => {
-                    // No end — version is live. Fall through to check begin.
+                vers::EndCheck::Impossible(
+                    vis::Violation::OwnVersionWhilePreparing
+                    | vis::Violation::LiveStateInFinalizedCache,
+                ) => {
+                    turso_assert_unreachable!("check_end returns no other violation")
+                }
+                vers::EndCheck::CheckBegin => {}
+            }
+            let begin = self.commit_conflict_mark(mvcc_store, version.begin());
+            if let vis::Mark::Tx {
+                id,
+                owner: vis::Owner::Gone,
+            } = begin
+            {
+                if id != self.tx_id {
+                    tracing::debug!(
+                        "check_version_conflicts: missing tx {} for row version {:?}; conservatively treating as conflict",
+                        id,
+                        version
+                    );
                 }
             }
-
-            match version.begin() {
-                Some(TxTimestampOrID::TxID(other_tx_id)) => {
-                    // Skip our own version
-                    if other_tx_id == self.tx_id {
-                        continue;
-                    }
-                    // Another transaction's uncommitted version - check their state
-                    match lookup_tx_state(
-                        &mvcc_store.txs,
-                        &mvcc_store.finalized_tx_states,
-                        other_tx_id,
-                    ) {
-                        // Other tx already committed = conflict
-                        Some(TransactionState::Committed(_)) => {
-                            return Err(LimboError::WriteWriteConflict);
-                        }
-                        // Both preparing - compare end_ts (lower wins)
-                        Some(TransactionState::Preparing(other_end_ts)) => {
-                            if other_end_ts < end_ts {
-                                // Other tx has lower end_ts, they win
-                                return Err(LimboError::WriteWriteConflict);
-                            }
-                            // We have lower end_ts, we win - they'll abort when they validate
-                        }
-                        // Other tx still active - we're already Preparing so we're ahead
-                        // They'll see us in Preparing/Committed when they try to commit
-                        Some(TransactionState::Active) => {}
-                        // Other tx aborted - no conflict
-                        Some(TransactionState::Aborted) | Some(TransactionState::Terminated) => {}
-                        None => {
-                            // TODO: an aborted txn should not affect another one.. properly handle
-                            // this case, but for now be conservative and treat as conflict to avoid
-                            // potential correctness issues
-                            tracing::debug!(
-                                "check_version_conflicts: missing tx {} for row version {:?}; conservatively treating as conflict",
-                                other_tx_id,
-                                version
-                            );
-                            return Err(LimboError::WriteWriteConflict);
-                        }
-                    }
-                }
-                Some(TxTimestampOrID::Timestamp(begin_ts)) => {
-                    // A live committed version with this rowid exists.
-                    // begin_ts >= tx.begin_ts: a concurrent transaction committed a row
-                    //   with this rowid after our snapshot — invisible to NotExists.
-                    // begin_ts < tx.begin_ts: the row predates our snapshot. NotExists
-                    //   should have seen it at INSERT time, so this is a defensive guard.
-                    let _ = begin_ts;
-                    return Err(LimboError::WriteWriteConflict);
-                }
-                None => {
-                    // B-tree tombstone: no begin to check.
-                }
+            match vers::check_begin(committer, begin) {
+                vers::BeginCheck::Conflict => return Err(LimboError::WriteWriteConflict),
+                vers::BeginCheck::Ok => {}
             }
         }
         Ok(())
+    }
+
+    /// Gives a begin or end field of a version to the conflict check. The
+    /// check skips the fields that this transaction wrote before it reads the
+    /// owner, so do not look up this transaction.
+    fn commit_conflict_mark(
+        &self,
+        mvcc_store: &Arc<MvStore<Clock, A>>,
+        field: Option<TxTimestampOrID>,
+    ) -> vis::Mark {
+        match field {
+            None => vis::Mark::Unset,
+            Some(TxTimestampOrID::Timestamp(ts)) => vis::Mark::Ts(ts),
+            Some(TxTimestampOrID::TxID(id)) if id == self.tx_id => vis::Mark::Tx {
+                id,
+                owner: vis::Owner::Gone,
+            },
+            Some(TxTimestampOrID::TxID(id)) => {
+                let owner =
+                    match lookup_tx_state(&mvcc_store.txs, &mvcc_store.finalized_tx_states, id) {
+                        Some(state) => vis::Owner::Live(core_tx_state(state)),
+                        None => vis::Owner::Gone,
+                    };
+                vis::Mark::Tx { id, owner }
+            }
+        }
     }
 
     /// Run one chunked step of `BuildLogRecord`. Processes up to
@@ -6092,14 +6042,16 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
             // B-tree deletion markers are not visible versions, but their
             // end fields can still indicate a write-write conflict.
             let visible = rv.is_visible_to(tx, &self.txs, &self.finalized_tx_states);
-            if (visible || rv.begin().is_none())
-                && is_write_write_conflict(&self.txs, &self.finalized_tx_states, tx, rv)
-            {
-                return Err(LimboError::WriteWriteConflict);
-            }
-            if visible {
-                rv.set_end(Some(TxTimestampOrID::TxID(tx.tx_id)));
-                return Ok(Some(rv.id));
+            let begin_unset = rv.begin().is_none();
+            let conflict = vers::delete_checks_conflict(visible, begin_unset)
+                && is_write_write_conflict(&self.txs, &self.finalized_tx_states, tx, rv);
+            match vers::delete_step(visible, begin_unset, conflict) {
+                vers::DeleteStep::Conflict => return Err(LimboError::WriteWriteConflict),
+                vers::DeleteStep::Mark => {
+                    rv.set_end(Some(TxTimestampOrID::TxID(tx.tx_id)));
+                    return Ok(Some(rv.id));
+                }
+                vers::DeleteStep::Next => {}
             }
         }
         Ok(None)
@@ -7503,14 +7455,12 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
         let before = versions.len();
         let mut restores_rowid = false;
         versions.retain_mut(|version| {
-            restores_rowid |= rollback_restores_rowid(tx_id, version);
-            if version.begin() == Some(TxTimestampOrID::TxID(tx_id)) {
-                return false;
-            }
-            if version.end() == Some(TxTimestampOrID::TxID(tx_id)) {
+            let action = core_rollback_action(tx_id, version);
+            restores_rowid |= action.restores_rowid;
+            if action.clear_end {
                 version.set_end(None);
             }
-            true
+            action.keep
         });
         (before - versions.len(), restores_rowid)
     }
@@ -9242,26 +9192,21 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
         for (i, v) in versions.iter().enumerate().rev() {
             let existing_begin = self.resolve_begin_timestamp(&v.begin());
             let new_begin = self.resolve_begin_timestamp(&row_version.begin());
-            if existing_begin <= new_begin {
-                // Recovery can replay multiple operations for the same row from one transaction
-                // (e.g. insert then delete), which share the same begin timestamp.
-                // Keep only the latest version for that begin timestamp so visibility checks don't
-                // surface a stale intermediate version.
-                // Only collapse duplicate "begin" values when both are concrete begins.
-                // `begin=None` is used for committed tombstones over B-tree-resident rows and
-                // must never be conflated with a later statement's transient tombstone.
-                if matches!(
-                    (&versions[i].begin(), &row_version.begin()),
-                    (
-                        Some(TxTimestampOrID::Timestamp(existing)),
-                        Some(TxTimestampOrID::Timestamp(new))
-                    ) if existing == new
-                ) {
+            match vers::insert_scan(
+                existing_begin,
+                new_begin,
+                core_field(v.begin()),
+                core_field(row_version.begin()),
+            ) {
+                vers::InsertScan::Next => {}
+                vers::InsertScan::Replace => {
                     versions[i] = row_version;
                     return Ok(());
                 }
-                position = i + 1;
-                break;
+                vers::InsertScan::InsertAfter => {
+                    position = i + 1;
+                    break;
+                }
             }
         }
         // Memory pre allocated already
@@ -10998,11 +10943,16 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
 }
 
 fn rollback_restores_rowid(tx_id: u64, rv: &RowVersion) -> bool {
-    let created_by_tx = rv.begin() == Some(TxTimestampOrID::TxID(tx_id));
-    let deleted_by_tx = rv.end() == Some(TxTimestampOrID::TxID(tx_id));
-    // An inserted row already advanced the allocator. If this transaction both created and
-    // deleted the version, rollback restores an older row only when it still exists in the B-tree.
-    deleted_by_tx && (!created_by_tx || rv.btree_resident)
+    core_rollback_action(tx_id, rv).restores_rowid
+}
+
+fn core_rollback_action(tx_id: u64, rv: &RowVersion) -> vers::RollbackAction {
+    vers::rollback_action(
+        tx_id,
+        core_field(rv.begin()),
+        core_field(rv.end()),
+        rv.btree_resident,
+    )
 }
 
 /// True if the transaction that created `new_version` already created or deleted a
@@ -11323,17 +11273,15 @@ impl RowVersion {
     /// the version.
     #[inline]
     fn rewrite_txid_to_timestamp(&mut self, tx_id: TxID, end_ts: u64) {
-        if let Some(TxTimestampOrID::TxID(rv_id)) = self.begin() {
-            if rv_id == tx_id {
-                self.begin =
-                    crate::mvcc::database::PackedTs::pack(Some(TxTimestampOrID::Timestamp(end_ts)));
-            }
+        let begin = core_field(self.begin());
+        let new_begin = vers::rewrite_field(tx_id, end_ts, begin);
+        if new_begin != begin {
+            self.begin = crate::mvcc::database::PackedTs::pack(shell_field(new_begin));
         }
-        if let Some(TxTimestampOrID::TxID(rv_id)) = self.end() {
-            if rv_id == tx_id {
-                self.end =
-                    crate::mvcc::database::PackedTs::pack(Some(TxTimestampOrID::Timestamp(end_ts)));
-            }
+        let end = core_field(self.end());
+        let new_end = vers::rewrite_field(tx_id, end_ts, end);
+        if new_end != end {
+            self.end = crate::mvcc::database::PackedTs::pack(shell_field(new_end));
         }
     }
 
@@ -11635,6 +11583,22 @@ fn core_reader<A: ConcurrentAllocator>(tx: &Transaction<A>) -> vis::Reader {
     vis::Reader {
         tx_id: tx.tx_id,
         begin_ts: tx.begin_ts,
+    }
+}
+
+fn core_field(field: Option<TxTimestampOrID>) -> vers::Field {
+    match field {
+        None => vers::Field::Unset,
+        Some(TxTimestampOrID::Timestamp(ts)) => vers::Field::Ts(ts),
+        Some(TxTimestampOrID::TxID(id)) => vers::Field::Tx(id),
+    }
+}
+
+fn shell_field(field: vers::Field) -> Option<TxTimestampOrID> {
+    match field {
+        vers::Field::Unset => None,
+        vers::Field::Ts(ts) => Some(TxTimestampOrID::Timestamp(ts)),
+        vers::Field::Tx(id) => Some(TxTimestampOrID::TxID(id)),
     }
 }
 

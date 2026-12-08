@@ -232,6 +232,43 @@ structure mvcc_txn.RemoveCore where
   held_checkpoint_read : Bool
   commit_ts : Std.U64
 
+/-- [turso_protocols::mvcc_versions::Field]
+    Source: 'protocols/src/mvcc_versions.rs', lines 16:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_versions.Field where
+| Unset : mvcc_versions.Field
+| Ts : Std.U64 → mvcc_versions.Field
+| Tx : Std.U64 → mvcc_versions.Field
+
+/-- [turso_protocols::mvcc_versions::Committer]
+    Source: 'protocols/src/mvcc_versions.rs', lines 35:0-39:1
+    Visibility: public -/
+structure mvcc_versions.Committer where
+  tx_id : Std.U64
+  begin_ts : Std.U64
+  end_ts : Std.U64
+
+/-- [turso_protocols::mvcc_visibility::Violation]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 57:0-65:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_visibility.Violation where
+| EqualTimestamps : mvcc_visibility.Violation
+| OwnVersionWhilePreparing : mvcc_visibility.Violation
+| LiveStateInFinalizedCache : mvcc_visibility.Violation
+
+/-- [turso_protocols::mvcc_versions::EndCheck]
+    Source: 'protocols/src/mvcc_versions.rs', lines 43:0-55:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_versions.EndCheck where
+| Conflict : mvcc_versions.EndCheck
+| Skip : mvcc_versions.EndCheck
+| SkipWithDependency : Std.U64 → mvcc_versions.EndCheck
+| CheckBegin : mvcc_versions.EndCheck
+| Impossible : mvcc_visibility.Violation → mvcc_versions.EndCheck
+
 /-- [turso_protocols::mvcc_visibility::Owner]
     Source: 'protocols/src/mvcc_visibility.rs', lines 25:0-32:1
     Visibility: public -/
@@ -250,21 +287,46 @@ inductive mvcc_visibility.Mark where
 | Ts : Std.U64 → mvcc_visibility.Mark
 | Tx : Std.U64 → mvcc_visibility.Owner → mvcc_visibility.Mark
 
+/-- [turso_protocols::mvcc_versions::BeginCheck]
+    Source: 'protocols/src/mvcc_versions.rs', lines 116:0-121:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_versions.BeginCheck where
+| Conflict : mvcc_versions.BeginCheck
+| Ok : mvcc_versions.BeginCheck
+
+/-- [turso_protocols::mvcc_versions::DeleteStep]
+    Source: 'protocols/src/mvcc_versions.rs', lines 164:0-172:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_versions.DeleteStep where
+| Conflict : mvcc_versions.DeleteStep
+| Mark : mvcc_versions.DeleteStep
+| Next : mvcc_versions.DeleteStep
+
+/-- [turso_protocols::mvcc_versions::RollbackAction]
+    Source: 'protocols/src/mvcc_versions.rs', lines 197:0-205:1
+    Visibility: public -/
+structure mvcc_versions.RollbackAction where
+  keep : Bool
+  clear_end : Bool
+  restores_rowid : Bool
+
+/-- [turso_protocols::mvcc_versions::InsertScan]
+    Source: 'protocols/src/mvcc_versions.rs', lines 241:0-248:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_versions.InsertScan where
+| Next : mvcc_versions.InsertScan
+| InsertAfter : mvcc_versions.InsertScan
+| Replace : mvcc_versions.InsertScan
+
 /-- [turso_protocols::mvcc_visibility::Reader]
     Source: 'protocols/src/mvcc_visibility.rs', lines 50:0-53:1
     Visibility: public -/
 structure mvcc_visibility.Reader where
   tx_id : Std.U64
   begin_ts : Std.U64
-
-/-- [turso_protocols::mvcc_visibility::Violation]
-    Source: 'protocols/src/mvcc_visibility.rs', lines 57:0-65:1
-    Visibility: public -/
-@[discriminant isize]
-inductive mvcc_visibility.Violation where
-| EqualTimestamps : mvcc_visibility.Violation
-| OwnVersionWhilePreparing : mvcc_visibility.Violation
-| LiveStateInFinalizedCache : mvcc_visibility.Violation
 
 /-- [turso_protocols::mvcc_visibility::Verdict]
     Source: 'protocols/src/mvcc_visibility.rs', lines 69:0-79:1

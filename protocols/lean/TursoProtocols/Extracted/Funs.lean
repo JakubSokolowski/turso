@@ -2596,6 +2596,916 @@ def mvcc_txn.RemoveCore.Insts.CoreDefaultDefault : core.default.Default
   default := mvcc_txn.RemoveCore.Insts.CoreDefaultDefault.default
 }
 
+/-- [turso_protocols::mvcc_versions::{impl core::clone::Clone for turso_protocols::mvcc_versions::Field}::clone]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 15:9-15:14
+    Visibility: public -/
+def mvcc_versions.Field.Insts.CoreCloneClone.clone
+  (self : mvcc_versions.Field) : Result mvcc_versions.Field := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::clone::Clone for turso_protocols::mvcc_versions::Field}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 15:9-15:14 -/
+@[reducible]
+def mvcc_versions.Field.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_versions.Field := {
+  clone := mvcc_versions.Field.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::marker::Copy for turso_protocols::mvcc_versions::Field}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 15:16-15:20 -/
+@[reducible]
+def mvcc_versions.Field.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_versions.Field := {
+  cloneInst := mvcc_versions.Field.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::fmt::Debug for turso_protocols::mvcc_versions::Field}::fmt]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 15:22-15:27
+    Visibility: public -/
+def mvcc_versions.Field.Insts.CoreFmtDebug.fmt
+  (self : mvcc_versions.Field) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_versions.Field.Unset => core.fmt.Formatter.write_str f (toStr "Unset")
+  | mvcc_versions.Field.Ts __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Ts") __self_01
+  | mvcc_versions.Field.Tx __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Tx") __self_01
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::fmt::Debug for turso_protocols::mvcc_versions::Field}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 15:22-15:27 -/
+@[reducible]
+def mvcc_versions.Field.Insts.CoreFmtDebug : core.fmt.Debug mvcc_versions.Field
+  := {
+  fmt := mvcc_versions.Field.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::cmp::PartialEq<turso_protocols::mvcc_versions::Field> for turso_protocols::mvcc_versions::Field}::eq]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 15:29-15:38
+    Visibility: public -/
+def mvcc_versions.Field.Insts.CoreCmpPartialEqField.eq
+  (self : mvcc_versions.Field) (other : mvcc_versions.Field) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | mvcc_versions.Field.Unset => ok true
+    | mvcc_versions.Field.Ts __self_0 =>
+      match other with
+      | mvcc_versions.Field.Unset => ok true
+      | mvcc_versions.Field.Ts __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU64.eq __self_0 __arg1_0)
+      | mvcc_versions.Field.Tx _ => ok true
+    | mvcc_versions.Field.Tx __self_0 =>
+      match other with
+      | mvcc_versions.Field.Unset => ok true
+      | mvcc_versions.Field.Ts _ => ok true
+      | mvcc_versions.Field.Tx __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU64.eq __self_0 __arg1_0)
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::cmp::PartialEq<turso_protocols::mvcc_versions::Field> for turso_protocols::mvcc_versions::Field}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 15:29-15:38 -/
+@[reducible]
+def mvcc_versions.Field.Insts.CoreCmpPartialEqField : core.cmp.PartialEq
+  mvcc_versions.Field mvcc_versions.Field := {
+  eq := mvcc_versions.Field.Insts.CoreCmpPartialEqField.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_versions::Field}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 15:29-15:38 -/
+@[reducible]
+def mvcc_versions.Field.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_versions.Field := {
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::cmp::Eq for turso_protocols::mvcc_versions::Field}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 15:40-15:42
+    Visibility: public -/
+def mvcc_versions.Field.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_versions.Field) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::cmp::Eq for turso_protocols::mvcc_versions::Field}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 15:40-15:42 -/
+@[reducible]
+def mvcc_versions.Field.Insts.CoreCmpEq : core.cmp.Eq mvcc_versions.Field := {
+  partialEqInst := mvcc_versions.Field.Insts.CoreCmpPartialEqField
+  assert_fields_are_eq :=
+    mvcc_versions.Field.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_versions::is_tx]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 25:0-30:1 -/
+def mvcc_versions.is_tx
+  (f : mvcc_versions.Field) (tx_id : Std.U64) : Result Bool := do
+  match f with
+  | mvcc_versions.Field.Unset => ok false
+  | mvcc_versions.Field.Ts _ => ok false
+  | mvcc_versions.Field.Tx id => ok (id = tx_id)
+
+/-- [turso_protocols::mvcc_versions::{impl core::clone::Clone for turso_protocols::mvcc_versions::Committer}::clone]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 34:9-34:14
+    Visibility: public -/
+def mvcc_versions.Committer.Insts.CoreCloneClone.clone
+  (self : mvcc_versions.Committer) : Result mvcc_versions.Committer := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::clone::Clone for turso_protocols::mvcc_versions::Committer}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 34:9-34:14 -/
+@[reducible]
+def mvcc_versions.Committer.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_versions.Committer := {
+  clone := mvcc_versions.Committer.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::marker::Copy for turso_protocols::mvcc_versions::Committer}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 34:16-34:20 -/
+@[reducible]
+def mvcc_versions.Committer.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_versions.Committer := {
+  cloneInst := mvcc_versions.Committer.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::fmt::Debug for turso_protocols::mvcc_versions::Committer}::fmt]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 34:22-34:27
+    Visibility: public -/
+def mvcc_versions.Committer.Insts.CoreFmtDebug.fmt
+  (self : mvcc_versions.Committer) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugU64 self.tx_id
+  let dyn1 := Dyn.mk _ core.fmt.DebugU64 self.begin_ts
+  let dyn2 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) self.end_ts
+  core.fmt.Formatter.debug_struct_field3_finish f (toStr
+    "Committer tx_id begin_ts end_ts") dyn dyn1 dyn2
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::fmt::Debug for turso_protocols::mvcc_versions::Committer}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 34:22-34:27 -/
+@[reducible]
+def mvcc_versions.Committer.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_versions.Committer := {
+  fmt := mvcc_versions.Committer.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::cmp::PartialEq<turso_protocols::mvcc_versions::Committer> for turso_protocols::mvcc_versions::Committer}::eq]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 34:29-34:38
+    Visibility: public -/
+def mvcc_versions.Committer.Insts.CoreCmpPartialEqCommitter.eq
+  (self : mvcc_versions.Committer) (other : mvcc_versions.Committer) :
+  Result Bool
+  := do
+  if self.tx_id = other.tx_id
+  then
+    if self.begin_ts = other.begin_ts
+    then ok (self.end_ts = other.end_ts)
+    else ok false
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::cmp::PartialEq<turso_protocols::mvcc_versions::Committer> for turso_protocols::mvcc_versions::Committer}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 34:29-34:38 -/
+@[reducible]
+def mvcc_versions.Committer.Insts.CoreCmpPartialEqCommitter :
+  core.cmp.PartialEq mvcc_versions.Committer mvcc_versions.Committer := {
+  eq := mvcc_versions.Committer.Insts.CoreCmpPartialEqCommitter.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_versions::Committer}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 34:29-34:38 -/
+@[reducible]
+def mvcc_versions.Committer.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_versions.Committer := {
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::cmp::Eq for turso_protocols::mvcc_versions::Committer}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 34:40-34:42
+    Visibility: public -/
+def mvcc_versions.Committer.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_versions.Committer) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::cmp::Eq for turso_protocols::mvcc_versions::Committer}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 34:40-34:42 -/
+@[reducible]
+def mvcc_versions.Committer.Insts.CoreCmpEq : core.cmp.Eq
+  mvcc_versions.Committer := {
+  partialEqInst := mvcc_versions.Committer.Insts.CoreCmpPartialEqCommitter
+  assert_fields_are_eq :=
+    mvcc_versions.Committer.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::clone::Clone for turso_protocols::mvcc_versions::EndCheck}::clone]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 42:9-42:14
+    Visibility: public -/
+def mvcc_versions.EndCheck.Insts.CoreCloneClone.clone
+  (self : mvcc_versions.EndCheck) : Result mvcc_versions.EndCheck := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::clone::Clone for turso_protocols::mvcc_versions::EndCheck}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 42:9-42:14 -/
+@[reducible]
+def mvcc_versions.EndCheck.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_versions.EndCheck := {
+  clone := mvcc_versions.EndCheck.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::marker::Copy for turso_protocols::mvcc_versions::EndCheck}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 42:16-42:20 -/
+@[reducible]
+def mvcc_versions.EndCheck.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_versions.EndCheck := {
+  cloneInst := mvcc_versions.EndCheck.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::fmt::Debug for turso_protocols::mvcc_visibility::Violation}::fmt]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 56:22-56:27
+    Visibility: public -/
+def mvcc_visibility.Violation.Insts.CoreFmtDebug.fmt
+  (self : mvcc_visibility.Violation) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_visibility.Violation.EqualTimestamps =>
+    core.fmt.Formatter.write_str f (toStr "EqualTimestamps")
+  | mvcc_visibility.Violation.OwnVersionWhilePreparing =>
+    core.fmt.Formatter.write_str f (toStr "OwnVersionWhilePreparing")
+  | mvcc_visibility.Violation.LiveStateInFinalizedCache =>
+    core.fmt.Formatter.write_str f (toStr "LiveStateInFinalizedCache")
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::fmt::Debug for turso_protocols::mvcc_visibility::Violation}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 56:22-56:27 -/
+@[reducible]
+def mvcc_visibility.Violation.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_visibility.Violation := {
+  fmt := mvcc_visibility.Violation.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::fmt::Debug for turso_protocols::mvcc_versions::EndCheck}::fmt]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 42:22-42:27
+    Visibility: public -/
+def mvcc_versions.EndCheck.Insts.CoreFmtDebug.fmt
+  (self : mvcc_versions.EndCheck) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_versions.EndCheck.Conflict =>
+    core.fmt.Formatter.write_str f (toStr "Conflict")
+  | mvcc_versions.EndCheck.Skip =>
+    core.fmt.Formatter.write_str f (toStr "Skip")
+  | mvcc_versions.EndCheck.SkipWithDependency __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr
+      "SkipWithDependency") __self_01
+  | mvcc_versions.EndCheck.CheckBegin =>
+    core.fmt.Formatter.write_str f (toStr "CheckBegin")
+  | mvcc_versions.EndCheck.Impossible __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared
+        mvcc_visibility.Violation.Insts.CoreFmtDebug) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Impossible")
+      __self_01
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::fmt::Debug for turso_protocols::mvcc_versions::EndCheck}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 42:22-42:27 -/
+@[reducible]
+def mvcc_versions.EndCheck.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_versions.EndCheck := {
+  fmt := mvcc_versions.EndCheck.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::Violation> for turso_protocols::mvcc_visibility::Violation}::eq]:
+    Source: 'protocols/src/mvcc_visibility.rs', lines 56:29-56:38
+    Visibility: public -/
+def mvcc_visibility.Violation.Insts.CoreCmpPartialEqViolation.eq
+  (self : mvcc_visibility.Violation) (other : mvcc_visibility.Violation) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::Violation> for turso_protocols::mvcc_visibility::Violation}]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 56:29-56:38 -/
+@[reducible]
+def mvcc_visibility.Violation.Insts.CoreCmpPartialEqViolation :
+  core.cmp.PartialEq mvcc_visibility.Violation mvcc_visibility.Violation := {
+  eq := mvcc_visibility.Violation.Insts.CoreCmpPartialEqViolation.eq
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::cmp::PartialEq<turso_protocols::mvcc_versions::EndCheck> for turso_protocols::mvcc_versions::EndCheck}::eq]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 42:29-42:38
+    Visibility: public -/
+def mvcc_versions.EndCheck.Insts.CoreCmpPartialEqEndCheck.eq
+  (self : mvcc_versions.EndCheck) (other : mvcc_versions.EndCheck) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | mvcc_versions.EndCheck.Conflict => ok true
+    | mvcc_versions.EndCheck.Skip => ok true
+    | mvcc_versions.EndCheck.SkipWithDependency __self_0 =>
+      match other with
+      | mvcc_versions.EndCheck.Conflict => ok true
+      | mvcc_versions.EndCheck.Skip => ok true
+      | mvcc_versions.EndCheck.SkipWithDependency __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU64.eq __self_0 __arg1_0)
+      | mvcc_versions.EndCheck.CheckBegin => ok true
+      | mvcc_versions.EndCheck.Impossible _ => ok true
+    | mvcc_versions.EndCheck.CheckBegin => ok true
+    | mvcc_versions.EndCheck.Impossible __self_0 =>
+      match other with
+      | mvcc_versions.EndCheck.Conflict => ok true
+      | mvcc_versions.EndCheck.Skip => ok true
+      | mvcc_versions.EndCheck.SkipWithDependency _ => ok true
+      | mvcc_versions.EndCheck.CheckBegin => ok true
+      | mvcc_versions.EndCheck.Impossible __arg1_0 =>
+        mvcc_visibility.Violation.Insts.CoreCmpPartialEqViolation.eq __self_0
+          __arg1_0
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::cmp::PartialEq<turso_protocols::mvcc_versions::EndCheck> for turso_protocols::mvcc_versions::EndCheck}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 42:29-42:38 -/
+@[reducible]
+def mvcc_versions.EndCheck.Insts.CoreCmpPartialEqEndCheck : core.cmp.PartialEq
+  mvcc_versions.EndCheck mvcc_versions.EndCheck := {
+  eq := mvcc_versions.EndCheck.Insts.CoreCmpPartialEqEndCheck.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_versions::EndCheck}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 42:29-42:38 -/
+@[reducible]
+def mvcc_versions.EndCheck.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_versions.EndCheck := {
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::cmp::Eq for turso_protocols::mvcc_versions::EndCheck}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 42:40-42:42
+    Visibility: public -/
+def mvcc_versions.EndCheck.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_versions.EndCheck) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::cmp::Eq for turso_protocols::mvcc_versions::EndCheck}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 42:40-42:42 -/
+@[reducible]
+def mvcc_versions.EndCheck.Insts.CoreCmpEq : core.cmp.Eq mvcc_versions.EndCheck
+  := {
+  partialEqInst := mvcc_versions.EndCheck.Insts.CoreCmpPartialEqEndCheck
+  assert_fields_are_eq :=
+    mvcc_versions.EndCheck.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_versions::committed_end]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 104:0-112:1 -/
+def mvcc_versions.committed_end
+  (c : mvcc_versions.Committer) (ts : Std.U64) :
+  Result mvcc_versions.EndCheck
+  := do
+  if ts = c.begin_ts
+  then
+    ok (mvcc_versions.EndCheck.Impossible
+      mvcc_visibility.Violation.EqualTimestamps)
+  else
+    if ts > c.begin_ts
+    then ok mvcc_versions.EndCheck.Conflict
+    else ok mvcc_versions.EndCheck.Skip
+
+/-- [turso_protocols::mvcc_versions::check_end]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 62:0-100:1
+    Visibility: public -/
+def mvcc_versions.check_end
+  (c : mvcc_versions.Committer) («end» : mvcc_visibility.Mark)
+  (begin_unset : Bool) :
+  Result mvcc_versions.EndCheck
+  := do
+  match «end» with
+  | mvcc_visibility.Mark.Unset => ok mvcc_versions.EndCheck.CheckBegin
+  | mvcc_visibility.Mark.Ts ts => mvcc_versions.committed_end c ts
+  | mvcc_visibility.Mark.Tx id owner =>
+    if id = c.tx_id
+    then ok mvcc_versions.EndCheck.Skip
+    else
+      match owner with
+      | mvcc_visibility.Owner.Live state =>
+        match state with
+        | mvcc_visibility.TxState.Active =>
+          ok mvcc_versions.EndCheck.CheckBegin
+        | mvcc_visibility.TxState.Preparing other_end_ts =>
+          if other_end_ts < c.begin_ts
+          then ok (mvcc_versions.EndCheck.SkipWithDependency id)
+          else
+            if begin_unset
+            then
+              if other_end_ts < c.end_ts
+              then ok mvcc_versions.EndCheck.Conflict
+              else ok mvcc_versions.EndCheck.CheckBegin
+            else ok mvcc_versions.EndCheck.CheckBegin
+        | mvcc_visibility.TxState.Aborted =>
+          ok mvcc_versions.EndCheck.CheckBegin
+        | mvcc_visibility.TxState.Terminated =>
+          ok mvcc_versions.EndCheck.CheckBegin
+        | mvcc_visibility.TxState.Committed ts =>
+          mvcc_versions.committed_end c ts
+      | mvcc_visibility.Owner.Finalized state =>
+        match state with
+        | mvcc_visibility.TxState.Active =>
+          ok mvcc_versions.EndCheck.CheckBegin
+        | mvcc_visibility.TxState.Preparing other_end_ts =>
+          if other_end_ts < c.begin_ts
+          then ok (mvcc_versions.EndCheck.SkipWithDependency id)
+          else
+            if begin_unset
+            then
+              if other_end_ts < c.end_ts
+              then ok mvcc_versions.EndCheck.Conflict
+              else ok mvcc_versions.EndCheck.CheckBegin
+            else ok mvcc_versions.EndCheck.CheckBegin
+        | mvcc_visibility.TxState.Aborted =>
+          ok mvcc_versions.EndCheck.CheckBegin
+        | mvcc_visibility.TxState.Terminated =>
+          ok mvcc_versions.EndCheck.CheckBegin
+        | mvcc_visibility.TxState.Committed ts =>
+          mvcc_versions.committed_end c ts
+      | mvcc_visibility.Owner.Gone => ok mvcc_versions.EndCheck.CheckBegin
+
+/-- [turso_protocols::mvcc_versions::{impl core::clone::Clone for turso_protocols::mvcc_versions::BeginCheck}::clone]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 115:9-115:14
+    Visibility: public -/
+def mvcc_versions.BeginCheck.Insts.CoreCloneClone.clone
+  (self : mvcc_versions.BeginCheck) : Result mvcc_versions.BeginCheck := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::clone::Clone for turso_protocols::mvcc_versions::BeginCheck}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 115:9-115:14 -/
+@[reducible]
+def mvcc_versions.BeginCheck.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_versions.BeginCheck := {
+  clone := mvcc_versions.BeginCheck.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::marker::Copy for turso_protocols::mvcc_versions::BeginCheck}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 115:16-115:20 -/
+@[reducible]
+def mvcc_versions.BeginCheck.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_versions.BeginCheck := {
+  cloneInst := mvcc_versions.BeginCheck.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::fmt::Debug for turso_protocols::mvcc_versions::BeginCheck}::fmt]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 115:22-115:27
+    Visibility: public -/
+def mvcc_versions.BeginCheck.Insts.CoreFmtDebug.fmt
+  (self : mvcc_versions.BeginCheck) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_versions.BeginCheck.Conflict =>
+    core.fmt.Formatter.write_str f (toStr "Conflict")
+  | mvcc_versions.BeginCheck.Ok => core.fmt.Formatter.write_str f (toStr "Ok")
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::fmt::Debug for turso_protocols::mvcc_versions::BeginCheck}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 115:22-115:27 -/
+@[reducible]
+def mvcc_versions.BeginCheck.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_versions.BeginCheck := {
+  fmt := mvcc_versions.BeginCheck.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::cmp::PartialEq<turso_protocols::mvcc_versions::BeginCheck> for turso_protocols::mvcc_versions::BeginCheck}::eq]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 115:29-115:38
+    Visibility: public -/
+def mvcc_versions.BeginCheck.Insts.CoreCmpPartialEqBeginCheck.eq
+  (self : mvcc_versions.BeginCheck) (other : mvcc_versions.BeginCheck) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::cmp::PartialEq<turso_protocols::mvcc_versions::BeginCheck> for turso_protocols::mvcc_versions::BeginCheck}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 115:29-115:38 -/
+@[reducible]
+def mvcc_versions.BeginCheck.Insts.CoreCmpPartialEqBeginCheck :
+  core.cmp.PartialEq mvcc_versions.BeginCheck mvcc_versions.BeginCheck := {
+  eq := mvcc_versions.BeginCheck.Insts.CoreCmpPartialEqBeginCheck.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_versions::BeginCheck}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 115:29-115:38 -/
+@[reducible]
+def mvcc_versions.BeginCheck.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_versions.BeginCheck := {
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::cmp::Eq for turso_protocols::mvcc_versions::BeginCheck}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 115:40-115:42 -/
+@[reducible]
+impl_def mvcc_versions.BeginCheck.Insts.CoreCmpEq : core.cmp.Eq
+  mvcc_versions.BeginCheck := {
+  partialEqInst := mvcc_versions.BeginCheck.Insts.CoreCmpPartialEqBeginCheck
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    mvcc_versions.BeginCheck.Insts.CoreCmpEq
+}
+
+/-- [turso_protocols::mvcc_versions::check_begin]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 128:0-160:1
+    Visibility: public -/
+def mvcc_versions.check_begin
+  (c : mvcc_versions.Committer) (begin : mvcc_visibility.Mark) :
+  Result mvcc_versions.BeginCheck
+  := do
+  match begin with
+  | mvcc_visibility.Mark.Unset => ok mvcc_versions.BeginCheck.Ok
+  | mvcc_visibility.Mark.Ts _ => ok mvcc_versions.BeginCheck.Conflict
+  | mvcc_visibility.Mark.Tx id owner =>
+    if id = c.tx_id
+    then ok mvcc_versions.BeginCheck.Ok
+    else
+      match owner with
+      | mvcc_visibility.Owner.Live state =>
+        match state with
+        | mvcc_visibility.TxState.Active => ok mvcc_versions.BeginCheck.Ok
+        | mvcc_visibility.TxState.Preparing other_end_ts =>
+          if other_end_ts < c.end_ts
+          then ok mvcc_versions.BeginCheck.Conflict
+          else ok mvcc_versions.BeginCheck.Ok
+        | mvcc_visibility.TxState.Aborted => ok mvcc_versions.BeginCheck.Ok
+        | mvcc_visibility.TxState.Terminated => ok mvcc_versions.BeginCheck.Ok
+        | mvcc_visibility.TxState.Committed _ =>
+          ok mvcc_versions.BeginCheck.Conflict
+      | mvcc_visibility.Owner.Finalized state =>
+        match state with
+        | mvcc_visibility.TxState.Active => ok mvcc_versions.BeginCheck.Ok
+        | mvcc_visibility.TxState.Preparing other_end_ts =>
+          if other_end_ts < c.end_ts
+          then ok mvcc_versions.BeginCheck.Conflict
+          else ok mvcc_versions.BeginCheck.Ok
+        | mvcc_visibility.TxState.Aborted => ok mvcc_versions.BeginCheck.Ok
+        | mvcc_visibility.TxState.Terminated => ok mvcc_versions.BeginCheck.Ok
+        | mvcc_visibility.TxState.Committed _ =>
+          ok mvcc_versions.BeginCheck.Conflict
+      | mvcc_visibility.Owner.Gone => ok mvcc_versions.BeginCheck.Conflict
+
+/-- [turso_protocols::mvcc_versions::{impl core::clone::Clone for turso_protocols::mvcc_versions::DeleteStep}::clone]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 163:9-163:14
+    Visibility: public -/
+def mvcc_versions.DeleteStep.Insts.CoreCloneClone.clone
+  (self : mvcc_versions.DeleteStep) : Result mvcc_versions.DeleteStep := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::clone::Clone for turso_protocols::mvcc_versions::DeleteStep}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 163:9-163:14 -/
+@[reducible]
+def mvcc_versions.DeleteStep.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_versions.DeleteStep := {
+  clone := mvcc_versions.DeleteStep.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::marker::Copy for turso_protocols::mvcc_versions::DeleteStep}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 163:16-163:20 -/
+@[reducible]
+def mvcc_versions.DeleteStep.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_versions.DeleteStep := {
+  cloneInst := mvcc_versions.DeleteStep.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::fmt::Debug for turso_protocols::mvcc_versions::DeleteStep}::fmt]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 163:22-163:27
+    Visibility: public -/
+def mvcc_versions.DeleteStep.Insts.CoreFmtDebug.fmt
+  (self : mvcc_versions.DeleteStep) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_versions.DeleteStep.Conflict =>
+    core.fmt.Formatter.write_str f (toStr "Conflict")
+  | mvcc_versions.DeleteStep.Mark =>
+    core.fmt.Formatter.write_str f (toStr "Mark")
+  | mvcc_versions.DeleteStep.Next =>
+    core.fmt.Formatter.write_str f (toStr "Next")
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::fmt::Debug for turso_protocols::mvcc_versions::DeleteStep}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 163:22-163:27 -/
+@[reducible]
+def mvcc_versions.DeleteStep.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_versions.DeleteStep := {
+  fmt := mvcc_versions.DeleteStep.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::cmp::PartialEq<turso_protocols::mvcc_versions::DeleteStep> for turso_protocols::mvcc_versions::DeleteStep}::eq]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 163:29-163:38
+    Visibility: public -/
+def mvcc_versions.DeleteStep.Insts.CoreCmpPartialEqDeleteStep.eq
+  (self : mvcc_versions.DeleteStep) (other : mvcc_versions.DeleteStep) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::cmp::PartialEq<turso_protocols::mvcc_versions::DeleteStep> for turso_protocols::mvcc_versions::DeleteStep}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 163:29-163:38 -/
+@[reducible]
+def mvcc_versions.DeleteStep.Insts.CoreCmpPartialEqDeleteStep :
+  core.cmp.PartialEq mvcc_versions.DeleteStep mvcc_versions.DeleteStep := {
+  eq := mvcc_versions.DeleteStep.Insts.CoreCmpPartialEqDeleteStep.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_versions::DeleteStep}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 163:29-163:38 -/
+@[reducible]
+def mvcc_versions.DeleteStep.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_versions.DeleteStep := {
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::cmp::Eq for turso_protocols::mvcc_versions::DeleteStep}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 163:40-163:42 -/
+@[reducible]
+impl_def mvcc_versions.DeleteStep.Insts.CoreCmpEq : core.cmp.Eq
+  mvcc_versions.DeleteStep := {
+  partialEqInst := mvcc_versions.DeleteStep.Insts.CoreCmpPartialEqDeleteStep
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    mvcc_versions.DeleteStep.Insts.CoreCmpEq
+}
+
+/-- [turso_protocols::mvcc_versions::delete_checks_conflict]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 178:0-180:1
+    Visibility: public -/
+def mvcc_versions.delete_checks_conflict
+  (visible : Bool) (begin_unset : Bool) : Result Bool := do
+  if visible
+  then ok true
+  else ok begin_unset
+
+/-- [turso_protocols::mvcc_versions::delete_step]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 185:0-193:1
+    Visibility: public -/
+def mvcc_versions.delete_step
+  (visible : Bool) (begin_unset : Bool) (conflict : Bool) :
+  Result mvcc_versions.DeleteStep
+  := do
+  let b ← mvcc_versions.delete_checks_conflict visible begin_unset
+  if b
+  then
+    if conflict
+    then ok mvcc_versions.DeleteStep.Conflict
+    else
+      if visible
+      then ok mvcc_versions.DeleteStep.Mark
+      else ok mvcc_versions.DeleteStep.Next
+  else
+    if visible
+    then ok mvcc_versions.DeleteStep.Mark
+    else ok mvcc_versions.DeleteStep.Next
+
+/-- [turso_protocols::mvcc_versions::{impl core::clone::Clone for turso_protocols::mvcc_versions::RollbackAction}::clone]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 196:9-196:14
+    Visibility: public -/
+def mvcc_versions.RollbackAction.Insts.CoreCloneClone.clone
+  (self : mvcc_versions.RollbackAction) :
+  Result mvcc_versions.RollbackAction
+  := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::clone::Clone for turso_protocols::mvcc_versions::RollbackAction}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 196:9-196:14 -/
+@[reducible]
+def mvcc_versions.RollbackAction.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_versions.RollbackAction := {
+  clone := mvcc_versions.RollbackAction.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::marker::Copy for turso_protocols::mvcc_versions::RollbackAction}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 196:16-196:20 -/
+@[reducible]
+def mvcc_versions.RollbackAction.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_versions.RollbackAction := {
+  cloneInst := mvcc_versions.RollbackAction.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::fmt::Debug for turso_protocols::mvcc_versions::RollbackAction}::fmt]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 196:22-196:27
+    Visibility: public -/
+def mvcc_versions.RollbackAction.Insts.CoreFmtDebug.fmt
+  (self : mvcc_versions.RollbackAction) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugBool self.keep
+  let dyn1 := Dyn.mk _ core.fmt.DebugBool self.clear_end
+  let dyn2 :=
+    Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugBool) self.restores_rowid
+  core.fmt.Formatter.debug_struct_field3_finish f (toStr
+    "RollbackAction keep clear_end restores_rowid") dyn dyn1 dyn2
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::fmt::Debug for turso_protocols::mvcc_versions::RollbackAction}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 196:22-196:27 -/
+@[reducible]
+def mvcc_versions.RollbackAction.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_versions.RollbackAction := {
+  fmt := mvcc_versions.RollbackAction.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::cmp::PartialEq<turso_protocols::mvcc_versions::RollbackAction> for turso_protocols::mvcc_versions::RollbackAction}::eq]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 196:29-196:38
+    Visibility: public -/
+def mvcc_versions.RollbackAction.Insts.CoreCmpPartialEqRollbackAction.eq
+  (self : mvcc_versions.RollbackAction) (other : mvcc_versions.RollbackAction)
+  :
+  Result Bool
+  := do
+  if self.keep = other.keep
+  then
+    if self.clear_end = other.clear_end
+    then ok (self.restores_rowid = other.restores_rowid)
+    else ok false
+  else ok false
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::cmp::PartialEq<turso_protocols::mvcc_versions::RollbackAction> for turso_protocols::mvcc_versions::RollbackAction}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 196:29-196:38 -/
+@[reducible]
+def mvcc_versions.RollbackAction.Insts.CoreCmpPartialEqRollbackAction :
+  core.cmp.PartialEq mvcc_versions.RollbackAction mvcc_versions.RollbackAction
+  := {
+  eq := mvcc_versions.RollbackAction.Insts.CoreCmpPartialEqRollbackAction.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_versions::RollbackAction}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 196:29-196:38 -/
+@[reducible]
+def mvcc_versions.RollbackAction.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_versions.RollbackAction := {
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::cmp::Eq for turso_protocols::mvcc_versions::RollbackAction}::assert_fields_are_eq]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 196:40-196:42
+    Visibility: public -/
+def mvcc_versions.RollbackAction.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : mvcc_versions.RollbackAction) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::cmp::Eq for turso_protocols::mvcc_versions::RollbackAction}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 196:40-196:42 -/
+@[reducible]
+def mvcc_versions.RollbackAction.Insts.CoreCmpEq : core.cmp.Eq
+  mvcc_versions.RollbackAction := {
+  partialEqInst :=
+    mvcc_versions.RollbackAction.Insts.CoreCmpPartialEqRollbackAction
+  assert_fields_are_eq :=
+    mvcc_versions.RollbackAction.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [turso_protocols::mvcc_versions::rollback_action]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 210:0-226:1
+    Visibility: public -/
+def mvcc_versions.rollback_action
+  (tx_id : Std.U64) (begin : mvcc_versions.Field)
+  («end» : mvcc_versions.Field) (btree_resident : Bool) :
+  Result mvcc_versions.RollbackAction
+  := do
+  let created ← mvcc_versions.is_tx begin tx_id
+  let deleted ← mvcc_versions.is_tx «end» tx_id
+  let b ← if created
+            then ok false
+            else ok deleted
+  if deleted
+  then
+    if created
+    then
+      ok
+        {
+          keep := (¬ created),
+          clear_end := b,
+          restores_rowid := btree_resident
+        }
+    else ok { keep := (¬ created), clear_end := b, restores_rowid := true }
+  else ok { keep := (¬ created), clear_end := b, restores_rowid := false }
+
+/-- [turso_protocols::mvcc_versions::rewrite_field]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 230:0-236:1
+    Visibility: public -/
+def mvcc_versions.rewrite_field
+  (tx_id : Std.U64) (end_ts : Std.U64) (f : mvcc_versions.Field) :
+  Result mvcc_versions.Field
+  := do
+  let b ← mvcc_versions.is_tx f tx_id
+  if b
+  then ok (mvcc_versions.Field.Ts end_ts)
+  else ok f
+
+/-- [turso_protocols::mvcc_versions::{impl core::clone::Clone for turso_protocols::mvcc_versions::InsertScan}::clone]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 240:9-240:14
+    Visibility: public -/
+def mvcc_versions.InsertScan.Insts.CoreCloneClone.clone
+  (self : mvcc_versions.InsertScan) : Result mvcc_versions.InsertScan := do
+  ok self
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::clone::Clone for turso_protocols::mvcc_versions::InsertScan}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 240:9-240:14 -/
+@[reducible]
+def mvcc_versions.InsertScan.Insts.CoreCloneClone : core.clone.Clone
+  mvcc_versions.InsertScan := {
+  clone := mvcc_versions.InsertScan.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::marker::Copy for turso_protocols::mvcc_versions::InsertScan}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 240:16-240:20 -/
+@[reducible]
+def mvcc_versions.InsertScan.Insts.CoreMarkerCopy : core.marker.Copy
+  mvcc_versions.InsertScan := {
+  cloneInst := mvcc_versions.InsertScan.Insts.CoreCloneClone
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::fmt::Debug for turso_protocols::mvcc_versions::InsertScan}::fmt]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 240:22-240:27
+    Visibility: public -/
+def mvcc_versions.InsertScan.Insts.CoreFmtDebug.fmt
+  (self : mvcc_versions.InsertScan) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | mvcc_versions.InsertScan.Next =>
+    core.fmt.Formatter.write_str f (toStr "Next")
+  | mvcc_versions.InsertScan.InsertAfter =>
+    core.fmt.Formatter.write_str f (toStr "InsertAfter")
+  | mvcc_versions.InsertScan.Replace =>
+    core.fmt.Formatter.write_str f (toStr "Replace")
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::fmt::Debug for turso_protocols::mvcc_versions::InsertScan}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 240:22-240:27 -/
+@[reducible]
+def mvcc_versions.InsertScan.Insts.CoreFmtDebug : core.fmt.Debug
+  mvcc_versions.InsertScan := {
+  fmt := mvcc_versions.InsertScan.Insts.CoreFmtDebug.fmt
+}
+
+/-- [turso_protocols::mvcc_versions::{impl core::cmp::PartialEq<turso_protocols::mvcc_versions::InsertScan> for turso_protocols::mvcc_versions::InsertScan}::eq]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 240:29-240:38
+    Visibility: public -/
+def mvcc_versions.InsertScan.Insts.CoreCmpPartialEqInsertScan.eq
+  (self : mvcc_versions.InsertScan) (other : mvcc_versions.InsertScan) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::cmp::PartialEq<turso_protocols::mvcc_versions::InsertScan> for turso_protocols::mvcc_versions::InsertScan}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 240:29-240:38 -/
+@[reducible]
+def mvcc_versions.InsertScan.Insts.CoreCmpPartialEqInsertScan :
+  core.cmp.PartialEq mvcc_versions.InsertScan mvcc_versions.InsertScan := {
+  eq := mvcc_versions.InsertScan.Insts.CoreCmpPartialEqInsertScan.eq
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_versions::InsertScan}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 240:29-240:38 -/
+@[reducible]
+def mvcc_versions.InsertScan.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq mvcc_versions.InsertScan := {
+}
+
+/-- Trait implementation: [turso_protocols::mvcc_versions::{impl core::cmp::Eq for turso_protocols::mvcc_versions::InsertScan}]
+    Source: 'protocols/src/mvcc_versions.rs', lines 240:40-240:42 -/
+@[reducible]
+impl_def mvcc_versions.InsertScan.Insts.CoreCmpEq : core.cmp.Eq
+  mvcc_versions.InsertScan := {
+  partialEqInst := mvcc_versions.InsertScan.Insts.CoreCmpPartialEqInsertScan
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    mvcc_versions.InsertScan.Insts.CoreCmpEq
+}
+
+/-- [turso_protocols::mvcc_versions::insert_scan]:
+    Source: 'protocols/src/mvcc_versions.rs', lines 254:0-278:1
+    Visibility: public -/
+def mvcc_versions.insert_scan
+  (existing_begin : Std.U64) (new_begin : Std.U64)
+  (existing : mvcc_versions.Field) (new : mvcc_versions.Field) :
+  Result mvcc_versions.InsertScan
+  := do
+  if existing_begin <= new_begin
+  then
+    match existing with
+    | mvcc_versions.Field.Unset => ok mvcc_versions.InsertScan.InsertAfter
+    | mvcc_versions.Field.Ts e =>
+      match new with
+      | mvcc_versions.Field.Unset => ok mvcc_versions.InsertScan.InsertAfter
+      | mvcc_versions.Field.Ts n =>
+        if e = n
+        then ok mvcc_versions.InsertScan.Replace
+        else ok mvcc_versions.InsertScan.InsertAfter
+      | mvcc_versions.Field.Tx _ => ok mvcc_versions.InsertScan.InsertAfter
+    | mvcc_versions.Field.Tx _ => ok mvcc_versions.InsertScan.InsertAfter
+  else ok mvcc_versions.InsertScan.Next
+
 /-- [turso_protocols::mvcc_visibility::{impl core::clone::Clone for turso_protocols::mvcc_visibility::TxState}::clone]:
     Source: 'protocols/src/mvcc_visibility.rs', lines 13:9-13:14
     Visibility: public -/
@@ -2979,48 +3889,6 @@ def mvcc_visibility.Violation.Insts.CoreCloneClone : core.clone.Clone
 def mvcc_visibility.Violation.Insts.CoreMarkerCopy : core.marker.Copy
   mvcc_visibility.Violation := {
   cloneInst := mvcc_visibility.Violation.Insts.CoreCloneClone
-}
-
-/-- [turso_protocols::mvcc_visibility::{impl core::fmt::Debug for turso_protocols::mvcc_visibility::Violation}::fmt]:
-    Source: 'protocols/src/mvcc_visibility.rs', lines 56:22-56:27
-    Visibility: public -/
-def mvcc_visibility.Violation.Insts.CoreFmtDebug.fmt
-  (self : mvcc_visibility.Violation) (f : core.fmt.Formatter) :
-  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
-  := do
-  match self with
-  | mvcc_visibility.Violation.EqualTimestamps =>
-    core.fmt.Formatter.write_str f (toStr "EqualTimestamps")
-  | mvcc_visibility.Violation.OwnVersionWhilePreparing =>
-    core.fmt.Formatter.write_str f (toStr "OwnVersionWhilePreparing")
-  | mvcc_visibility.Violation.LiveStateInFinalizedCache =>
-    core.fmt.Formatter.write_str f (toStr "LiveStateInFinalizedCache")
-
-/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::fmt::Debug for turso_protocols::mvcc_visibility::Violation}]
-    Source: 'protocols/src/mvcc_visibility.rs', lines 56:22-56:27 -/
-@[reducible]
-def mvcc_visibility.Violation.Insts.CoreFmtDebug : core.fmt.Debug
-  mvcc_visibility.Violation := {
-  fmt := mvcc_visibility.Violation.Insts.CoreFmtDebug.fmt
-}
-
-/-- [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::Violation> for turso_protocols::mvcc_visibility::Violation}::eq]:
-    Source: 'protocols/src/mvcc_visibility.rs', lines 56:29-56:38
-    Visibility: public -/
-def mvcc_visibility.Violation.Insts.CoreCmpPartialEqViolation.eq
-  (self : mvcc_visibility.Violation) (other : mvcc_visibility.Violation) :
-  Result Bool
-  := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
-  ok (self1 = other1)
-
-/-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::cmp::PartialEq<turso_protocols::mvcc_visibility::Violation> for turso_protocols::mvcc_visibility::Violation}]
-    Source: 'protocols/src/mvcc_visibility.rs', lines 56:29-56:38 -/
-@[reducible]
-def mvcc_visibility.Violation.Insts.CoreCmpPartialEqViolation :
-  core.cmp.PartialEq mvcc_visibility.Violation mvcc_visibility.Violation := {
-  eq := mvcc_visibility.Violation.Insts.CoreCmpPartialEqViolation.eq
 }
 
 /-- Trait implementation: [turso_protocols::mvcc_visibility::{impl core::marker::StructuralPartialEq for turso_protocols::mvcc_visibility::Violation}]

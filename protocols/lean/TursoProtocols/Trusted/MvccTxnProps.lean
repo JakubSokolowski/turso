@@ -36,14 +36,14 @@ hold `b` in their set, or took `b` and did not decrement the counter of `b`
 yet. So each decrement finds a counter above 0, and the counter does not wrap
 below 0. -/
 property counter_never_underflows (ids : List U64) (s : Sys) (a b : U64) (c : mvcc_txn.DrainCore)
-    (t : List U64) (pos : Nat) (idx : Usize)
+    (t : List U64) (pos : Nat) (h : Bool) (idx : Usize)
   requires
     ids.Nodup
     ids.length ≤ U64.max
     Reach ids s
   ensures
     s.live b = true → (s.cell b).counter.val = ids.countP (fun a => decide (pending s a b))
-    s.pc a = .drain c t pos (.DecrementCounter idx) → t[walk pos idx]? = some b →
+    s.pc a = .drain c (.walk t pos h) (.DecrementCounter idx) → t[walk pos idx]? = some b →
       s.live b = true → (s.cell b).counter.val ≠ 0
 
 /-- The cache of finalized states holds only `Committed` states, and the same
@@ -57,9 +57,19 @@ property finalized_cache_only_committed (ids : List U64) (s : Sys) (x : U64) (st
     (s.cell x).state = st
     ∃ ts, st = .Committed ts
 
-/-- The assumptions are not always false. With the transactions 1 and 2: 2
-registers on the preparing 1, 1 commits and drains, and the wait of 2 gives
-`Proceed`. In a second run 1 aborts and the wait of 2 gives `Abort`. -/
+/-- No step of a transaction panics: no `Impossible` decision of a core, no
+failed core call, no failed `expect` or assertion of the shell. -/
+property no_panic (ids : List U64) (s : Sys) (x : U64)
+  requires
+    ids.Nodup
+    ids.length ≤ U64.max
+    Reach ids s
+  ensures
+    s.pc x ≠ .panicked
+
+/-- The assumptions are not always false. With the transactions 1 and 2: a
+check of 2 finds a version that the preparing 1 deleted, 2 registers on 1, 1
+commits and drains, and the wait of 2 gives `Proceed`. In a second run 1 aborts and the wait of 2 gives `Abort`. -/
 property nonvacuous
   ensures
     ∃ s, Reach [1#u64, 2#u64] s ∧ Ev.registered 2#u64 1#u64 ∈ s.log ∧

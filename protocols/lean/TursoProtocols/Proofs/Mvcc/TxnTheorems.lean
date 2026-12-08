@@ -73,19 +73,23 @@ def PostAbort (s : Sys) (x : U64) : Prop :=
 
 def AllFlagged (s : Sys) (t : List U64) : Prop := ∀ b ∈ t, Flagged s b
 
-/-- What holds at each effect of a drain. -/
-def DrainOk (s : Sys) (x : U64) (c : mvcc_txn.DrainCore) (t : List U64) (pos : Nat) :
+/-- The list that a drain took. -/
+def memT : DrainMem → List U64
+  | .walk t _ _ => t
+  | _ => []
+
+/-- What holds at each effect of a walk over the taken list `t`. -/
+def WalkOk (s : Sys) (x : U64) (c : mvcc_txn.DrainCore) (t : List U64) (pos : Nat) (h : Bool) :
     mvcc_txn.DrainEffect → Prop
-  | .LockDepSet => c.phase = .LockDepSet ∧ t = [] ∧ (c.aborted = true → Open s x)
-  | .TakeDependents => c.phase = .TakeDependents ∧ t = [] ∧ (s.cell x).locked = true ∧
-      (c.aborted = true → Open s x)
-  | .SetAbortNow idx => c.phase = .SetAbortNow ∧ c.aborted = true ∧ idx = c.i ∧
+  | .LockDepSet => False
+  | .TakeDependents => False
+  | .SetAbortNow idx => h = true ∧ c.phase = .SetAbortNow ∧ c.aborted = true ∧ idx = c.i ∧
       c.i.val < c.n.val ∧ (idx.val = 0 ∨ pos = idx.val) ∧ t.length = c.n.val ∧
       (s.cell x).locked = true ∧ (s.cell x).depSet = [] ∧ Open s x ∧
       ∀ j b, j < c.i.val → t[j]? = some b → Flagged s b
-  | .StoreAborted => c.phase = .StoreAborted ∧ c.aborted = true ∧ t.length = c.n.val ∧
+  | .StoreAborted => h = true ∧ c.phase = .StoreAborted ∧ c.aborted = true ∧ t.length = c.n.val ∧
       (s.cell x).locked = true ∧ (s.cell x).depSet = [] ∧ Open s x ∧ AllFlagged s t
-  | .UnlockDepSet => c.phase = .UnlockDepSet ∧ t.length = c.n.val ∧
+  | .UnlockDepSet => h = true ∧ c.phase = .UnlockDepSet ∧ t.length = c.n.val ∧
       (s.cell x).locked = true ∧ (s.cell x).depSet = [] ∧
       (c.aborted = true → PostAbort s x ∧ AllFlagged s t)
   | .ReleaseCommitLock => c.phase = .ReleaseCommitLock ∧ c.aborted = true ∧
@@ -94,27 +98,70 @@ def DrainOk (s : Sys) (x : U64) (c : mvcc_txn.DrainCore) (t : List U64) (pos : N
       (idx.val = 0 ∨ pos = idx.val) ∧ t.length = c.n.val ∧ (s.cell x).depSet = [] ∧
       (c.aborted = true → PostAbort s x ∧ AllFlagged s t)
 
+/-- What holds at each effect of a drain. -/
+def DrainOk (s : Sys) (x : U64) (c : mvcc_txn.DrainCore) : DrainMem → mvcc_txn.DrainEffect → Prop
+  | .start, .LockDepSet => c.phase = .LockDepSet ∧ (c.aborted = true → Open s x)
+  | .locked, .TakeDependents => c.phase = .TakeDependents ∧ (s.cell x).locked = true ∧
+      (c.aborted = true → Open s x)
+  | .walk t pos h, e => WalkOk s x c t pos h e
+  | _, _ => False
+
 /-- In the last load of a wait, each transaction that `x` registered on
 committed, or the abort flag of `x` is set. -/
 def WaitOk (s : Sys) (x : U64) (c : mvcc_txn.WaitCore) : Prop :=
   c.phase = .LoadAbortNowAgain → ∀ a, s.regs x a = true →
     (∃ ts, (s.cell a).state = .Committed ts) ∨ (s.cell x).abortNow = true
 
+/-- The phase of the wait core matches the effect it emitted. -/
+def WaitPh (c : mvcc_txn.WaitCore) (e : mvcc_txn.WaitEffect) : Prop :=
+  (c.phase = .LoadAbortNow ∧ e = .LoadAbortNow) ∨ (c.phase = .LoadCounter ∧ e = .LoadCounter) ∨
+  (c.phase = .LoadAbortNowAgain ∧ e = .LoadAbortNow)
+
+/-- The phase of the remove core that emits the effect. -/
+def remPh : mvcc_txn.RemoveEffect → mvcc_txn.RemovePhase
+  | .RemoveSequenceAllocations => .RemoveSequenceAllocations
+  | .LookupTx => .LookupTx
+  | .LoadCheckpointRead => .LoadCheckpointRead
+  | .LoadState => .LoadState
+  | .LoadHasWrites => .LoadHasWrites
+  | .InsertFinalized _ => .InsertFinalized
+  | .TakeDepSet => .TakeDepSet
+  | .RemoveTx => .RemoveTx
+  | .UnlockCheckpointRead => .UnlockCheckpointRead
+
+/-- The effects of `remove_tx` after the lookup found `x` and before it removed `x`. -/
+def remLive : mvcc_txn.RemoveEffect → Bool
+  | .LoadCheckpointRead => true
+  | .LoadState => true
+  | .LoadHasWrites => true
+  | .InsertFinalized _ => true
+  | .TakeDepSet => true
+  | _ => false
+
+/-- The drain of `x` ended: its set is empty and it does not prepare. -/
+def Ended (s : Sys) (x : U64) : Prop :=
+  (s.cell x).depSet = [] ∧
+  ((∃ ts, (s.cell x).state = .Committed ts) ∨ (s.cell x).state = .Aborted ∨
+    (s.cell x).state = .Terminated)
+
 /-- What holds for the transaction `x` at the place `p`. -/
 def LocAt (s : Sys) (x : U64) : Pc → Prop
   | .init => s.cell x = Cell.empty ∧ s.fin x = none ∧ s.everAborted x = false
   | .idle => Running s x
-  | .lookup _ _ => Running s x
-  | .wait c _ => Running s x ∧ WaitOk s x c
+  | .depOn a => Running s x ∧ a ≠ x ∧ (s.cell a).state ≠ .Active
+  | .lookup a _ => Running s x ∧ a ≠ x ∧ (s.cell a).state ≠ .Active
+  | .wait c e => Running s x ∧ WaitOk s x c ∧ WaitPh c e
   | .ready => Running s x
-  | .drain c t pos e => s.fin x = none ∧ t.Nodup ∧ (∀ b ∈ t, s.pc b ≠ .init ∧ b ≠ x) ∧
+  | .drain c m e => s.fin x = none ∧ (memT m).Nodup ∧ (∀ b ∈ memT m, s.pc b ≠ .init ∧ b ≠ x) ∧
       (c.aborted = false → (∃ ts, (s.cell x).state = .Committed ts) ∧ s.everAborted x = false) ∧
-      DrainOk s x c t pos e
-  | .terminate => s.fin x = none ∧ PostAbort s x
-  | .finishing => True
-  | .remove c e => (c.phase = .LoadHasWrites → (s.cell x).state = .Committed c.commit_ts) ∧
+      DrainOk s x c m e
+  | .terminate => s.fin x = none ∧ PostAbort s x ∧ (s.cell x).depSet = []
+  | .finishing => Ended s x
+  | .remove c e => Ended s x ∧ c.phase = remPh e ∧ (remLive e = true → s.live x = true) ∧
+      (c.phase = .LoadHasWrites → (s.cell x).state = .Committed c.commit_ts) ∧
       ∀ ts, e = .InsertFinalized ts → (s.cell x).state = .Committed ts
   | .gone => True
+  | .panicked => False
 
 structure Inv (ids : List U64) (s : Sys) : Prop where
   loc : ∀ x, LocAt s x (s.pc x)
@@ -130,12 +177,13 @@ structure Inv (ids : List U64) (s : Sys) : Prop where
   counter : ∀ b, s.live b = true →
     (s.cell b).counter.val = ids.dedup.countP (fun a => decide (pending s a b))
 
-theorem pendTaken_sub (p : Pc) : ∀ b ∈ pendTaken p, ∃ c t pos e, p = .drain c t pos e ∧ b ∈ t := by
+theorem pendTaken_sub (p : Pc) : ∀ b ∈ pendTaken p, ∃ c m e, p = .drain c m e ∧ b ∈ memT m := by
   intro b hb
   cases p
-  case drain c t pos e =>
-    refine ⟨c, t, pos, e, rfl, ?_⟩
-    cases e <;> simp [pendTaken] at hb <;> first | exact hb | exact List.mem_of_mem_drop hb
+  case drain c m e =>
+    refine ⟨c, m, e, rfl, ?_⟩
+    cases m <;> cases e <;> simp [pendTaken, memT] at hb ⊢ <;>
+      first | exact hb | exact List.mem_of_mem_drop hb
   all_goals simp [pendTaken] at hb
 
 theorem pending_began {ids : List U64} {s : Sys} (h : Inv ids s) {a b : U64}
@@ -144,7 +192,7 @@ theorem pending_began {ids : List U64} {s : Sys} (h : Inv ids s) {a b : U64}
   · refine ⟨fun ha => ?_, h.dep a b hp⟩
     have := h.loc a; rw [ha] at this
     simp [this.1, Cell.empty] at hp
-  · obtain ⟨c, t, pos, e, he, hb⟩ := pendTaken_sub _ b hp
+  · obtain ⟨c, m, e, he, hb⟩ := pendTaken_sub _ b hp
     have := h.loc a; rw [he] at this
     exact ⟨by simp [he], (this.2.2.1 b hb)⟩
 
@@ -173,6 +221,7 @@ structure Frame (s s' : Sys) (x : U64) : Prop where
   committed : ∀ ts, (s.cell x).state = .Committed ts → (s'.cell x).state = .Committed ts
   abortNow : ∀ y, (s.cell y).abortNow = true → (s'.cell y).abortNow = true
   dead : s.pc x ≠ .init → s.live x = false → s'.live x = false
+  nact : (s.cell x).state ≠ .Active → (s'.cell x).state ≠ .Active
 
 namespace Frame
 
@@ -206,6 +255,11 @@ theorem allFlagged (t : List U64) (ht : ∀ b ∈ t, s.pc b ≠ .init)
     (hf : AllFlagged s t) : AllFlagged s' t :=
   fun b hb => F.flagged b (ht b hb) (hf b hb)
 
+theorem nact_all (y : U64) (hy : (s.cell y).state ≠ .Active) : (s'.cell y).state ≠ .Active := by
+  by_cases h : y = x
+  · subst h; exact F.nact hy
+  · rw [F.state y h]; exact hy
+
 theorem loc (y : U64) (hy : y ≠ x)
     (hd : (s'.cell y).depSet = (s.cell y).depSet ∨
       ((s.cell y).locked = false ∧ ∃ ts, (s.cell y).state = .Preparing ts))
@@ -221,47 +275,61 @@ theorem loc (y : U64) (hy : y ≠ x)
     simp only [Running, Open]; rw [hst, hab, hlv, hfn]; exact id
   have hopen : Open s y → Open s' y := by simp only [Open]; rw [hst, hab]; exact id
   have hpost : PostAbort s y → PostAbort s' y := by simp only [PostAbort]; rw [hst, hab]; exact id
-  have hdep : ((s.cell y).locked = true ∨ (∃ ts, (s.cell y).state = .Committed ts) ∨
-      (s.cell y).state = .Aborted) → (s'.cell y).depSet = (s.cell y).depSet := by
+  have hdep : ((s.cell y).locked = true ∨ ¬∃ ts, (s.cell y).state = .Preparing ts) →
+      (s'.cell y).depSet = (s.cell y).depSet := by
     intro h
     rcases hd with hd | ⟨hl0, ts, hts⟩
     · exact hd
-    · rcases h with h | ⟨_, h⟩ | h <;> simp_all
-  rcases hp : s.pc y with _ | _ | _ | ⟨c, e⟩ | _ | ⟨c, t, pos, e⟩ | _ | _ | _ | _
+    · rcases h with h | h
+      · simp [h] at hl0
+      · exact absurd ⟨ts, hts⟩ h
+  have hnp : ∀ st, (s.cell y).state = st → (∀ ts, st ≠ .Preparing ts) →
+      (s'.cell y).depSet = (s.cell y).depSet :=
+    fun st h hne => hdep (.inr fun ⟨ts, h'⟩ => hne ts (h.symm.trans h'))
+  have hend : Ended s y → Ended s' y := by
+    rintro ⟨h1, h2⟩
+    refine ⟨?_, by rw [hst]; exact h2⟩
+    rcases h2 with ⟨ts, h2⟩ | h2 | h2
+    all_goals (rw [hnp _ h2 (fun _ h => by cases h)]; exact h1)
+  rcases hp : s.pc y with _ | _ | a | ⟨a, fd⟩ | ⟨c, e⟩ | _ | ⟨c, m, e⟩ | _ | _ | ⟨c, e⟩ | _ | _
   all_goals (rw [hp] at hl)
   · have := F.init y hy hp
     simpa [LocAt, this, hfn, hab] using hl
   all_goals (simp only [LocAt] at hl ⊢)
   · exact hrun hl
-  · exact hrun hl
-  · refine ⟨hrun hl.1, fun hph a hr => ?_⟩
+  · exact ⟨hrun hl.1, hl.2.1, F.nact_all a hl.2.2⟩
+  · exact ⟨hrun hl.1, hl.2.1, F.nact_all a hl.2.2⟩
+  · refine ⟨hrun hl.1, fun hph a hr => ?_, hl.2.2⟩
     rw [hrg] at hr
-    exact (hl.2 hph a hr).imp (F.committed_ex a) (F.abortNow y)
+    exact (hl.2.1 hph a hr).imp (F.committed_ex a) (F.abortNow y)
   · exact hrun hl
   · obtain ⟨h1, h2, h3, h4, h5⟩ := hl
-    have hall : AllFlagged s t → AllFlagged s' t := F.allFlagged t (fun b hb => (h3 b hb).1)
     refine ⟨hfn.trans h1, h2, fun b hb => ⟨F.began_all b (h3 b hb).1, (h3 b hb).2⟩,
       fun ha => by rw [hst, hab]; exact h4 ha, ?_⟩
-    cases e <;> simp only [DrainOk] at h5 ⊢
-    · exact ⟨h5.1, h5.2.1, fun h => hopen (h5.2.2 h)⟩
-    · exact ⟨h5.1, h5.2.1, hlk.trans h5.2.2.1, fun h => hopen (h5.2.2.2 h)⟩
-    · obtain ⟨p1, p2, p3, p4, p5, p6, p7, p8, p9, p10⟩ := h5
-      exact ⟨p1, p2, p3, p4, p5, p6, hlk.trans p7, (hdep (.inl p7)).trans p8, hopen p9,
+    rcases m with _ | _ | ⟨t, pos, hh⟩ <;> cases e <;> simp only [DrainOk, WalkOk] at h5 ⊢
+    · exact ⟨h5.1, fun h => hopen (h5.2 h)⟩
+    · exact ⟨h5.1, hlk.trans h5.2.1, fun h => hopen (h5.2.2 h)⟩
+    all_goals have hall : AllFlagged s t → AllFlagged s' t := F.allFlagged t (fun b hb => (h3 b hb).1)
+    · obtain ⟨p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10⟩ := h5
+      exact ⟨p0, p1, p2, p3, p4, p5, p6, hlk.trans p7, (hdep (.inl p7)).trans p8, hopen p9,
         fun j b hj hb => F.flagged b (h3 b (List.mem_of_getElem? hb)).1 (p10 j b hj hb)⟩
-    · obtain ⟨p1, p2, p3, p4, p5, p6, p7⟩ := h5
-      exact ⟨p1, p2, p3, hlk.trans p4, (hdep (.inl p4)).trans p5, hopen p6, hall p7⟩
-    · obtain ⟨p1, p2, p3, p4, p5⟩ := h5
-      exact ⟨p1, p2, hlk.trans p3, (hdep (.inl p3)).trans p4,
+    · obtain ⟨p0, p1, p2, p3, p4, p5, p6, p7⟩ := h5
+      exact ⟨p0, p1, p2, p3, hlk.trans p4, (hdep (.inl p4)).trans p5, hopen p6, hall p7⟩
+    · obtain ⟨p0, p1, p2, p3, p4, p5⟩ := h5
+      exact ⟨p0, p1, p2, hlk.trans p3, (hdep (.inl p3)).trans p4,
         fun h => ⟨hpost (p5 h).1, hall (p5 h).2⟩⟩
     · obtain ⟨p1, p2, p3, p4, p5, p6⟩ := h5
-      exact ⟨p1, p2, p3, (hdep (.inr (.inr p5.1))).trans p4, hpost p5, hall p6⟩
+      exact ⟨p1, p2, p3, (hnp _ p5.1 (fun _ h => by cases h)).trans p4, hpost p5, hall p6⟩
     · obtain ⟨p1, p2, p3, p4, p5, p6, p7⟩ := h5
       refine ⟨p1, p2, p3, p4, p5, ?_, fun h => ⟨hpost (p7 h).1, hall (p7 h).2⟩⟩
       cases hc : c.aborted
-      · exact (hdep (.inr (.inl (h4 hc).1))).trans p6
-      · exact (hdep (.inr (.inr (p7 hc).1.1))).trans p6
-  · exact ⟨hfn.trans hl.1, hpost hl.2⟩
-  · exact ⟨fun h => hst.trans (hl.1 h), fun ts h => hst.trans (hl.2 ts h)⟩
+      · obtain ⟨ts, hts⟩ := (h4 hc).1
+        exact (hnp _ hts (fun _ h => by cases h)).trans p6
+      · exact (hnp _ (p7 hc).1.1 (fun _ h => by cases h)).trans p6
+  · exact ⟨hfn.trans hl.1, hpost hl.2.1, (hnp _ hl.2.1.1 (fun _ h => by cases h)).trans hl.2.2⟩
+  · exact hend hl
+  · exact ⟨hend hl.1, hl.2.1, fun h => hlv.trans (hl.2.2.1 h),
+      fun h => hst.trans (hl.2.2.2.1 h), fun ts h => hst.trans (hl.2.2.2.2 ts h)⟩
 
 end Frame
 
@@ -528,7 +596,8 @@ theorem pt_preparing {ids : List U64} {s : Sys} (h : Inv ids s) {a ts : U64}
     (hst : (s.cell a).state = .Preparing ts) (hlk : (s.cell a).locked = false) :
     pendTaken (s.pc a) = [] := by
   have hl := h.loc a
-  rcases hp : s.pc a with _ | _ | _ | _ | _ | ⟨c, t, pos, e⟩ | _ | _ | _ | _ <;> simp [pendTaken]
+  rcases hp : s.pc a with _ | _ | _ | _ | _ | _ | ⟨c, m, e⟩ | _ | _ | _ | _ | _
+  all_goals try (simp [pendTaken]; done)
   rw [hp] at hl
   obtain ⟨-, -, -, h4, h5⟩ := hl
   have hnc : ¬ ∃ ts, (s.cell a).state = .Committed ts := by simp [hst]
@@ -536,7 +605,8 @@ theorem pt_preparing {ids : List U64} {s : Sys} (h : Inv ids s) {a ts : U64}
     cases hc : c.aborted
     · exact absurd (h4 hc).1 hnc
     · rfl
-  cases e <;> simp only [DrainOk, PostAbort, hst, hlk, hc] at h5 <;> simp [pendTaken] <;> simp_all
+  rcases m with _ | _ | ⟨t, pos, hh⟩ <;> cases e <;>
+    simp only [DrainOk, WalkOk, PostAbort, hst, hlk, hc] at h5 <;> simp [pendTaken] <;> simp_all
 
 theorem inv_register_new {ids : List U64} {s : Sys} {x a : U64} {found : Bool} (h : Inv ids s)
     (hpc : s.pc x = .lookup a found) (hlk : (s.cell a).locked = false) (hxa : x ≠ a)
@@ -609,10 +679,11 @@ theorem inv_register_new {ids : List U64} {s : Sys} {x a : U64} {found : Bool} (
     · intro ts hts; rw [(hstS x).1]; exact hts
     · intro y hy; rw [(hstS y).2.2]; exact hy
     · intro _ hd; rw [hliveS]; exact hd
+    · intro hn; rw [(hstS x).1]; exact hn
   apply inv_gen h F
   · intro _; exact h.inIds x hx
   · rw [hpcS]; simp only [Function.update_self, LocAt, Running, Open]
-    rw [(hstS x).1, habS, hliveS, hfinS]; exact hl
+    rw [(hstS x).1, habS, hliveS, hfinS]; exact hl.1
   · intro y hy
     by_cases hya : y = a
     · subst hya; exact .inr ⟨hlk, tsa, hsta⟩
@@ -662,17 +733,17 @@ theorem inv_register {ids : List U64} {s s1 : Sys} {x a : U64} {found : Bool}
     {act : mvcc_txn.DepAction} (h : Inv ids s) (hpc : s.pc x = .lookup a found)
     (hlk : found = true → (s.cell a).locked = false)
     (hrd : mvcc_txn.register_dependency x a (depState s a found) = ok act)
-    (hap : applyDep s x a act = some s1) : Inv ids ((noteDep s1 x a act).setPc x .idle) := by
+    (hap : applyDep s x a found act = .go s1) : Inv ids ((noteDep s1 x a act).setPc x .idle) := by
   have hl := h.loc x; rw [hpc] at hl; simp only [LocAt, Running, Open] at hl
   have hx : s.pc x ≠ .init := by simp [hpc]
   have hpt : pendTaken Pc.idle = pendTaken (s.pc x) := by simp [hpc, pendTaken]
   cases act with
   | Impossible v => simp [applyDep] at hap
   | Resolved =>
-    simp only [applyDep, Option.some.injEq] at hap; subst hap
+    simp only [applyDep, Out.go.injEq] at hap; subst hap
     exact inv_move h .idle hx (by simp) hpt (by simp [noteDep, LocAt, Running, Open, hl])
   | CascadeAbort =>
-    simp only [applyDep, Option.some.injEq] at hap; subst hap
+    simp only [applyDep, Out.go.injEq] at hap; subst hap
     have F : Frame s ((noteDep (s.modCell x fun c => { c with abortNow := true }) x a
         .CascadeAbort).setPc x .idle) x := by
       constructor <;> intros <;> simp_all [noteDep, Function.update_apply] <;> split_ifs <;> simp_all
@@ -708,7 +779,8 @@ theorem inv_register {ids : List U64} {s s1 : Sys} {x a : U64} {found : Bool}
             simp_all [mvcc_txn.register_dependency, depState]
     obtain ⟨hxa, rfl, tsa, hsta⟩ := hreg
     by_cases hin : x ∈ (s.cell a).depSet
-    · simp only [applyDep, hin, if_true, Option.some.injEq] at hap; subst hap
+    · simp only [applyDep, hin, if_true, Bool.not_true, Bool.false_eq_true, if_false,
+        Out.go.injEq] at hap; subst hap
       have F : Frame s ((noteDep s x a .Register).setPc x .idle) x := by
         constructor <;> intros <;> simp_all [noteDep, Function.update_apply]
       apply inv_simple h F
@@ -726,32 +798,34 @@ theorem inv_register {ids : List U64} {s s1 : Sys} {x a : U64} {found : Bool}
       · intro a' hp; left; simpa [noteDep] using hp
       · intro hab; simp [noteDep, hl] at hab
       · intro st hst; simp [noteDep, hl] at hst
-    · simp only [applyDep, hin, if_false, Option.some.injEq] at hap; subst hap
+    · simp only [applyDep, hin, if_false, Bool.not_true, Bool.false_eq_true, Out.go.injEq] at hap
+      subst hap
       exact inv_register_new h hpc (hlk rfl) hxa tsa hsta hin
 
 theorem wait_cases {s : Sys} {x : U64} {c c' : mvcc_txn.WaitCore} {e : mvcc_txn.WaitEffect}
     {r : mvcc_txn.WaitStep} (hs : mvcc_txn.WaitCore.step c (waitInput s x e) = ok (r, c')) :
-    (∃ e', r = .Emit e' ∧ (c'.phase = .LoadAbortNowAgain → (s.cell x).counter.val = 0)) ∨
+    (∃ e', r = .Emit e' ∧ WaitPh c' e' ∧
+      (c'.phase = .LoadAbortNowAgain → (s.cell x).counter.val = 0)) ∨
     (r = .Done .Proceed ∧ c.phase = .LoadAbortNowAgain ∧ (s.cell x).abortNow = false) ∨
     r = .Done .Abort ∨ r = .Done .Yield := by
   rcases c with ⟨ph⟩
   cases ph <;> cases e <;>
     simp [mvcc_txn.WaitCore.step, waitInput, mvcc_txn.WaitCore.finish] at hs ⊢ <;>
     split_ifs at hs <;> (try simp only [ok.injEq, Prod.mk.injEq] at hs) <;>
-    (try obtain ⟨rfl, rfl⟩ := hs) <;> simp_all
+    (try obtain ⟨rfl, rfl⟩ := hs) <;> simp_all [WaitPh]
 
 theorem inv_wait {ids : List U64} {s : Sys} {x : U64} {c c' : mvcc_txn.WaitCore}
     {e : mvcc_txn.WaitEffect} {r : mvcc_txn.WaitStep} (h : Inv ids s)
     (hpc : s.pc x = .wait c e) (hs : mvcc_txn.WaitCore.step c (waitInput s x e) = ok (r, c')) :
     Inv ids (afterWait s x c' r) := by
   have hl := h.loc x; rw [hpc] at hl; simp only [LocAt] at hl
-  obtain ⟨hrun, hwo⟩ := hl
+  obtain ⟨hrun, hwo, -⟩ := hl
   have hrun' := hrun; simp only [Running, Open] at hrun'
   have hx : s.pc x ≠ .init := by simp [hpc]
-  rcases wait_cases hs with ⟨e', rfl, hc0⟩ | ⟨rfl, hph, hab0⟩ | rfl | rfl
+  rcases wait_cases hs with ⟨e', rfl, hwp, hc0⟩ | ⟨rfl, hph, hab0⟩ | rfl | rfl
   · apply inv_move h _ hx (by simp) (by simp [hpc, pendTaken])
     simp only [LocAt]
-    refine ⟨by simpa [Running, Open] using hrun, fun hph a hr => ?_⟩
+    refine ⟨by simpa [Running, Open] using hrun, fun hph a hr => ?_, hwp⟩
     simp only [setPc_regs, setPc_cell] at hr ⊢
     obtain ⟨_, hrr⟩ := h.regs x a hr
     rcases hrr with hp | hc | hf
@@ -794,27 +868,28 @@ theorem inv_wait {ids : List U64} {s : Sys} {x : U64} {c c' : mvcc_txn.WaitCore}
       (by simpa [LocAt, Running, Open] using hrun)) _
 
 theorem inv_commit {ids : List U64} {s : Sys} {x ts : U64} {c0 c : mvcc_txn.DrainCore}
-    {e : mvcc_txn.DrainEffect} (h : Inv ids s) (hpc : s.pc x = .ready)
+    {r : mvcc_txn.DrainStep} (h : Inv ids s) (hpc : s.pc x = .ready)
     (h0 : mvcc_txn.DrainCore.commit = ok c0)
-    (h1 : mvcc_txn.DrainCore.step c0 .Start = ok (.Emit e, c)) :
-    Inv ids ((storeState s x (.Committed ts)).setPc x (.drain c [] 0 e)) := by
+    (h1 : mvcc_txn.DrainCore.step c0 .Start = ok (r, c)) :
+    Inv ids ((storeState s x (.Committed ts)).setPc x (drainNext c .start r)) := by
   simp [mvcc_txn.DrainCore.commit] at h0; subst h0
-  have hthis : e = .LockDepSet ∧ c.phase = .LockDepSet ∧ c.aborted = false := by
+  have hthis : r = .Emit .LockDepSet ∧ c.phase = .LockDepSet ∧ c.aborted = false := by
     simp [mvcc_txn.DrainCore.step, mvcc_txn.DrainCore.emit_lock] at h1
     obtain ⟨rfl, rfl⟩ := h1; simp
   obtain ⟨rfl, hph, hab⟩ := hthis
+  show Inv ids ((storeState s x (.Committed ts)).setPc x (.drain c .start .LockDepSet))
   have hl := h.loc x; rw [hpc] at hl; simp only [LocAt, Running, Open] at hl
   have hx : s.pc x ≠ .init := by simp [hpc]
-  have F : Frame s ((storeState s x (.Committed ts)).setPc x (.drain c [] 0 .LockDepSet)) x := by
+  have F : Frame s ((storeState s x (.Committed ts)).setPc x (.drain c .start .LockDepSet)) x := by
     constructor <;> intros <;> simp_all [storeState, Function.update_apply] <;> split_ifs <;> simp_all
-  have hd : ∀ a, (((storeState s x (.Committed ts)).setPc x (.drain c [] 0 .LockDepSet)).cell
+  have hd : ∀ a, (((storeState s x (.Committed ts)).setPc x (.drain c .start .LockDepSet)).cell
       a).depSet = (s.cell a).depSet := by
     intro a; by_cases hax : a = x
     · subst hax; simp [storeState]
     · simp [storeState, hax]
   apply inv_simple h F
   · intro _; exact h.inIds x hx
-  · simp [storeState, LocAt, DrainOk, hl, hph, hab]
+  · simp [storeState, LocAt, DrainOk, memT, hl, hph, hab]
   · intro y _; exact hd y
   · exact .inl (hd x)
   · exact pending_eq hd (fun b => by
@@ -828,25 +903,30 @@ theorem inv_commit {ids : List U64} {s : Sys} {x ts : U64} {c0 c : mvcc_txn.Drai
   · intro hab; simp [storeState, hl] at hab
   · intro st hst; simp [storeState, hl] at hst
 
-theorem inv_rollback {ids : List U64} {s : Sys} {x : U64} {c0 c : mvcc_txn.DrainCore}
-    {e : mvcc_txn.DrainEffect} (h : Inv ids s) (hpc : s.pc x = .idle ∨ s.pc x = .ready)
-    (h0 : mvcc_txn.DrainCore.abort (s.cell x).state = ok c0)
-    (h1 : mvcc_txn.DrainCore.step c0 .Start = ok (.Emit e, c)) :
-    Inv ids (s.setPc x (.drain c [] 0 e)) := by
+theorem rollback_core {s : Sys} {x : U64} {c0 c : mvcc_txn.DrainCore} {r : mvcc_txn.DrainStep}
+    (hrun : Running s x) (h0 : mvcc_txn.DrainCore.abort (s.cell x).state = ok c0)
+    (h1 : mvcc_txn.DrainCore.step c0 .Start = ok (r, c)) :
+    r = .Emit .LockDepSet ∧ c.phase = .LockDepSet ∧ c.aborted = true := by
   simp [mvcc_txn.DrainCore.abort] at h0; subst h0
+  simp only [Running, Open] at hrun
+  rcases hrun.1.1 with hst | ⟨ts, hst⟩ <;>
+    simp [mvcc_txn.DrainCore.step, mvcc_txn.DrainCore.emit_lock, hst] at h1 <;>
+    (obtain ⟨rfl, rfl⟩ := h1; simp)
+
+theorem inv_rollback {ids : List U64} {s : Sys} {x : U64} {c0 c : mvcc_txn.DrainCore}
+    {r : mvcc_txn.DrainStep} (h : Inv ids s) (hpc : s.pc x = .idle ∨ s.pc x = .ready)
+    (h0 : mvcc_txn.DrainCore.abort (s.cell x).state = ok c0)
+    (h1 : mvcc_txn.DrainCore.step c0 .Start = ok (r, c)) :
+    Inv ids (s.setPc x (drainNext c .start r)) := by
   have hrun : Running s x := by
     rcases hpc with hpc | hpc <;> (have hl := h.loc x; rw [hpc] at hl; exact hl)
   have hx : s.pc x ≠ .init := by rcases hpc with hpc | hpc <;> simp [hpc]
-  have hthis : e = .LockDepSet ∧ c.phase = .LockDepSet ∧ c.aborted = true := by
-    cases hst : (s.cell x).state <;>
-      simp [mvcc_txn.DrainCore.step, mvcc_txn.DrainCore.emit_lock, hst] at h1 <;>
-      (obtain ⟨rfl, rfl⟩ := h1; simp)
-  obtain ⟨rfl, hph, hab⟩ := hthis
-  have hpt : pendTaken (Pc.drain c [] 0 .LockDepSet) = pendTaken (s.pc x) := by
+  obtain ⟨rfl, hph, hab⟩ := rollback_core hrun h0 h1
+  have hpt : pendTaken (Pc.drain c .start .LockDepSet) = pendTaken (s.pc x) := by
     rcases hpc with hpc | hpc <;> simp [hpc, pendTaken]
   apply inv_move h _ hx (by simp) hpt
   simp only [Running, Open] at hrun
-  simp [LocAt, DrainOk, Open, hph, hab, hrun]
+  simp [LocAt, DrainOk, memT, Open, hph, hab, hrun]
 
 theorem inv_terminate {ids : List U64} {s : Sys} {x : U64} (h : Inv ids s)
     (hpc : s.pc x = .terminate) : Inv ids ((storeState s x .Terminated).setPc x .finishing) := by
@@ -861,7 +941,7 @@ theorem inv_terminate {ids : List U64} {s : Sys} {x : U64} (h : Inv ids s)
     · simp [storeState, hax]
   apply inv_simple h F
   · intro _; exact h.inIds x hx
-  · simp [LocAt]
+  · simp [LocAt, Ended, storeState, hl]
   · intro y _; exact hd y
   · exact .inl (hd x)
   · exact pending_eq hd (fun b => by
@@ -876,14 +956,17 @@ theorem inv_terminate {ids : List U64} {s : Sys} {x : U64} (h : Inv ids s)
   · intro st hst; simp [storeState, hl] at hst
 
 theorem inv_removeStart {ids : List U64} {s : Sys} {x : U64} {c0 c : mvcc_txn.RemoveCore}
-    {e : mvcc_txn.RemoveEffect} (h : Inv ids s) (hpc : s.pc x = .finishing)
+    {r : mvcc_txn.RemoveStep} (h : Inv ids s) (hpc : s.pc x = .finishing)
     (h0 : mvcc_txn.RemoveCore.new = ok c0)
-    (h1 : mvcc_txn.RemoveCore.step c0 .Start = ok (.Emit e, c)) :
-    Inv ids (s.setPc x (.remove c e)) := by
+    (h1 : mvcc_txn.RemoveCore.step c0 .Start = ok (r, c)) :
+    Inv ids (s.setPc x (removeNext c r)) := by
   simp [mvcc_txn.RemoveCore.new] at h0; subst h0
   simp [mvcc_txn.RemoveCore.step, mvcc_txn.RemoveCore.emit] at h1
   obtain ⟨rfl, rfl⟩ := h1
-  exact inv_move h _ (by simp [hpc]) (by simp) (by simp [hpc, pendTaken]) (by simp [LocAt])
+  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt] at hl
+  exact inv_move h _ (by simp [hpc]) (by simp [removeNext]) (by simp [removeNext, hpc, pendTaken])
+    (by simp only [removeNext, LocAt]
+        exact ⟨by simpa [Ended] using hl, rfl, by simp [remLive], by simp, by simp⟩)
 
 theorem remove_core {c c' : mvcc_txn.RemoveCore} {inp : mvcc_txn.RemoveInput}
     {r : mvcc_txn.RemoveStep} (hs : mvcc_txn.RemoveCore.step c inp = ok (r, c'))
@@ -898,17 +981,19 @@ theorem remove_core {c c' : mvcc_txn.RemoveCore} {inp : mvcc_txn.RemoveInput}
     (try obtain ⟨rfl, rfl⟩ := hs) <;> (try exact absurd rfl (hr _)) <;> simp_all
 
 theorem inv_drain_lock {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.DrainCore}
-    {t t' l : List U64} {pos pos' : Nat} {n : Usize} {inp : mvcc_txn.DrainInput}
-    {r : mvcc_txn.DrainStep} {p : Pc} (h : Inv ids s) (hpc : s.pc x = .drain c t pos .LockDepSet)
-    (heff : drainEffect s x t pos l n .LockDepSet = some (s1, inp, t', pos'))
-    (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' t' pos' r = some p) :
+    {m m' : DrainMem} {l : List U64} {n : Usize} {inp : mvcc_txn.DrainInput}
+    {r : mvcc_txn.DrainStep} {p : Pc} (h : Inv ids s) (hpc : s.pc x = .drain c m .LockDepSet)
+    (heff : drainEffect s x c.aborted m l n .LockDepSet = .go (s1, inp, m'))
+    (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' m' r = p) :
     Inv ids ((noteAbort s1 x .LockDepSet).setPc x p) := by
-  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt, DrainOk] at hl
-  obtain ⟨hfin, hnd, ht, hcom, hph, rfl, hop⟩ := hl
+  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt] at hl
+  obtain ⟨hfin, hnd, ht, hcom, hok⟩ := hl
+  rcases m with _ | _ | ⟨t, pos, hh⟩ <;> simp only [DrainOk, WalkOk] at hok
+  obtain ⟨hph, hop⟩ := hok
   simp only [drainEffect] at heff
   split_ifs at heff with hlk
-  simp only [Option.some.injEq, Prod.mk.injEq] at heff
-  obtain ⟨rfl, rfl, rfl, rfl⟩ := heff
+  simp only [Out.go.injEq, Prod.mk.injEq] at heff
+  obtain ⟨rfl, rfl, rfl⟩ := heff
   rcases c with ⟨ph, ab, st, nn, ii⟩
   simp only at hph; subst hph
   simp [mvcc_txn.DrainCore.step] at hstep
@@ -916,18 +1001,18 @@ theorem inv_drain_lock {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.
   simp [drainNext] at hnext; subst hnext
   have hx : s.pc x ≠ .init := by simp [hpc]
   have F : Frame s ((noteAbort (s.modCell x fun c => { c with locked := true }) x .LockDepSet).setPc
-      x (.drain { phase := .TakeDependents, aborted := ab, state := st, n := nn, i := ii } [] pos
+      x (.drain { phase := .TakeDependents, aborted := ab, state := st, n := nn, i := ii } .locked
         .TakeDependents)) x := by
     constructor <;> intros <;> simp_all [noteAbort, Function.update_apply] <;> split_ifs <;> simp_all
   have hd : ∀ a, (((noteAbort (s.modCell x fun c => { c with locked := true }) x .LockDepSet).setPc
-      x (.drain { phase := .TakeDependents, aborted := ab, state := st, n := nn, i := ii } [] pos
+      x (.drain { phase := .TakeDependents, aborted := ab, state := st, n := nn, i := ii } .locked
         .TakeDependents)).cell a).depSet = (s.cell a).depSet := by
     intro a; by_cases hax : a = x
     · subst hax; simp [noteAbort]
     · simp [noteAbort, hax]
   apply inv_simple h F
   · intro _; exact h.inIds x hx
-  · simp only [noteAbort, setPc_pc, Function.update_self, LocAt, DrainOk, Open] at hop hcom ⊢
+  · simp only [noteAbort, setPc_pc, Function.update_self, LocAt, DrainOk, Open, memT] at hop hcom ⊢
     simp_all
   · intro y _; exact hd y
   · exact .inl (hd x)
@@ -944,22 +1029,27 @@ theorem inv_drain_lock {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.
 
 
 theorem inv_drain_take {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.DrainCore}
-    {t t' l : List U64} {pos pos' : Nat} {n : Usize} {inp : mvcc_txn.DrainInput}
+    {m m' : DrainMem} {l : List U64} {n : Usize} {inp : mvcc_txn.DrainInput}
     {r : mvcc_txn.DrainStep} {p : Pc} (h : Inv ids s)
-    (hpc : s.pc x = .drain c t pos .TakeDependents) (hperm : l.Perm (s.cell x).depSet)
+    (hpc : s.pc x = .drain c m .TakeDependents) (hperm : l.Perm (s.cell x).depSet)
     (hn : n.val = l.length)
-    (heff : drainEffect s x t pos l n .TakeDependents = some (s1, inp, t', pos'))
-    (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' t' pos' r = some p) :
+    (heff : drainEffect s x c.aborted m l n .TakeDependents = .go (s1, inp, m'))
+    (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' m' r = p) :
     Inv ids ((noteAbort s1 x .TakeDependents).setPc x p) := by
-  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt, DrainOk] at hl
-  obtain ⟨hfin, hnd, ht, hcom, hph, rfl, hlk, hop⟩ := hl
-  simp only [drainEffect, Option.some.injEq, Prod.mk.injEq] at heff
-  obtain ⟨rfl, rfl, rfl, rfl⟩ := heff
+  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt] at hl
+  obtain ⟨hfin, hnd, ht, hcom, hok⟩ := hl
+  rcases m with _ | _ | ⟨t, pos, hh⟩ <;> simp only [DrainOk, WalkOk] at hok
+  obtain ⟨hph, hlk, hop⟩ := hok
+  simp only [drainEffect] at heff
+  split_ifs at heff with hxl
+  simp only [Out.go.injEq, Prod.mk.injEq] at heff
+  obtain ⟨rfl, rfl, rfl⟩ := heff
   rcases c with ⟨ph, ab, st, nn, ii⟩
   simp only at hph; subst hph
   have hx : s.pc x ≠ .init := by simp [hpc]
   -- the next place is a drain of `l` at an effect whose pendTaken is `l`
-  have hcore : ∃ e', p = .drain c' l pos e' ∧ c'.aborted = ab ∧ c'.n = n ∧ c'.i = 0#usize ∧
+  have hcore : ∃ e', p = .drain c' (.walk l 0 true) e' ∧ c'.aborted = ab ∧ c'.n = n ∧
+      c'.i = 0#usize ∧
       ((e' = .SetAbortNow 0#usize ∧ c'.phase = .SetAbortNow ∧ ab = true ∧ 0 < n.val) ∨
        (e' = .StoreAborted ∧ c'.phase = .StoreAborted ∧ ab = true ∧ n.val = 0) ∨
        (e' = .UnlockDepSet ∧ c'.phase = .UnlockDepSet ∧ ab = false)) := by
@@ -972,7 +1062,7 @@ theorem inv_drain_take {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.
   obtain ⟨e', rfl, hab, hcn, hci, hcases⟩ := hcore
   have hlnd : l.Nodup := hperm.nodup_iff.mpr (h.nodup x)
   set s' := (noteAbort (s.modCell x fun c => { c with depSet := [] }) x .TakeDependents).setPc
-      x (.drain c' l pos e') with hs'
+      x (.drain c' (.walk l 0 true) e') with hs'
   have F : Frame s s' x := by
     constructor <;> intros <;> simp_all [noteAbort, Function.update_apply] <;> split_ifs <;> simp_all
   have hdy : ∀ y, y ≠ x → (s'.cell y).depSet = (s.cell y).depSet := by
@@ -983,7 +1073,7 @@ theorem inv_drain_take {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.
     intro y; by_cases hy : y = x
     · subst hy; simp [hs', noteAbort]
     · simp [hs', noteAbort, hy]
-  have hpt : pendTaken (Pc.drain c' l pos e') = l := by
+  have hpt : pendTaken (Pc.drain c' (.walk l 0 true) e') = l := by
     rcases hcases with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp [pendTaken]
   have hopen : Open s' x ↔ Open s x := by
     simp [Open, hs', noteAbort]
@@ -997,13 +1087,14 @@ theorem inv_drain_take {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.
     · have := hcom (hab ▸ ha); simpa [noteAbort] using this
     · have hlk' : (s'.cell x).locked = true := by rw [(hcx x).2.1]; exact hlk
       rcases hcases with ⟨rfl, h1, h2, h3⟩ | ⟨rfl, h1, h2, h3⟩ | ⟨rfl, h1, h2⟩ <;>
-        simp only [DrainOk] <;> rw [← hs']
-      · exact ⟨h1, hab.trans h2, hci.symm, by rw [hci, hcn]; simpa using h3, by simp,
+        dsimp only [DrainOk, WalkOk] <;> rw [← hs']
+      · exact ⟨rfl, h1, hab.trans h2, hci.symm, by rw [hci, hcn]; simpa using h3, by simp,
           by rw [hcn, hn], hlk', hdx, hopen.2 (hop h2), fun j b hj _ => by simp [hci] at hj⟩
       · have hl0 : l = [] := List.length_eq_zero_iff.mp (by omega)
-        exact ⟨h1, hab.trans h2, by rw [hcn, hn], hlk', hdx, hopen.2 (hop h2),
+        exact ⟨rfl, h1, hab.trans h2, by rw [hcn, hn], hlk', hdx, hopen.2 (hop h2),
           fun b hb => by simp [hl0] at hb⟩
-      · exact ⟨h1, by rw [hcn, hn], hlk', hdx, fun ha => absurd (hab.symm.trans ha) (by simp [h2])⟩
+      · exact ⟨rfl, h1, by rw [hcn, hn], hlk', hdx,
+          fun ha => absurd (hab.symm.trans ha) (by simp [h2])⟩
   · exact hdy
   · exact .inr hdx
   · intro a b
@@ -1023,16 +1114,18 @@ theorem inv_drain_take {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.
 
 
 theorem inv_drain_store {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.DrainCore}
-    {t t' l : List U64} {pos pos' : Nat} {n : Usize} {inp : mvcc_txn.DrainInput}
+    {m m' : DrainMem} {l : List U64} {n : Usize} {inp : mvcc_txn.DrainInput}
     {r : mvcc_txn.DrainStep} {p : Pc} (h : Inv ids s)
-    (hpc : s.pc x = .drain c t pos .StoreAborted)
-    (heff : drainEffect s x t pos l n .StoreAborted = some (s1, inp, t', pos'))
-    (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' t' pos' r = some p) :
+    (hpc : s.pc x = .drain c m .StoreAborted)
+    (heff : drainEffect s x c.aborted m l n .StoreAborted = .go (s1, inp, m'))
+    (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' m' r = p) :
     Inv ids ((noteAbort s1 x .StoreAborted).setPc x p) := by
-  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt, DrainOk] at hl
-  obtain ⟨hfin, hnd, ht, hcom, hph, hab, htl, hlk, hdx0, hop, hall⟩ := hl
-  simp only [drainEffect, Option.some.injEq, Prod.mk.injEq] at heff
-  obtain ⟨rfl, rfl, rfl, rfl⟩ := heff
+  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt] at hl
+  obtain ⟨hfin, hnd, ht, hcom, hok⟩ := hl
+  rcases m with _ | _ | ⟨t, pos, hh⟩ <;> simp only [DrainOk, WalkOk, memT] at hok hnd ht
+  obtain ⟨rfl, hph, hab, htl, hlk, hdx0, hop, hall⟩ := hok
+  simp only [drainEffect, Out.go.injEq, Prod.mk.injEq] at heff
+  obtain ⟨rfl, rfl, rfl⟩ := heff
   rcases c with ⟨ph, ab, st, nn, ii⟩
   simp only at hph hab htl; subst hph hab
   simp [mvcc_txn.DrainCore.step] at hstep
@@ -1041,8 +1134,8 @@ theorem inv_drain_store {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn
   have hx : s.pc x ≠ .init := by simp [hpc]
   simp only [Open] at hop
   set s' := (noteAbort (storeState s x .Aborted) x .StoreAborted).setPc x
-    (.drain { phase := .UnlockDepSet, aborted := true, state := st, n := nn, i := ii } t pos
-      .UnlockDepSet) with hs'
+    (.drain { phase := .UnlockDepSet, aborted := true, state := st, n := nn, i := ii }
+      (.walk t pos true) .UnlockDepSet) with hs'
   have F : Frame s s' x := by
     constructor <;> intros <;> simp_all [noteAbort, storeState, Function.update_apply] <;>
       split_ifs <;> simp_all
@@ -1052,13 +1145,13 @@ theorem inv_drain_store {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn
     · simp [hs', noteAbort, storeState, hax]
   have hpcb : ∀ b ∈ t, s'.pc b = s.pc b := by
     intro b hb; simp [hs', noteAbort, storeState, (ht b hb).2]
-  have hpx : s'.pc x = .drain { phase := .UnlockDepSet, aborted := true, state := st, n := nn, i := ii } t pos .UnlockDepSet := by simp [hs']
+  have hpx : s'.pc x = .drain { phase := .UnlockDepSet, aborted := true, state := st, n := nn, i := ii } (.walk t pos true) .UnlockDepSet := by simp [hs']
   apply inv_simple h F
   · intro _; exact h.inIds x hx
-  · rw [hpx]; dsimp only [LocAt, DrainOk]
+  · rw [hpx]; dsimp only [LocAt, DrainOk, WalkOk, memT]
     exact ⟨by simpa [hs', noteAbort, storeState] using hfin, hnd,
       fun b hb => ⟨by rw [hpcb b hb]; exact (ht b hb).1, (ht b hb).2⟩, fun h => by simp at h,
-      rfl, htl, by simpa [hs', noteAbort, storeState] using hlk, by rw [hd x]; exact hdx0,
+      rfl, rfl, htl, by simpa [hs', noteAbort, storeState] using hlk, by rw [hd x]; exact hdx0,
       fun _ => ⟨⟨by simp [hs', noteAbort, storeState], by simp [hs', noteAbort, storeState]⟩,
         F.allFlagged t (fun b hb => (ht b hb).1) hall⟩⟩
   · intro y _; exact hd y
@@ -1075,21 +1168,23 @@ theorem inv_drain_store {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn
   · intro st hst; simp [hs', noteAbort, storeState, hfin] at hst
 
 theorem inv_drain_unlock {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.DrainCore}
-    {t t' l : List U64} {pos pos' : Nat} {n : Usize} {inp : mvcc_txn.DrainInput}
+    {m m' : DrainMem} {l : List U64} {n : Usize} {inp : mvcc_txn.DrainInput}
     {r : mvcc_txn.DrainStep} {p : Pc} (h : Inv ids s)
-    (hpc : s.pc x = .drain c t pos .UnlockDepSet)
-    (heff : drainEffect s x t pos l n .UnlockDepSet = some (s1, inp, t', pos'))
-    (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' t' pos' r = some p) :
+    (hpc : s.pc x = .drain c m .UnlockDepSet)
+    (heff : drainEffect s x c.aborted m l n .UnlockDepSet = .go (s1, inp, m'))
+    (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' m' r = p) :
     Inv ids ((noteAbort s1 x .UnlockDepSet).setPc x p) := by
-  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt, DrainOk] at hl
-  obtain ⟨hfin, hnd, ht, hcom, hph, htl, hlk, hdx0, hpost⟩ := hl
-  simp only [drainEffect, Option.some.injEq, Prod.mk.injEq] at heff
-  obtain ⟨rfl, rfl, rfl, rfl⟩ := heff
+  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt] at hl
+  obtain ⟨hfin, hnd, ht, hcom, hok⟩ := hl
+  rcases m with _ | _ | ⟨t, pos, hh⟩ <;> simp only [DrainOk, WalkOk, memT] at hok hnd ht
+  obtain ⟨rfl, hph, htl, hlk, hdx0, hpost⟩ := hok
+  simp only [drainEffect, Out.go.injEq, Prod.mk.injEq, eq_self_iff_true, if_true] at heff
+  obtain ⟨rfl, rfl, rfl⟩ := heff
   rcases c with ⟨ph, ab, st, nn, ii⟩
   simp only at hph htl hcom hpost; subst hph
   have hx : s.pc x ≠ .init := by simp [hpc]
-  have hcore : (p = .drain { phase := .ReleaseCommitLock, aborted := ab, state := st, n := nn, i := ii } t pos .ReleaseCommitLock ∧ ab = true) ∨
-      (p = .drain { phase := .DecrementCounter, aborted := ab, state := st, n := nn, i := (0#usize) } t pos (.DecrementCounter (0#usize)) ∧ ab = false ∧ 0 < nn.val) ∨
+  have hcore : (p = .drain { phase := .ReleaseCommitLock, aborted := ab, state := st, n := nn, i := ii } (.walk t pos false) .ReleaseCommitLock ∧ ab = true) ∨
+      (p = .drain { phase := .DecrementCounter, aborted := ab, state := st, n := nn, i := (0#usize) } (.walk t pos false) (.DecrementCounter (0#usize)) ∧ ab = false ∧ 0 < nn.val) ∨
       (p = .finishing ∧ ab = false ∧ nn.val = 0) := by
     cases ab <;> simp [mvcc_txn.DrainCore.step, mvcc_txn.DrainCore.next_decrement] at hstep
     · split_ifs at hstep with hlt <;> simp only [ok.injEq, Prod.mk.injEq] at hstep <;>
@@ -1129,14 +1224,14 @@ theorem inv_drain_unlock {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_tx
   apply inv_simple h F
   · intro _; exact h.inIds x hx
   · rw [hpx]
-    rcases hcore with ⟨rfl, rfl⟩ | ⟨rfl, rfl, hn0⟩ | ⟨rfl, -, -⟩
-    · dsimp only [LocAt, DrainOk]
+    rcases hcore with ⟨rfl, rfl⟩ | ⟨rfl, rfl, hn0⟩ | ⟨rfl, rfl, -⟩
+    · dsimp only [LocAt, DrainOk, WalkOk, memT]
       exact ⟨hfin', hnd, ht', hcom', rfl, rfl, htl, by rw [hd x]; exact hdx0, (hpost' rfl).1,
         (hpost' rfl).2⟩
-    · dsimp only [LocAt, DrainOk]
+    · dsimp only [LocAt, DrainOk, WalkOk, memT]
       exact ⟨hfin', hnd, ht', hcom', rfl, rfl, by simpa using hn0, .inl (by simp), htl,
         by rw [hd x]; exact hdx0, fun h => by simp at h⟩
-    · trivial
+    · exact ⟨by rw [hd x]; exact hdx0, .inl (hcom' rfl).1⟩
   · intro y _; exact hd y
   · exact .inl (hd x)
   · exact pending_eq hd (fun a => by
@@ -1151,20 +1246,22 @@ theorem inv_drain_unlock {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_tx
   · intro st hst; rw [hcx]; exact h.fin x st (by simpa [hs'] using hst)
 
 theorem inv_drain_release {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.DrainCore}
-    {t t' l : List U64} {pos pos' : Nat} {n : Usize} {inp : mvcc_txn.DrainInput}
+    {m m' : DrainMem} {l : List U64} {n : Usize} {inp : mvcc_txn.DrainInput}
     {r : mvcc_txn.DrainStep} {p : Pc} (h : Inv ids s)
-    (hpc : s.pc x = .drain c t pos .ReleaseCommitLock)
-    (heff : drainEffect s x t pos l n .ReleaseCommitLock = some (s1, inp, t', pos'))
-    (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' t' pos' r = some p) :
+    (hpc : s.pc x = .drain c m .ReleaseCommitLock)
+    (heff : drainEffect s x c.aborted m l n .ReleaseCommitLock = .go (s1, inp, m'))
+    (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' m' r = p) :
     Inv ids ((noteAbort s1 x .ReleaseCommitLock).setPc x p) := by
-  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt, DrainOk] at hl
-  obtain ⟨hfin, hnd, ht, hcom, hph, hab, htl, hdx0, hpost, hall⟩ := hl
-  simp only [drainEffect, Option.some.injEq, Prod.mk.injEq] at heff
-  obtain ⟨rfl, rfl, rfl, rfl⟩ := heff
+  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt] at hl
+  obtain ⟨hfin, hnd, ht, hcom, hok⟩ := hl
+  rcases m with _ | _ | ⟨t, pos, hh⟩ <;> simp only [DrainOk, WalkOk, memT] at hok hnd ht
+  obtain ⟨hph, hab, htl, hdx0, hpost, hall⟩ := hok
+  simp only [drainEffect, Out.go.injEq, Prod.mk.injEq] at heff
+  obtain ⟨rfl, rfl, rfl⟩ := heff
   rcases c with ⟨ph, ab, st, nn, ii⟩
   simp only at hph hab htl; subst hph hab
   have hx : s.pc x ≠ .init := by simp [hpc]
-  have hcore : (p = .drain { phase := .DecrementCounter, aborted := true, state := st, n := nn, i := (0#usize) } t pos (.DecrementCounter (0#usize)) ∧ 0 < nn.val) ∨
+  have hcore : (p = .drain { phase := .DecrementCounter, aborted := true, state := st, n := nn, i := (0#usize) } (.walk t pos hh) (.DecrementCounter (0#usize)) ∧ 0 < nn.val) ∨
       (p = .terminate ∧ nn.val = 0) := by
     simp [mvcc_txn.DrainCore.step, mvcc_txn.DrainCore.next_decrement] at hstep
     split_ifs at hstep with hlt <;> simp only [ok.injEq, Prod.mk.injEq] at hstep <;>
@@ -1179,13 +1276,13 @@ theorem inv_drain_release {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_t
     · have : t = [] := List.length_eq_zero_iff.mp (by omega)
       subst this; simp [pendTaken]
   · rcases hcore with ⟨rfl, hn0⟩ | ⟨rfl, -⟩
-    · dsimp only [LocAt, DrainOk]
+    · dsimp only [LocAt, DrainOk, WalkOk, memT]
       exact ⟨by simpa using hfin, hnd, fun b hb => ⟨by simp [(ht b hb).2, (ht b hb).1], (ht b hb).2⟩,
         fun h => by simp at h, rfl, rfl, by simpa using hn0, .inl (by simp), htl, by simpa using hdx0,
         fun _ => ⟨by simpa [PostAbort] using hpost,
           fun b hb => by simpa [Flagged] using hall b hb⟩⟩
     · dsimp only [LocAt]
-      exact ⟨by simpa using hfin, by simpa [PostAbort] using hpost⟩
+      exact ⟨by simpa using hfin, by simpa [PostAbort] using hpost, by simpa using hdx0⟩
 
 theorem usize_add_cases (x : Usize) :
     (∃ z, x + 1#usize = ok z) ∨ ∃ e, x + 1#usize = fail e := by
@@ -1209,14 +1306,16 @@ theorem walk_eq {pos : Nat} {i : Usize} (h : i.val = 0 ∨ pos = i.val) : walk p
   simp only [walk]; split_ifs <;> omega
 
 theorem inv_drain_abortnow {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.DrainCore}
-    {t t' l : List U64} {pos pos' : Nat} {n idx : Usize} {inp : mvcc_txn.DrainInput}
+    {m m' : DrainMem} {l : List U64} {n idx : Usize} {inp : mvcc_txn.DrainInput}
     {r : mvcc_txn.DrainStep} {p : Pc} (h : Inv ids s)
-    (hpc : s.pc x = .drain c t pos (.SetAbortNow idx))
-    (heff : drainEffect s x t pos l n (.SetAbortNow idx) = some (s1, inp, t', pos'))
-    (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' t' pos' r = some p) :
+    (hpc : s.pc x = .drain c m (.SetAbortNow idx))
+    (heff : drainEffect s x c.aborted m l n (.SetAbortNow idx) = .go (s1, inp, m'))
+    (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' m' r = p) :
     Inv ids ((noteAbort s1 x (.SetAbortNow idx)).setPc x p) := by
-  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt, DrainOk] at hl
-  obtain ⟨hfin, hnd, ht, hcom, hph, hab, hidx, hlt, hpos, htl, hlk, hdx0, hop, hfl⟩ := hl
+  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt] at hl
+  obtain ⟨hfin, hnd, ht, hcom, hok⟩ := hl
+  rcases m with _ | _ | ⟨t, pos, hh⟩ <;> simp only [DrainOk, WalkOk, memT] at hok hnd ht
+  obtain ⟨rfl, hph, hab, hidx, hlt, hpos, htl, hlk, hdx0, hop, hfl⟩ := hok
   rcases c with ⟨ph, ab, st, nn, ii⟩
   simp only at hph hab hidx hlt htl hfl; subst hph hab hidx
   have hw := walk_eq hpos
@@ -1224,12 +1323,12 @@ theorem inv_drain_abortnow {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_
   have hbmem : b ∈ t := List.mem_of_getElem? hb
   have hbx : b ≠ x := (ht b hbmem).2
   have hbi : s.pc b ≠ .init := (ht b hbmem).1
-  simp only [drainEffect, hw, hb, Option.some.injEq, Prod.mk.injEq] at heff
-  obtain ⟨hs1, rfl, rfl, rfl⟩ := heff
+  simp only [drainEffect, hw, hb, Out.go.injEq, Prod.mk.injEq] at heff
+  obtain ⟨hs1, rfl, rfl⟩ := heff
   obtain ⟨hp1, hl1, hf1, ha1, hr1, hpr1, ho1, hy1, hn1⟩ := cell_upd _ _ _ _ hs1
   have hcore : ∃ i' : Usize, idx.val + 1 = i'.val ∧
-      ((p = .drain { phase := .SetAbortNow, aborted := true, state := st, n := nn, i := i' } t (idx.val + 1) (.SetAbortNow i') ∧ i'.val < nn.val) ∨
-       (p = .drain { phase := .StoreAborted, aborted := true, state := st, n := nn, i := i' } t (idx.val + 1) .StoreAborted ∧ nn.val = i'.val)) := by
+      ((p = .drain { phase := .SetAbortNow, aborted := true, state := st, n := nn, i := i' } (.walk t (idx.val + 1) true) (.SetAbortNow i') ∧ i'.val < nn.val) ∨
+       (p = .drain { phase := .StoreAborted, aborted := true, state := st, n := nn, i := i' } (.walk t (idx.val + 1) true) .StoreAborted ∧ nn.val = i'.val)) := by
     simp only [mvcc_txn.DrainCore.step] at hstep
     rcases usize_add_cases idx with ⟨i', hadd⟩ | ⟨e, hadd⟩
     · rw [hadd, bind_ok] at hstep
@@ -1274,7 +1373,8 @@ theorem inv_drain_abortnow {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_
     began := fun _ => by rcases hcases with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp [hs']
     committed := fun ts h => by simp [hs', (hd1 x).2.1, h]
     abortNow := fun y h => by simp [hs', (hd1 y).2.2.2.2 h]
-    dead := fun _ h => by simp [hs', hl1, h] }
+    dead := fun _ h => by simp [hs', hl1, h]
+    nact := fun hn => by simpa [hs', (hd1 x).2.1] using hn }
   have hpx : s'.pc x = p := by simp [hs']
   have hfl' : ∀ j b', j < i'.val → t[j]? = some b' → Flagged s' b' := by
     intro j b' hj hb'
@@ -1291,12 +1391,12 @@ theorem inv_drain_abortnow {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_
   · intro _; exact h.inIds x hx
   · rw [hpx]
     rcases hcases with ⟨rfl, hlt'⟩ | ⟨rfl, hn'⟩
-    · dsimp only [LocAt, DrainOk]
-      exact ⟨by simpa [hs', hf1] using hfin, hnd, hht, fun h => by simp at h, rfl, rfl, rfl,
+    · dsimp only [LocAt, DrainOk, WalkOk, memT]
+      exact ⟨by simpa [hs', hf1] using hfin, hnd, hht, fun h => by simp at h, rfl, rfl, rfl, rfl,
         hlt', .inr hi', htl, by simpa [hs', (hd1 x).2.2.1] using hlk,
         by simpa [hs', (hd1 x).1] using hdx0, hop', hfl'⟩
-    · dsimp only [LocAt, DrainOk]
-      refine ⟨by simpa [hs', hf1] using hfin, hnd, hht, fun h => by simp at h, rfl, rfl, htl,
+    · dsimp only [LocAt, DrainOk, WalkOk, memT]
+      refine ⟨by simpa [hs', hf1] using hfin, hnd, hht, fun h => by simp at h, rfl, rfl, rfl, htl,
         by simpa [hs', (hd1 x).2.2.1] using hlk, by simpa [hs', (hd1 x).1] using hdx0, hop',
         fun b' hb' => ?_⟩
       obtain ⟨j, hjb⟩ := List.mem_iff_getElem?.mp hb'
@@ -1328,14 +1428,16 @@ theorem drop_succ_mem {t : List U64} {i : Nat} {b : U64} (hnd : t.Nodup) (hb : t
     · exact h
 
 theorem inv_drain_decrement {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.DrainCore}
-    {t t' l : List U64} {pos pos' : Nat} {n idx : Usize} {inp : mvcc_txn.DrainInput}
+    {m m' : DrainMem} {l : List U64} {n idx : Usize} {inp : mvcc_txn.DrainInput}
     {r : mvcc_txn.DrainStep} {p : Pc} (h : Inv ids s)
-    (hpc : s.pc x = .drain c t pos (.DecrementCounter idx))
-    (heff : drainEffect s x t pos l n (.DecrementCounter idx) = some (s1, inp, t', pos'))
-    (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' t' pos' r = some p) :
+    (hpc : s.pc x = .drain c m (.DecrementCounter idx))
+    (heff : drainEffect s x c.aborted m l n (.DecrementCounter idx) = .go (s1, inp, m'))
+    (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' m' r = p) :
     Inv ids ((noteAbort s1 x (.DecrementCounter idx)).setPc x p) := by
-  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt, DrainOk] at hl
-  obtain ⟨hfin, hnd, ht, hcom, hph, hidx, hlt, hpos, htl, hdx0, hpost⟩ := hl
+  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt] at hl
+  obtain ⟨hfin, hnd, ht, hcom, hok⟩ := hl
+  rcases m with _ | _ | ⟨t, pos, hh⟩ <;> simp only [DrainOk, WalkOk, memT] at hok hnd ht
+  obtain ⟨hph, hidx, hlt, hpos, htl, hdx0, hpost⟩ := hok
   rcases c with ⟨ph, ab, st, nn, ii⟩
   simp only at hph hidx hlt htl hcom hpost; subst hph hidx
   have hw := walk_eq hpos
@@ -1343,11 +1445,11 @@ theorem inv_drain_decrement {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc
   have hbmem : b ∈ t := List.mem_of_getElem? hb
   have hbx : b ≠ x := (ht b hbmem).2
   have hbi : s.pc b ≠ .init := (ht b hbmem).1
-  simp only [drainEffect, hw, hb, Option.some.injEq, Prod.mk.injEq] at heff
-  obtain ⟨hs1, rfl, rfl, rfl⟩ := heff
+  simp only [drainEffect, hw, hb, Out.go.injEq, Prod.mk.injEq] at heff
+  obtain ⟨hs1, rfl, rfl⟩ := heff
   obtain ⟨hp1, hl1, hf1, ha1, hr1, hpr1, ho1, hy1, hn1⟩ := cell_upd _ _ _ _ hs1
   have hcore : ∃ i' : Usize, idx.val + 1 = i'.val ∧
-      ((p = .drain { phase := .DecrementCounter, aborted := ab, state := st, n := nn, i := i' } t (idx.val + 1) (.DecrementCounter i') ∧ i'.val < nn.val) ∨
+      ((p = .drain { phase := .DecrementCounter, aborted := ab, state := st, n := nn, i := i' } (.walk t (idx.val + 1) hh) (.DecrementCounter i') ∧ i'.val < nn.val) ∨
        (p = .terminate ∧ ab = true ∧ nn.val = i'.val) ∨
        (p = .finishing ∧ ab = false ∧ nn.val = i'.val)) := by
     simp only [mvcc_txn.DrainCore.step] at hstep
@@ -1392,7 +1494,8 @@ theorem inv_drain_decrement {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc
     began := fun _ => by simp [hs', hpi]
     committed := fun ts h => by simp [hs', (hd1 x).2.1, h]
     abortNow := fun y h => by simp [hs', (hd1 y).2.2.2, h]
-    dead := fun _ h => by simp [hs', hl1, h] }
+    dead := fun _ h => by simp [hs', hl1, h]
+    nact := fun hn => by simpa [hs', (hd1 x).2.1] using hn }
   have hpx : s'.pc x = p := by simp [hs']
   have hpend : ∀ a b', pending s' a b' ↔ pending s a b' ∧ ¬ (a = x ∧ b' = b) := by
     intro a b'
@@ -1417,14 +1520,14 @@ theorem inv_drain_decrement {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc
   apply inv_gen h F
   · intro _; exact h.inIds x hx
   · rw [hpx]
-    rcases hcases with ⟨rfl, hlt'⟩ | ⟨rfl, rfl, -⟩ | ⟨rfl, -, -⟩
-    · dsimp only [LocAt, DrainOk]
+    rcases hcases with ⟨rfl, hlt'⟩ | ⟨rfl, rfl, -⟩ | ⟨rfl, rfl, -⟩
+    · dsimp only [LocAt, DrainOk, WalkOk, memT]
       exact ⟨by simpa [hs', hf1] using hfin, hnd, hht,
         by rw [hcx, hax']; exact hcom, rfl, rfl, hlt', .inr hi', htl,
         by simpa [hs', (hd1 x).1] using hdx0, hpost'⟩
     · dsimp only [LocAt]
-      exact ⟨by simpa [hs', hf1] using hfin, (hpost' rfl).1⟩
-    · trivial
+      exact ⟨by simpa [hs', hf1] using hfin, (hpost' rfl).1, by simpa [hs', (hd1 x).1] using hdx0⟩
+    · exact ⟨by simpa [hs', (hd1 x).1] using hdx0, .inl (by rw [hcx]; exact (hcom rfl).1)⟩
   · intro y _; exact .inl (by simp [hs', (hd1 y).1])
   · intro a; simpa [hs', (hd1 a).1] using h.nodup a
   · intro a b' hb'; exact .inl (by simpa [hs', (hd1 a).1] using hb')
@@ -1463,11 +1566,11 @@ theorem inv_drain_decrement {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc
 
 
 theorem inv_drain {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.DrainCore}
-    {t t' l : List U64} {pos pos' : Nat} {e : mvcc_txn.DrainEffect} {n : Usize}
+    {m m' : DrainMem} {l : List U64} {e : mvcc_txn.DrainEffect} {n : Usize}
     {inp : mvcc_txn.DrainInput} {r : mvcc_txn.DrainStep} {p : Pc} (h : Inv ids s)
-    (hpc : s.pc x = .drain c t pos e) (hperm : l.Perm (s.cell x).depSet) (hn : n.val = l.length)
-    (heff : drainEffect s x t pos l n e = some (s1, inp, t', pos'))
-    (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' t' pos' r = some p) :
+    (hpc : s.pc x = .drain c m e) (hperm : l.Perm (s.cell x).depSet) (hn : n.val = l.length)
+    (heff : drainEffect s x c.aborted m l n e = .go (s1, inp, m'))
+    (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' m' r = p) :
     Inv ids ((noteAbort s1 x e).setPc x p) := by
   cases e <;> first
     | exact inv_drain_lock h hpc heff hstep hnext
@@ -1478,50 +1581,129 @@ theorem inv_drain {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.Drain
     | exact inv_drain_abortnow h hpc heff hstep hnext
     | exact inv_drain_decrement h hpc heff hstep hnext
 
-theorem inv_lookup {ids : List U64} {s : Sys} {x a : U64} (h : Inv ids s) (hpc : s.pc x = .idle) :
+theorem begin_dep {r : mvcc_visibility.Reader} {m : mvcc_visibility.Mark} {eu : Bool} {a : U64}
+    (h : mvcc_visibility.begin_visible r m eu = ok (.VisibleWithDependency a)) :
+    r.tx_id ≠ a ∧ ∃ ts, m = .Tx a (.Live (.Preparing ts)) := by
+  rcases m with _ | ts | ⟨id, ow⟩
+  · simp [mvcc_visibility.begin_visible] at h
+  · simp only [mvcc_visibility.begin_visible, mvcc_visibility.visible_after] at h
+    split_ifs at h <;> simp at h
+  · rcases ow with st | st | _ <;> (try cases st) <;>
+      simp only [mvcc_visibility.begin_visible, mvcc_visibility.visible_after] at h <;>
+      (try split_ifs at h) <;> simp_all
+
+theorem end_dep {r : mvcc_visibility.Reader} {m : mvcc_visibility.Mark} {a : U64}
+    (h : mvcc_visibility.end_visible r m = ok (.HiddenWithDependency a)) :
+    r.tx_id ≠ a ∧ ∃ ts, m = .Tx a (.Live (.Preparing ts)) := by
+  rcases m with _ | ts | ⟨id, ow⟩
+  · simp [mvcc_visibility.end_visible] at h
+  · simp only [mvcc_visibility.end_visible, mvcc_visibility.hidden_after] at h
+    split_ifs at h <;> simp at h
+  · rcases ow with st | st | _ <;> (try cases st) <;>
+      simp only [mvcc_visibility.end_visible, mvcc_visibility.hidden_after] at h <;>
+      (try split_ifs at h) <;> simp_all
+
+theorem mark_live {s : Sys} {f : Option Mvcc.Field} {a ts : U64}
+    (hm : Mvcc.markOf s.table f = .Tx a (.Live (.Preparing ts))) :
+    (s.cell a).state ≠ .Active := by
+  rcases f with _ | (c | id)
+  · simp [Mvcc.markOf] at hm
+  · simp [Mvcc.markOf] at hm
+  · simp only [Mvcc.markOf, Sys.table] at hm
+    by_cases hl : s.live id = true
+    · simp [hl] at hm
+      obtain ⟨rfl, hm⟩ := hm; rw [hm]; simp
+    · simp only [hl, Bool.false_eq_true, if_false] at hm
+      (repeat' split at hm) <;> simp_all
+
+/-- A dependency that a check finds is on another transaction that is not active. -/
+theorem spec_ok {ids : List U64} {s : Sys} (h : Inv ids s) {x a : U64} (hs : specDep s x a) :
+    a ≠ x ∧ (s.cell a).state ≠ .Active := by
+  obtain ⟨bt, ⟨f, eu, hv⟩ | ⟨f, hv⟩ | ⟨hax, ets, hst, -⟩⟩ := hs
+  · obtain ⟨hne, ts, hm⟩ := begin_dep hv
+    exact ⟨fun e => hne e.symm, mark_live hm⟩
+  · obtain ⟨hne, ts, hm⟩ := end_dep hv
+    exact ⟨fun e => hne e.symm, mark_live hm⟩
+  · refine ⟨hax, ?_⟩
+    simp only [Mvcc.stateOf, Sys.table] at hst
+    by_cases hl : s.live a = true
+    · simp only [hl, if_true, Option.some.injEq] at hst; rw [hst]; simp
+    · simp only [hl, Bool.false_eq_true, if_false] at hst
+      obtain ⟨-, ts, hts⟩ := h.fin a _ hst; cases hts
+
+theorem inv_speculate {ids : List U64} {s : Sys} {x a : U64} (h : Inv ids s) (hpc : s.pc x = .idle)
+    (hs : specDep s x a) : Inv ids (s.setPc x (.depOn a)) := by
+  have hl := h.loc x; rw [hpc] at hl
+  apply inv_move h _ (by simp [hpc]) (by simp) (by simp [hpc, pendTaken])
+  simp only [LocAt, Running, Open] at hl ⊢
+  exact ⟨by simpa using hl, spec_ok h hs⟩
+
+theorem inv_lookup {ids : List U64} {s : Sys} {x a : U64} (h : Inv ids s) (hpc : s.pc x = .depOn a) :
     Inv ids (s.setPc x (.lookup a (s.live a))) := by
   have hl := h.loc x; rw [hpc] at hl
   apply inv_move h _ (by simp [hpc]) (by simp) (by simp [hpc, pendTaken])
-  simpa [LocAt, Running, Open] using hl
+  simp only [LocAt, Running, Open] at hl ⊢
+  exact ⟨by simpa using hl.1, hl.2⟩
 
 theorem inv_waitStart {ids : List U64} {s : Sys} {x : U64} {c0 c : mvcc_txn.WaitCore}
-    {e : mvcc_txn.WaitEffect} (h : Inv ids s) (hpc : s.pc x = .idle)
-    (h0 : mvcc_txn.WaitCore.new = ok c0) (h1 : mvcc_txn.WaitCore.step c0 .Start = ok (.Emit e, c)) :
-    Inv ids (s.setPc x (.wait c e)) := by
+    {r : mvcc_txn.WaitStep} (h : Inv ids s) (hpc : s.pc x = .idle)
+    (h0 : mvcc_txn.WaitCore.new = ok c0) (h1 : mvcc_txn.WaitCore.step c0 .Start = ok (r, c)) :
+    Inv ids (afterWait s x c r) := by
   simp [mvcc_txn.WaitCore.new] at h0; subst h0
-  have hph : c.phase ≠ .LoadAbortNowAgain := by
-    simp [mvcc_txn.WaitCore.step] at h1
-    obtain ⟨-, rfl⟩ := h1
-    simp
+  simp [mvcc_txn.WaitCore.step] at h1
+  obtain ⟨rfl, rfl⟩ := h1
   have hl := h.loc x; rw [hpc] at hl
+  show Inv ids (s.setPc x (.wait _ _))
   apply inv_move h _ (by simp [hpc]) (by simp) (by simp [hpc, pendTaken])
-  simp only [LocAt, Running, Open, WaitOk] at hl ⊢
-  exact ⟨by simpa using hl, fun hh => absurd hh hph⟩
+  simp only [LocAt, Running, Open, WaitOk, WaitPh] at hl ⊢
+  exact ⟨by simpa using hl, fun hh => by simp at hh, by simp⟩
+
+theorem remove_core2 {c c' : mvcc_txn.RemoveCore} {e e' : mvcc_txn.RemoveEffect}
+    {inp : mvcc_txn.RemoveInput} (hph : c.phase = remPh e)
+    (hs : mvcc_txn.RemoveCore.step c inp = ok (.Emit e', c')) :
+    c'.phase = remPh e' ∧
+      (remLive e' = true → (e = .LookupTx ∧ inp = .Flag true) ∨ remLive e = true) := by
+  rcases c with ⟨ph, f, hc, ts⟩
+  simp only at hph; subst hph
+  cases e <;> cases inp <;>
+    simp [mvcc_txn.RemoveCore.step, mvcc_txn.RemoveCore.emit, mvcc_txn.RemoveCore.finish,
+      remPh] at hs ⊢ <;>
+    (repeat' split at hs) <;>
+    (try simp only [ok.injEq, Prod.mk.injEq, mvcc_txn.RemoveStep.Emit.injEq] at hs) <;>
+    (try obtain ⟨rfl, rfl⟩ := hs) <;> simp_all [remPh, remLive]
+
+theorem remove_imp {c c' : mvcc_txn.RemoveCore} {inp : mvcc_txn.RemoveInput}
+    {v : mvcc_txn.RemoveViolation}
+    (hs : mvcc_txn.RemoveCore.step c inp = ok (.Impossible v, c')) :
+    ∃ k, inp = .Taken k ∧ k ≠ 0#usize := by
+  rcases c with ⟨ph, f, hc, ts⟩
+  cases ph <;> cases inp <;>
+    simp [mvcc_txn.RemoveCore.step, mvcc_txn.RemoveCore.emit, mvcc_txn.RemoveCore.finish] at hs ⊢ <;>
+    (repeat' split at hs) <;> simp_all
 
 theorem remove_loc {s s1 : Sys} {x : U64} {c c' : mvcc_txn.RemoveCore}
-    {e : mvcc_txn.RemoveEffect} {b : Bool} {n : Usize} {inp : mvcc_txn.RemoveInput}
+    {e : mvcc_txn.RemoveEffect} {inp : mvcc_txn.RemoveInput}
     {r : mvcc_txn.RemoveStep} {p : Pc} (hl : LocAt s x (.remove c e))
-    (heff : removeEffect s x b n e = some (s1, inp))
-    (hs : mvcc_txn.RemoveCore.step c inp = ok (r, c')) (hnext : removeNext c' r = some p)
-    (hst : (s1.cell x).state = (s.cell x).state) :
-    LocAt (s1.setPc x p) x p ∧ p ≠ .init ∧ pendTaken p = [] := by
-  obtain ⟨hA, hB⟩ := hl
-  have hr : ∀ v, r ≠ .Impossible v := by rintro v rfl; simp [removeNext] at hnext
+    (hs : mvcc_txn.RemoveCore.step c inp = ok (r, c')) (hnext : removeNext c' r = p)
+    (hr : ∀ v, r ≠ .Impossible v)
+    (hst : (s1.cell x).state = (s.cell x).state) (hdep : (s1.cell x).depSet = (s.cell x).depSet)
+    (hliv : (e = .LookupTx ∧ inp = .Flag true) ∨ remLive e = true → s1.live x = true)
+    (hstate : ∀ st, inp = .State st → st = (s.cell x).state) :
+    LocAt (s1.setPc x p) x p := by
+  obtain ⟨⟨hd, hen⟩, hph, -, hA, hB⟩ := hl
   obtain ⟨k1, k2, -⟩ := remove_core hs hr
   cases r with
-  | Done => simp [removeNext] at hnext; subst hnext; simp [LocAt, pendTaken]
+  | Done => subst hnext; simp [removeNext, LocAt]
   | Impossible v => exact absurd rfl (hr v)
   | Emit e' =>
-    simp only [removeNext, Option.some.injEq] at hnext; subst hnext
-    refine ⟨⟨fun hph => ?_, fun ts he => ?_⟩, by simp, by simp [pendTaken]⟩
-    · have hi := k1 hph
-      simp only [setPc_cell, hst]
-      cases e <;> simp only [removeEffect] at heff <;> (try split_ifs at heff) <;>
-        simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at heff <;>
-        obtain ⟨-, rfl⟩ := heff <;> simp_all
+    obtain ⟨q1, q2⟩ := remove_core2 hph hs
+    simp only [removeNext] at hnext; subst hnext
+    refine ⟨⟨by simp [hdep, hd], by simpa [hst] using hen⟩, q1,
+      fun hh => by simpa using hliv (q2 hh), fun hph' => ?_, fun ts he => ?_⟩
+    · simp only [setPc_cell, hst]; exact (hstate _ (k1 hph')).symm
     · subst he
-      obtain ⟨hph, rfl⟩ := k2 ts rfl
-      simp only [setPc_cell, hst]; exact hA hph
+      obtain ⟨hph2, rfl⟩ := k2 ts rfl
+      simp only [setPc_cell, hst]; exact hA hph2
 
 theorem inv_remove_gen {ids : List U64} {s s1 : Sys} {x : U64} {p : Pc} (h : Inv ids s)
     (hx : s.pc x ≠ .init) (hpx : pendTaken (s.pc x) = []) (hp : p ≠ .init) (hpt : pendTaken p = [])
@@ -1550,57 +1732,238 @@ theorem inv_remove_gen {ids : List U64} {s s1 : Sys} {x : U64} {p : Pc} (h : Inv
 theorem inv_remove {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.RemoveCore}
     {e : mvcc_txn.RemoveEffect} {b : Bool} {n : Usize} {inp : mvcc_txn.RemoveInput}
     {r : mvcc_txn.RemoveStep} {p : Pc} (h : Inv ids s) (hpc : s.pc x = .remove c e)
-    (hn : n.val = (s.cell x).depSet.length) (heff : removeEffect s x b n e = some (s1, inp))
-    (hs : mvcc_txn.RemoveCore.step c inp = ok (r, c')) (hnext : removeNext c' r = some p) :
+    (hn : n.val = (s.cell x).depSet.length) (heff : removeEffect s x b n e = .go (s1, inp))
+    (hs : mvcc_txn.RemoveCore.step c inp = ok (r, c')) (hnext : removeNext c' r = p) :
     Inv ids (s1.setPc x p) := by
   have hl := h.loc x; rw [hpc] at hl
   have hx : s.pc x ≠ .init := by simp [hpc]
   have hpx : pendTaken (s.pc x) = [] := by simp [hpc, pendTaken]
-  have hr : ∀ v, r ≠ .Impossible v := by rintro v rfl; simp [removeNext] at hnext
-  have k3 := (remove_core hs hr).2.2
-  have hloc := remove_loc hl heff hs hnext
+  have hd0 : (s.cell x).depSet = [] := hl.1.1
+  have hlv : remLive e = true → s.live x = true := hl.2.2.1
+  have hn0 : n = 0#usize := by
+    have : n.val = 0 := by rw [hn, hd0]; rfl
+    exact UScalar.eq_of_val_eq (by simpa using this)
+  have hr : ∀ v, r ≠ .Impossible v := by
+    rintro v rfl
+    obtain ⟨k, rfl, hk⟩ := remove_imp hs
+    cases e <;> simp only [removeEffect] at heff <;> (try split_ifs at heff) <;>
+      simp only [Out.go.injEq, Prod.mk.injEq, reduceCtorEq, mvcc_txn.RemoveInput.Taken.injEq,
+        and_false] at heff
+    obtain ⟨-, rfl⟩ := heff; exact hk hn0
+  have hpp : p ≠ .init ∧ pendTaken p = [] := by
+    subst hnext; cases r <;> simp [removeNext, pendTaken]
   cases e <;> simp only [removeEffect] at heff <;> (try split_ifs at heff) <;>
-    simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at heff <;>
+    simp only [Out.go.injEq, Prod.mk.injEq, reduceCtorEq] at heff <;>
     obtain ⟨rfl, rfl⟩ := heff
   all_goals first
-    | (obtain ⟨hl', hp, hpt⟩ := hloc rfl
-       exact inv_remove_gen h hx hpx hp hpt rfl rfl rfl rfl rfl (fun _ _ => rfl) id (fun _ _ => rfl)
-        (fun st hst => h.fin x st hst) hl')
+    | (exact inv_remove_gen h hx hpx hpp.1 hpp.2 rfl rfl rfl rfl rfl (fun _ _ => rfl) id
+        (fun _ _ => rfl) (fun st hst => h.fin x st hst)
+        (remove_loc hl hs hnext hr rfl rfl
+          (fun hh => hh.elim (fun ⟨he, hi⟩ => by cases he <;> simpa using hi) hlv)
+          (fun st hi => by cases hi <;> rfl)))
     | (rename_i ts
-       obtain ⟨hl', hp, hpt⟩ := hloc rfl
-       exact inv_remove_gen h hx hpx hp hpt rfl rfl rfl rfl rfl (fun _ _ => rfl) id
+       exact inv_remove_gen h hx hpx hpp.1 hpp.2 rfl rfl rfl rfl rfl (fun _ _ => rfl) id
         (fun y hy => by simp [hy])
-        (fun st hst => by simp at hst; subst hst; exact ⟨hl.2 ts rfl, ts, rfl⟩) hl')
-    | (obtain ⟨hl', hp, hpt⟩ := hloc rfl
-       exact inv_remove_gen h hx hpx hp hpt rfl rfl rfl rfl rfl (fun y hy => by simp [hy])
-        (fun hh => by simp at hh) (fun _ _ => rfl) (fun st hst => h.fin x st hst) hl')
-    | (have hn0 := k3 n rfl; subst hn0
-       have hd : (s.cell x).depSet = [] := by simpa using hn.symm
-       have hs1 : s.modCell x (fun c => { c with depSet := [] }) = s := by
+        (fun st hst => by simp at hst; subst hst; exact ⟨hl.2.2.2.2 ts rfl, ts, rfl⟩)
+        (remove_loc hl hs hnext hr rfl rfl
+          (fun hh => hh.elim (fun ⟨he, _⟩ => by cases he) hlv)
+          (fun st hi => by cases hi)))
+    | (exact inv_remove_gen h hx hpx hpp.1 hpp.2 rfl rfl rfl rfl rfl (fun y hy => by simp [hy])
+        (fun hh => by simp at hh) (fun _ _ => rfl) (fun st hst => h.fin x st hst)
+        (remove_loc hl hs hnext hr rfl rfl
+          (fun hh => hh.elim (fun ⟨he, _⟩ => by cases he) (fun hh => by simp [remLive] at hh))
+          (fun st hi => by cases hi)))
+    | (have hs1 : s.modCell x (fun c => { c with depSet := [] }) = s := by
          have hc : { s.cell x with depSet := [] } = s.cell x := by
-           rw [← hd]
+           rw [← hd0]
          simp only [Sys.modCell, hc, Function.update_eq_self]
-       rw [hs1] at hloc ⊢
-       obtain ⟨hl', hp, hpt⟩ := hloc rfl
-       exact inv_remove_gen h hx hpx hp hpt rfl rfl rfl rfl rfl (fun _ _ => rfl) id (fun _ _ => rfl)
-        (fun st hst => h.fin x st hst) hl')
+       rw [hs1]
+       exact inv_remove_gen h hx hpx hpp.1 hpp.2 rfl rfl rfl rfl rfl (fun _ _ => rfl) id
+        (fun _ _ => rfl) (fun st hst => h.fin x st hst)
+        (remove_loc hl hs hnext hr rfl rfl
+          (fun hh => hh.elim (fun ⟨he, _⟩ => by cases he) hlv)
+          (fun st hi => by cases hi)))
+
+theorem ite_ok {α : Type} {p : Prop} [Decidable p] {a b : α} :
+    (if p then (ok a : Result α) else ok b) = ok (if p then a else b) := by
+  split_ifs <;> rfl
+
+theorem usize_add_ok {x n : Usize} (h : x.val < n.val) : ∃ z, x + 1#usize = ok z := by
+  rcases usize_add_cases x with hz | ⟨e, he⟩
+  · exact hz
+  · have := UScalar.add_equiv x 1#usize
+    rw [he] at this; simp at this; scalar_tac
+
+theorem reg_no_panic {ids : List U64} {s : Sys} {x a : U64} {found : Bool} (h : Inv ids s)
+    (hpc : s.pc x = .lookup a found)
+    (hor : Fails (mvcc_txn.register_dependency x a (depState s a found)) ∨
+      ∃ act, mvcc_txn.register_dependency x a (depState s a found) = ok act ∧
+        applyDep s x a found act = .panic) : False := by
+  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt] at hl
+  obtain ⟨-, hax, hna⟩ := hl
+  have hxa : x ≠ a := fun e => hax e.symm
+  clear h hpc
+  rcases hor with hf | ⟨act, hrd, hap⟩
+  · cases found <;> cases hst : (s.cell a).state <;>
+      simp_all [Fails, mvcc_txn.register_dependency, depState]
+  · cases found <;> cases hst : (s.cell a).state <;>
+      simp [mvcc_txn.register_dependency, depState, hxa, hst] at hrd <;> subst hrd <;>
+      simp only [applyDep] at hap <;> (try split_ifs at hap) <;> simp_all
+
+theorem wait_no_panic {s : Sys} {x : U64} {c : mvcc_txn.WaitCore} {e : mvcc_txn.WaitEffect}
+    (hwp : WaitPh c e) (hf : Fails (mvcc_txn.WaitCore.step c (waitInput s x e))) : False := by
+  rcases c with ⟨ph⟩
+  rcases hwp with ⟨h1, rfl⟩ | ⟨h1, rfl⟩ | ⟨h1, rfl⟩ <;> simp only at h1 <;> subst h1 <;>
+    simp [Fails, mvcc_txn.WaitCore.step, waitInput, mvcc_txn.WaitCore.finish, ite_ok] at hf
+
+theorem next_abort_ok (c : mvcc_txn.DrainCore) :
+    ∃ v, mvcc_txn.DrainCore.next_abort_now c = ok v := by
+  simp [mvcc_txn.DrainCore.next_abort_now, ite_ok]
+
+theorem drain_no_panic {ids : List U64} {s : Sys} {x : U64} {c : mvcc_txn.DrainCore}
+    {m : DrainMem} {l : List U64} {e : mvcc_txn.DrainEffect} {n : Usize} (h : Inv ids s)
+    (hpc : s.pc x = .drain c m e) (hperm : l.Perm (s.cell x).depSet)
+    (heff : drainEffect s x c.aborted m l n e = .panic) : False := by
+  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt] at hl
+  obtain ⟨-, -, -, -, hok⟩ := hl
+  have hget : ∀ (t : List U64) (pos : Nat) (idx : Usize), idx.val < t.length →
+      (idx.val = 0 ∨ pos = idx.val) → ∃ b, t[walk pos idx]? = some b := by
+    intro t pos idx hlt hw; rw [walk_eq hw]; exact ⟨_, List.getElem?_eq_getElem hlt⟩
+  rcases m with _ | _ | ⟨t, pos, hh⟩ <;> cases e <;> simp only [DrainOk, WalkOk] at hok <;>
+    simp only [drainEffect, reduceCtorEq] at heff
+  all_goals first
+    | (split_ifs at heff with hab
+       exact (h.dep x x (hperm.mem_iff.mp hab.2)).2 rfl)
+    | (obtain ⟨-, -, -, rfl, hlt, hw, hlen, -⟩ := hok
+       obtain ⟨b, hb⟩ := hget t pos _ (by omega) hw
+       rw [hb] at heff; simp at heff)
+    | (obtain ⟨-, rfl, hlt, hw, hlen, -⟩ := hok
+       obtain ⟨b, hb⟩ := hget t pos _ (by omega) hw
+       rw [hb] at heff; simp at heff)
+    | (split_ifs at heff)
+
+theorem drain_no_fail {ids : List U64} {s s1 : Sys} {x : U64} {c : mvcc_txn.DrainCore}
+    {m m' : DrainMem} {l : List U64} {e : mvcc_txn.DrainEffect} {n : Usize}
+    {inp : mvcc_txn.DrainInput} (h : Inv ids s) (hpc : s.pc x = .drain c m e)
+    (heff : drainEffect s x c.aborted m l n e = .go (s1, inp, m'))
+    (hf : Fails (mvcc_txn.DrainCore.step c inp)) : False := by
+  have hl := h.loc x; rw [hpc] at hl; simp only [LocAt] at hl
+  obtain ⟨-, -, -, -, hok⟩ := hl
+  rcases c with ⟨ph, ab, st, nn, ii⟩
+  cases e
+  case LockDepSet =>
+    rcases m with _ | _ | ⟨t, pos, hh⟩ <;> simp only [DrainOk, WalkOk] at hok
+    obtain ⟨rfl, -⟩ := hok
+    simp only [drainEffect] at heff; split_ifs at heff
+    simp only [Out.go.injEq, Prod.mk.injEq] at heff; obtain ⟨-, rfl, -⟩ := heff
+    simp [Fails, mvcc_txn.DrainCore.step] at hf
+  case TakeDependents =>
+    rcases m with _ | _ | ⟨t, pos, hh⟩ <;> simp only [DrainOk, WalkOk] at hok
+    obtain ⟨rfl, -⟩ := hok
+    simp only [drainEffect] at heff; split_ifs at heff
+    simp only [Out.go.injEq, Prod.mk.injEq] at heff; obtain ⟨-, rfl, -⟩ := heff
+    cases ab <;>
+      simp [Fails, mvcc_txn.DrainCore.step, mvcc_txn.DrainCore.next_abort_now, ite_ok] at hf
+  case SetAbortNow idx =>
+    rcases m with _ | _ | ⟨t, pos, hh⟩ <;> simp only [DrainOk, WalkOk] at hok
+    obtain ⟨-, rfl, -, -, hlt, -⟩ := hok
+    simp only [drainEffect] at heff; split at heff
+    · simp at heff
+    · simp only [Out.go.injEq, Prod.mk.injEq] at heff; obtain ⟨-, rfl, -⟩ := heff
+      obtain ⟨z, hz⟩ := usize_add_ok hlt
+      simp [Fails, mvcc_txn.DrainCore.step, hz, mvcc_txn.DrainCore.next_abort_now, ite_ok] at hf
+  case StoreAborted =>
+    rcases m with _ | _ | ⟨t, pos, hh⟩ <;> simp only [DrainOk, WalkOk] at hok
+    obtain ⟨-, rfl, -⟩ := hok
+    simp only [drainEffect] at heff
+    simp only [Out.go.injEq, Prod.mk.injEq] at heff; obtain ⟨-, rfl, -⟩ := heff
+    simp [Fails, mvcc_txn.DrainCore.step] at hf
+  case UnlockDepSet =>
+    rcases m with _ | _ | ⟨t, pos, hh⟩ <;> simp only [DrainOk, WalkOk] at hok
+    obtain ⟨-, rfl, -⟩ := hok
+    simp only [drainEffect] at heff
+    simp only [Out.go.injEq, Prod.mk.injEq] at heff; obtain ⟨-, rfl, -⟩ := heff
+    cases ab <;>
+      simp [Fails, mvcc_txn.DrainCore.step, mvcc_txn.DrainCore.next_decrement, ite_ok] at hf
+  case ReleaseCommitLock =>
+    rcases m with _ | _ | ⟨t, pos, hh⟩ <;> simp only [DrainOk, WalkOk] at hok
+    obtain ⟨rfl, -⟩ := hok
+    simp only [drainEffect] at heff
+    simp only [Out.go.injEq, Prod.mk.injEq] at heff; obtain ⟨-, rfl, -⟩ := heff
+    simp [Fails, mvcc_txn.DrainCore.step, mvcc_txn.DrainCore.next_decrement, ite_ok] at hf
+  case DecrementCounter idx =>
+    rcases m with _ | _ | ⟨t, pos, hh⟩ <;> simp only [DrainOk, WalkOk] at hok
+    obtain ⟨rfl, -, hlt, -⟩ := hok
+    simp only [drainEffect] at heff; split at heff
+    · simp at heff
+    · simp only [Out.go.injEq, Prod.mk.injEq] at heff; obtain ⟨-, rfl, -⟩ := heff
+      obtain ⟨z, hz⟩ := usize_add_ok hlt
+      simp [Fails, mvcc_txn.DrainCore.step, hz, mvcc_txn.DrainCore.next_decrement, ite_ok] at hf
+
+theorem remove_no_panic {ids : List U64} {s : Sys} {x : U64} {c : mvcc_txn.RemoveCore}
+    {e : mvcc_txn.RemoveEffect} {b : Bool} {n : Usize} (h : Inv ids s)
+    (hpc : s.pc x = .remove c e) (heff : removeEffect s x b n e = .panic) : False := by
+  have hl := h.loc x; rw [hpc] at hl
+  obtain ⟨-, -, hlv, -⟩ := hl
+  clear h hpc
+  cases e <;> simp only [removeEffect, reduceCtorEq] at heff <;> (try split_ifs at heff) <;>
+    simp_all [remLive]
+
+theorem remove_no_fail {ids : List U64} {s s1 : Sys} {x : U64} {c : mvcc_txn.RemoveCore}
+    {e : mvcc_txn.RemoveEffect} {b : Bool} {n : Usize} {inp : mvcc_txn.RemoveInput}
+    (h : Inv ids s) (hpc : s.pc x = .remove c e) (heff : removeEffect s x b n e = .go (s1, inp))
+    (hf : Fails (mvcc_txn.RemoveCore.step c inp)) : False := by
+  have hl := h.loc x; rw [hpc] at hl
+  obtain ⟨-, hph, -⟩ := hl
+  clear h hpc
+  rcases c with ⟨ph, f, hc, ts⟩
+  simp only at hph; subst hph
+  cases e <;> simp only [removeEffect] at heff <;> (try split_ifs at heff) <;>
+    simp only [Out.go.injEq, Prod.mk.injEq, reduceCtorEq] at heff <;> obtain ⟨-, rfl⟩ := heff <;>
+    (try cases b) <;> cases hst : (s.cell x).state <;>
+    simp [Fails, remPh, mvcc_txn.RemoveCore.step, mvcc_txn.RemoveCore.emit,
+      mvcc_txn.RemoveCore.finish, ite_ok, hst] at hf
 
 theorem inv_step {ids : List U64} {s s' : Sys} (h : Inv ids s) (hs : Step ids s s') :
     Inv ids s' := by
   cases hs with
   | begin x hx hi => exact inv_begin h hx hi
   | prepare x ts hi ha => exact inv_prepare h hi ha
+  | speculate x a hi hspec => exact inv_speculate h hi hspec
   | lookup x a hi => exact inv_lookup h hi
   | register _ x a found act hpc hlk hrd hap => exact inv_register h hpc hlk hrd hap
-  | waitStart x c0 c e hi _ h0 h1 => exact inv_waitStart h hi h0 h1
+  | registerPanic x a found hpc _ hor => exact (reg_no_panic h hpc hor).elim
+  | waitStart x c0 c r hi _ h0 h1 => exact inv_waitStart h hi h0 h1
+  | waitStartPanic x _ _ hf =>
+    simp [Fails, mvcc_txn.WaitCore.new, mvcc_txn.WaitCore.step] at hf
   | wait x c c' e r hpc hst => exact inv_wait h hpc hst
-  | commit x ts c0 c e hpc _ h0 h1 => exact inv_commit h hpc h0 h1
-  | rollback x c0 c e hpc h0 h1 => exact inv_rollback h hpc h0 h1
-  | drain _ x c c' t t' l pos pos' e n inp r p hpc hperm hn heff hst hnext =>
-    exact inv_drain h hpc hperm hn heff hst hnext
+  | waitPanic x c e hpc hf =>
+    have hl := h.loc x; rw [hpc] at hl
+    exact (wait_no_panic hl.2.2 hf).elim
+  | commit x ts c0 c r hpc _ h0 h1 => exact inv_commit h hpc h0 h1
+  | commitPanic x _ _ hf =>
+    simp [Fails, mvcc_txn.DrainCore.commit, mvcc_txn.DrainCore.step,
+      mvcc_txn.DrainCore.emit_lock] at hf
+  | rollback x c0 c r hpc h0 h1 => exact inv_rollback h hpc h0 h1
+  | rollbackPanic x hpc hf =>
+    have hrun : Running s x := by
+      rcases hpc with hpc | hpc <;> (have hl := h.loc x; rw [hpc] at hl; exact hl)
+    simp only [Running, Open] at hrun
+    rcases hrun.1.1 with hst | ⟨ts, hst⟩ <;>
+      simp [Fails, mvcc_txn.DrainCore.abort, mvcc_txn.DrainCore.step,
+        mvcc_txn.DrainCore.emit_lock, hst] at hf
+  | drain _ x c c' m m' l e n inp r hpc hperm hn heff hst =>
+    exact inv_drain h hpc hperm hn heff hst rfl
+  | drainPanic x c m l e n hpc hperm _ heff => exact (drain_no_panic h hpc hperm heff).elim
+  | drainFail _ x c m m' l e n inp hpc _ _ heff hf => exact (drain_no_fail h hpc heff hf).elim
   | terminate x hpc => exact inv_terminate h hpc
-  | removeStart x c0 c e hpc h0 h1 => exact inv_removeStart h hpc h0 h1
-  | remove _ x c c' e b n inp r p hpc hn heff hst hnext => exact inv_remove h hpc hn heff hst hnext
+  | removeStart x c0 c r hpc h0 h1 => exact inv_removeStart h hpc h0 h1
+  | removeStartPanic x _ hf =>
+    simp [Fails, mvcc_txn.RemoveCore.new, mvcc_txn.RemoveCore.step,
+      mvcc_txn.RemoveCore.emit] at hf
+  | remove _ x c c' e b n inp r hpc hn heff hst => exact inv_remove h hpc hn heff hst rfl
+  | removePanic x c e b n hpc _ heff => exact (remove_no_panic h hpc heff).elim
+  | removeFail _ x c e b n inp hpc _ heff hf => exact (remove_no_fail h hpc heff hf).elim
 
 theorem inv_reach {ids : List U64} {s : Sys} (h : Reach ids s) : Inv ids s := by
   induction h with
@@ -1622,8 +1985,12 @@ theorem proceed_only_after_dep_resolved_holds : MvccTxnProps.proceed_only_after_
 theorem finalized_cache_only_committed_holds : MvccTxnProps.finalized_cache_only_committed := by
   intro ids s x st hr hf; exact (inv_reach hr).fin x st hf
 
+theorem no_panic_holds : MvccTxnProps.no_panic := by
+  intro ids s x _ _ hr hp
+  have := (inv_reach hr).loc x; rw [hp] at this; exact this
+
 theorem counter_never_underflows_holds : MvccTxnProps.counter_never_underflows := by
-  intro ids s a b c t pos idx hnd _ hr
+  intro ids s a b c t pos hh idx hnd _ hr
   have h := inv_reach hr
   have hdd : ids.dedup = ids := List.dedup_eq_self.mpr hnd
   have hc : ∀ b, s.live b = true →
@@ -1679,43 +2046,45 @@ theorem nonvacuous_holds : MvccTxnProps.nonvacuous := by
   have r2 := reach_tail r1 (Step.begin _ 2#u64 (by simp) rfl)
   have r3 := reach_tail r2 (Step.prepare _ 1#u64 5#u64 rfl rfl)
   have r4 := reach_tail r3 (Step.prepare _ 2#u64 6#u64 rfl rfl)
-  have r5 := reach_tail r4 (Step.lookup _ 2#u64 1#u64 rfl)
-  have r6 := reach_tail r5 (Step.register _ _ 2#u64 1#u64 _ _ rfl (fun _ => rfl) rfl rfl)
+  have r5 := reach_tail r4 (Step.speculate _ 2#u64 1#u64 rfl
+    ⟨6#u64, .inr (.inr ⟨by decide, 5#u64, rfl, by decide⟩)⟩)
+  have r6 := reach_tail r5 (Step.lookup _ 2#u64 1#u64 rfl)
+  have r7 := reach_tail r6 (Step.register _ _ 2#u64 1#u64 _ _ rfl (fun _ => rfl) rfl rfl)
   refine ⟨?_, ?_⟩
-  · have r7 := reach_tail r6 (Step.waitStart _ 1#u64 _ _ _ rfl ⟨5#u64, rfl⟩ rfl rfl)
-    have r8 := reach_tail r7 (Step.wait _ 1#u64 _ _ _ _ rfl rfl)
+  · have r8 := reach_tail r7 (Step.waitStart _ 1#u64 _ _ _ rfl ⟨5#u64, rfl⟩ rfl rfl)
     have r9 := reach_tail r8 (Step.wait _ 1#u64 _ _ _ _ rfl rfl)
     have r10 := reach_tail r9 (Step.wait _ 1#u64 _ _ _ _ rfl rfl)
-    have r11 := reach_tail r10 (Step.commit _ 1#u64 7#u64 _ _ _ rfl ⟨5#u64, rfl⟩ rfl rfl)
-    have r12 := reach_tail r11 (Step.drain _ _ 1#u64 _ _ _ _ [2#u64] _ _ _ 1#usize _ _ _ rfl
-      (List.Perm.refl _) rfl rfl rfl rfl)
-    have r13 := reach_tail r12 (Step.drain _ _ 1#u64 _ _ _ _ [2#u64] _ _ _ 1#usize _ _ _ rfl
-      (List.Perm.refl _) rfl rfl rfl rfl)
-    have r14 := reach_tail r13 (Step.drain _ _ 1#u64 _ _ _ _ [] _ _ _ 0#usize _ _ _ rfl
-      (List.Perm.refl _) rfl rfl rfl rfl)
-    have r15 := reach_tail r14 (Step.drain _ _ 1#u64 _ _ _ _ [] _ _ _ 0#usize _ _ _ rfl
-      (List.Perm.refl _) rfl rfl (dec_last _ rfl rfl rfl) rfl)
-    have r16 := reach_tail r15 (Step.waitStart _ 2#u64 _ _ _ rfl ⟨6#u64, rfl⟩ rfl rfl)
-    have r17 := reach_tail r16 (Step.wait _ 2#u64 _ _ _ _ rfl rfl)
+    have r11 := reach_tail r10 (Step.wait _ 1#u64 _ _ _ _ rfl rfl)
+    have r12 := reach_tail r11 (Step.commit _ 1#u64 7#u64 _ _ _ rfl ⟨5#u64, rfl⟩ rfl rfl)
+    have r13 := reach_tail r12 (Step.drain _ _ 1#u64 _ _ _ _ [2#u64] _ 1#usize _ _ rfl
+      (List.Perm.refl _) rfl rfl rfl)
+    have r14 := reach_tail r13 (Step.drain _ _ 1#u64 _ _ _ _ [2#u64] _ 1#usize _ _ rfl
+      (List.Perm.refl _) rfl rfl rfl)
+    have r15 := reach_tail r14 (Step.drain _ _ 1#u64 _ _ _ _ [] _ 0#usize _ _ rfl
+      (List.Perm.refl _) rfl rfl rfl)
+    have r16 := reach_tail r15 (Step.drain _ _ 1#u64 _ _ _ _ [] _ 0#usize _ _ rfl
+      (List.Perm.refl _) rfl rfl (dec_last _ rfl rfl rfl))
+    have r17 := reach_tail r16 (Step.waitStart _ 2#u64 _ _ _ rfl ⟨6#u64, rfl⟩ rfl rfl)
     have r18 := reach_tail r17 (Step.wait _ 2#u64 _ _ _ _ rfl rfl)
     have r19 := reach_tail r18 (Step.wait _ 2#u64 _ _ _ _ rfl rfl)
-    refine ⟨_, r19, ?_, rfl, ?_, rfl⟩
+    have r20 := reach_tail r19 (Step.wait _ 2#u64 _ _ _ _ rfl rfl)
+    refine ⟨_, r20, ?_, rfl, ?_, rfl⟩
     · show Ev.registered 2#u64 1#u64 ∈
         [] ++ [Ev.registered 2#u64 1#u64] ++ [Ev.waited 1#u64 .Proceed] ++ [Ev.waited 2#u64 .Proceed]
       simp
     · exact List.mem_append_right _ (List.mem_singleton_self _)
-  · have r7 := reach_tail r6 (Step.rollback _ 1#u64 _ _ _ (.inl rfl) rfl rfl)
-    have r8 := reach_tail r7 (Step.drain _ _ 1#u64 _ _ _ _ [2#u64] _ _ _ 1#usize _ _ _ rfl
-      (List.Perm.refl _) rfl rfl rfl rfl)
-    have r9 := reach_tail r8 (Step.drain _ _ 1#u64 _ _ _ _ [2#u64] _ _ _ 1#usize _ _ _ rfl
-      (List.Perm.refl _) rfl rfl rfl rfl)
-    have r10 := reach_tail r9 (Step.drain _ _ 1#u64 _ _ _ _ [] _ _ _ 0#usize _ _ _ rfl
-      (List.Perm.refl _) rfl rfl (abort_last _ rfl rfl rfl) rfl)
-    have r11 := reach_tail r10 (Step.drain _ _ 1#u64 _ _ _ _ [] _ _ _ 0#usize _ _ _ rfl
-      (List.Perm.refl _) rfl rfl rfl rfl)
-    have r12 := reach_tail r11 (Step.waitStart _ 2#u64 _ _ _ rfl ⟨6#u64, rfl⟩ rfl rfl)
-    have r13 := reach_tail r12 (Step.wait _ 2#u64 _ _ _ _ rfl rfl)
-    refine ⟨_, r13, ?_, rfl, ?_⟩
+  · have r8 := reach_tail r7 (Step.rollback _ 1#u64 _ _ _ (.inl rfl) rfl rfl)
+    have r9 := reach_tail r8 (Step.drain _ _ 1#u64 _ _ _ _ [2#u64] _ 1#usize _ _ rfl
+      (List.Perm.refl _) rfl rfl rfl)
+    have r10 := reach_tail r9 (Step.drain _ _ 1#u64 _ _ _ _ [2#u64] _ 1#usize _ _ rfl
+      (List.Perm.refl _) rfl rfl rfl)
+    have r11 := reach_tail r10 (Step.drain _ _ 1#u64 _ _ _ _ [] _ 0#usize _ _ rfl
+      (List.Perm.refl _) rfl rfl (abort_last _ rfl rfl rfl))
+    have r12 := reach_tail r11 (Step.drain _ _ 1#u64 _ _ _ _ [] _ 0#usize _ _ rfl
+      (List.Perm.refl _) rfl rfl rfl)
+    have r13 := reach_tail r12 (Step.waitStart _ 2#u64 _ _ _ rfl ⟨6#u64, rfl⟩ rfl rfl)
+    have r14 := reach_tail r13 (Step.wait _ 2#u64 _ _ _ _ rfl rfl)
+    refine ⟨_, r14, ?_, rfl, ?_⟩
     · show Ev.registered 2#u64 1#u64 ∈
         [] ++ [Ev.registered 2#u64 1#u64] ++ [Ev.waited 2#u64 .Abort]
       simp

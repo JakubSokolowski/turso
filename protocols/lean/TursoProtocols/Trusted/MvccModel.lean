@@ -14,7 +14,7 @@ open turso_protocols
 namespace TursoProtocols.Mvcc
 
 /-- The begin or end field of a row version when it is set. -/
-@[rust "core/mvcc/database/mod.rs:1128-1133"]
+@[rust "core/mvcc/database/mod.rs:1129-1134"]
 inductive Field where
   | ts (t : U64)
   | tx (id : U64)
@@ -27,14 +27,14 @@ structure RowVersion where
 /-- The two maps of transaction states that the shell reads: the live
 transactions and the cache of finalized states. `core_tx_state` copies each
 state to the core without a change, so the tables hold core states. -/
-@[rust "core/mvcc/database/mod.rs:11541-11549"]
+@[rust "core/mvcc/database/mod.rs:11620-11628"]
 structure Table where
   live : U64 → Option mvcc_visibility.TxState
   fin : U64 → Option mvcc_visibility.TxState
 
 /-- The mark that the visibility checks give to the core: the state from the
 live map, else from the finalized cache, else `Gone`. -/
-leaf markOf (rust := "core/mvcc/database/mod.rs:11480-11499")
+leaf markOf (rust := "core/mvcc/database/mod.rs:11559-11578")
     (t : Table) : Option Field → mvcc_visibility.Mark
   | none => .Unset
   | some (.ts c) => .Ts c
@@ -48,7 +48,7 @@ leaf markOf (rust := "core/mvcc/database/mod.rs:11480-11499")
 /-- The mark that the write-write check gives to the core. `lookup_tx_state`
 takes the state from the live map, else from the finalized cache, and the
 shell gives both as `Live`. -/
-leaf wwMarkOf (rust := "core/mvcc/database/mod.rs:11111-11136" "core/mvcc/database/mod.rs:11419-11427")
+leaf wwMarkOf (rust := "core/mvcc/database/mod.rs:11176-11201" "core/mvcc/database/mod.rs:11498-11506")
     (t : Table) : Option Field → mvcc_visibility.Mark
   | none => .Unset
   | some (.ts c) => .Ts c
@@ -61,7 +61,7 @@ leaf wwMarkOf (rust := "core/mvcc/database/mod.rs:11111-11136" "core/mvcc/databa
 
 /-- The decision of `run_verdict`. An impossible verdict panics, so the shell
 reads nothing. -/
-leaf grants (rust := "core/mvcc/database/mod.rs:11502-11532") :
+leaf grants (rust := "core/mvcc/database/mod.rs:11581-11611") :
     mvcc_visibility.Verdict → Bool
   | .Visible => true
   | .VisibleWithDependency _ => true
@@ -70,14 +70,14 @@ leaf grants (rust := "core/mvcc/database/mod.rs:11502-11532") :
 /-- `is_visible_to`: the begin field lets the reader see the version, and then
 the end field lets it see the version. The shell checks the end field only
 after a visible begin field. -/
-leaf visibleTo (rust := "core/mvcc/database/mod.rs:11257-11265")
+leaf visibleTo (rust := "core/mvcc/database/mod.rs:11322-11330")
     (t : Table) (r : mvcc_visibility.Reader) (rv : RowVersion) : Prop :=
   (∃ v, mvcc_visibility.begin_visible r (markOf t rv.begin) rv.end.isNone = ok v ∧
     grants v = true) ∧
   (∃ v, mvcc_visibility.end_visible r (markOf t rv.end) = ok v ∧ grants v = true)
 
 /-- `is_write_write_conflict`: the decision of the core on the end field. -/
-leaf conflict (rust := "core/mvcc/database/mod.rs:11111-11136")
+leaf conflict (rust := "core/mvcc/database/mod.rs:11176-11201")
     (t : Table) (w : mvcc_visibility.Reader) (rv : RowVersion) : Result Bool :=
   mvcc_visibility.write_write_conflict w (wwMarkOf t rv.end)
 

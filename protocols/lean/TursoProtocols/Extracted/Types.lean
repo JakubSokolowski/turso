@@ -233,7 +233,7 @@ structure mvcc_txn.RemoveCore where
   commit_ts : Std.U64
 
 /-- [turso_protocols::mvcc_versions::Field]
-    Source: 'protocols/src/mvcc_versions.rs', lines 16:0-22:1
+    Source: 'protocols/src/mvcc_versions.rs', lines 17:0-23:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_versions.Field where
@@ -242,7 +242,7 @@ inductive mvcc_versions.Field where
 | Tx : Std.U64 → mvcc_versions.Field
 
 /-- [turso_protocols::mvcc_versions::Committer]
-    Source: 'protocols/src/mvcc_versions.rs', lines 35:0-39:1
+    Source: 'protocols/src/mvcc_versions.rs', lines 36:0-40:1
     Visibility: public -/
 structure mvcc_versions.Committer where
   tx_id : Std.U64
@@ -259,7 +259,7 @@ inductive mvcc_visibility.Violation where
 | LiveStateInFinalizedCache : mvcc_visibility.Violation
 
 /-- [turso_protocols::mvcc_versions::EndCheck]
-    Source: 'protocols/src/mvcc_versions.rs', lines 43:0-55:1
+    Source: 'protocols/src/mvcc_versions.rs', lines 44:0-56:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_versions.EndCheck where
@@ -288,7 +288,7 @@ inductive mvcc_visibility.Mark where
 | Tx : Std.U64 → mvcc_visibility.Owner → mvcc_visibility.Mark
 
 /-- [turso_protocols::mvcc_versions::BeginCheck]
-    Source: 'protocols/src/mvcc_versions.rs', lines 116:0-121:1
+    Source: 'protocols/src/mvcc_versions.rs', lines 117:0-122:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_versions.BeginCheck where
@@ -296,7 +296,7 @@ inductive mvcc_versions.BeginCheck where
 | Ok : mvcc_versions.BeginCheck
 
 /-- [turso_protocols::mvcc_versions::DeleteStep]
-    Source: 'protocols/src/mvcc_versions.rs', lines 164:0-172:1
+    Source: 'protocols/src/mvcc_versions.rs', lines 165:0-173:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_versions.DeleteStep where
@@ -305,7 +305,7 @@ inductive mvcc_versions.DeleteStep where
 | Next : mvcc_versions.DeleteStep
 
 /-- [turso_protocols::mvcc_versions::RollbackAction]
-    Source: 'protocols/src/mvcc_versions.rs', lines 197:0-205:1
+    Source: 'protocols/src/mvcc_versions.rs', lines 198:0-206:1
     Visibility: public -/
 structure mvcc_versions.RollbackAction where
   keep : Bool
@@ -313,7 +313,7 @@ structure mvcc_versions.RollbackAction where
   restores_rowid : Bool
 
 /-- [turso_protocols::mvcc_versions::InsertScan]
-    Source: 'protocols/src/mvcc_versions.rs', lines 241:0-248:1
+    Source: 'protocols/src/mvcc_versions.rs', lines 242:0-249:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_versions.InsertScan where

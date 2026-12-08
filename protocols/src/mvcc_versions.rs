@@ -1,7 +1,8 @@
 //! Decisions of the MVCC version store: the commit-time conflict check, the
 //! delete of a visible version, the rollback of a version, the rewrite of
-//! transaction IDs to a commit timestamp, and the insert position of a version
-//! in its chain.
+//! transaction IDs to a commit timestamp, the insert position of a version in
+//! its chain, garbage collection of versions, and the prune of the cache of
+//! final transaction states.
 //!
 //! The shell in `core/mvcc/database/mod.rs` holds the version chains and walks
 //! them. For each version, it gives the fields of the version to the core, and
@@ -277,6 +278,91 @@ pub fn insert_scan(existing_begin: u64, new_begin: u64, existing: Field, new: Fi
     }
 }
 
+/// Decides if garbage collection keeps one version of a chain. Returns false
+/// when the shell removes the version.
+///
+/// `lwm` is the low-water mark: the oldest timestamp that a reader can see.
+/// `ckpt_max` is the largest timestamp that the checkpoint wrote to the B-tree.
+/// `passive` is true for a passive checkpoint. `btree_resident` is true when
+/// the row was in the B-tree before MVCC. `materialized_for_readers` is true
+/// when the version is in the B-tree and no active reader reads below that
+/// frame. `has_current` is true when the chain has a version with a begin
+/// timestamp and no end field.
+#[allow(clippy::too_many_arguments)]
+pub fn gc_keep(
+    lwm: u64,
+    ckpt_max: u64,
+    passive: bool,
+    begin: Field,
+    end: Field,
+    btree_resident: bool,
+    materialized_for_readers: bool,
+    has_current: bool,
+) -> bool {
+    match end {
+        // Rule 1: a version with no begin field and no end field is aborted
+        // garbage.
+        Field::Unset => !matches!(begin, Field::Unset),
+        // Rule 2: no reader can see a version that a transaction deleted at
+        // or before the low-water mark.
+        Field::Ts(e) => {
+            if e > lwm {
+                true
+            } else if passive {
+                // Keep the version until its delete is in the B-tree and
+                // every reader can see it there.
+                !materialized_for_readers
+            } else {
+                // Keep the version until the checkpoint writes its delete.
+                // Keep a tombstone with no current successor. Keep a version
+                // that is in the B-tree: it is the only proof that the
+                // checkpoint must write a later delete (#7638).
+                let in_btree = btree_resident
+                    || match begin {
+                        Field::Ts(b) => b <= ckpt_max,
+                        Field::Unset | Field::Tx(_) => false,
+                    };
+                e > ckpt_max && (in_btree || !has_current)
+            }
+        }
+        Field::Tx(_) => true,
+    }
+}
+
+/// Decides if garbage collection removes the last version of a chain. The
+/// shell calls this only when the chain has one version after `gc_keep`.
+/// The arguments have the same meaning as in `gc_keep`.
+///
+/// The removal occurs only when no transaction is active (`lwm` is
+/// `u64::MAX`). A scan that reads the chain and the B-tree together can lose
+/// the row if the chain becomes empty during the scan, while the B-tree side
+/// already skipped the key.
+pub fn gc_drop_last(
+    lwm: u64,
+    ckpt_max: u64,
+    passive: bool,
+    begin: Field,
+    end: Field,
+    materialized_for_readers: bool,
+) -> bool {
+    match end {
+        Field::Unset => match begin {
+            Field::Ts(b) => {
+                lwm == u64::MAX && materialized_for_readers && (passive || b <= ckpt_max)
+            }
+            Field::Unset | Field::Tx(_) => false,
+        },
+        Field::Ts(_) | Field::Tx(_) => false,
+    }
+}
+
+/// Decides if the cache keeps the final state of a transaction. `referenced`
+/// is true when a version holds the ID of the transaction. `still_in_txs` is
+/// true when the transaction is still in the transaction map.
+pub fn prune_keep(referenced: bool, still_in_txs: bool) -> bool {
+    referenced || still_in_txs
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -503,5 +589,52 @@ mod tests {
             insert_scan(0, 0, Field::Unset, Field::Unset),
             InsertScan::InsertAfter
         );
+    }
+
+    #[test]
+    fn gc_keeps() {
+        use Field::{Ts, Tx, Unset};
+        // Rule 1: aborted garbage goes, a B-tree tombstone stays.
+        assert!(!gc_keep(10, 5, false, Unset, Unset, false, false, false));
+        assert!(gc_keep(10, 5, false, Ts(3), Unset, false, false, false));
+        assert!(gc_keep(10, 5, false, Unset, Ts(20), false, false, false));
+        // An end field above the low-water mark or not yet committed stays.
+        assert!(gc_keep(10, 5, true, Ts(3), Ts(11), false, true, true));
+        assert!(gc_keep(10, 5, true, Ts(3), Tx(4), false, true, true));
+        // Rule 2, passive: removed only when materialized for readers.
+        assert!(!gc_keep(10, 5, true, Ts(3), Ts(10), false, true, true));
+        assert!(gc_keep(10, 5, true, Ts(3), Ts(10), false, false, true));
+        // Rule 2, truncate: removed once the delete is checkpointed.
+        assert!(!gc_keep(10, 8, false, Ts(3), Ts(8), true, false, false));
+        // Not checkpointed, in the B-tree by begin or btree_resident: kept.
+        assert!(gc_keep(10, 5, false, Ts(3), Ts(8), false, false, true));
+        assert!(gc_keep(10, 5, false, Ts(7), Ts(8), true, false, true));
+        assert!(gc_keep(10, 5, false, Unset, Ts(8), true, false, true));
+        // Not checkpointed, not in the B-tree: kept only with no current.
+        assert!(!gc_keep(10, 5, false, Ts(7), Ts(8), false, false, true));
+        assert!(gc_keep(10, 5, false, Ts(7), Ts(8), false, false, false));
+        assert!(!gc_keep(10, 5, false, Tx(7), Ts(8), false, false, true));
+    }
+
+    #[test]
+    fn gc_drops_last() {
+        use Field::{Ts, Tx, Unset};
+        let idle = u64::MAX;
+        assert!(gc_drop_last(idle, 5, false, Ts(5), Unset, true));
+        assert!(gc_drop_last(idle, 5, true, Ts(9), Unset, true));
+        assert!(!gc_drop_last(idle, 5, false, Ts(9), Unset, true));
+        assert!(!gc_drop_last(10, 5, true, Ts(5), Unset, true));
+        assert!(!gc_drop_last(idle, 5, true, Ts(5), Unset, false));
+        assert!(!gc_drop_last(idle, 5, true, Tx(5), Unset, true));
+        assert!(!gc_drop_last(idle, 5, true, Unset, Ts(3), true));
+        assert!(!gc_drop_last(idle, 5, true, Ts(2), Ts(3), true));
+    }
+
+    #[test]
+    fn prune_keeps() {
+        assert!(!prune_keep(false, false));
+        assert!(prune_keep(true, false));
+        assert!(prune_keep(false, true));
+        assert!(prune_keep(true, true));
     }
 }

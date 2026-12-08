@@ -8843,8 +8843,11 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
             .iter()
             .filter_map(|entry| {
                 let tx_id = *entry.key();
-                let still_retiring = self.txs.contains_key(&tx_id);
-                (!referenced_tx_ids.contains(&tx_id) && !still_retiring).then_some(tx_id)
+                let keep = vers::prune_keep(
+                    referenced_tx_ids.contains(&tx_id),
+                    self.txs.contains_key(&tx_id),
+                );
+                (!keep).then_some(tx_id)
             })
             .collect();
 
@@ -8885,9 +8888,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
     ) -> usize {
         let before = versions.len();
 
-        // Rule 1: aborted garbage
-        versions.retain(|rv| !matches!((&rv.begin(), &rv.end()), (None, None)));
-
+        // has_current is computed before rule 1 removes aborted garbage. This
+        // does not change it: a version with no begin field is never current.
         let has_current = versions.iter().any(|rv| {
             matches!(rv.begin(), Some(TxTimestampOrID::Timestamp(_))) && rv.end().is_none()
         });
@@ -8898,42 +8900,32 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
             rv.materialized_at() != WalPos::ORIGIN && min_reader_mark >= rv.materialized_at()
         };
 
-        // Rule 2: superseded version (end=Timestamp(e)) no reader can see (e <= lwm).
-        versions.retain(|rv| match &rv.end() {
-            Some(TxTimestampOrID::Timestamp(e)) if *e <= lwm => {
-                if passive {
-                    // Keep until this delete is in the B-tree and reachable by every reader.
-                    !materialized_for_readers(rv)
-                } else {
-                    // Keep until the delete is checkpointed. Tombstones without a committed
-                    // current successor must survive, as must versions already in the B-tree
-                    // (btree_resident, or begin <= ckpt_max). Dropping the latter erases the
-                    // only evidence that a later delete must be written (#7638).
-                    let in_btree = rv.btree_resident
-                        || matches!(&rv.begin(), Some(TxTimestampOrID::Timestamp(b)) if *b <= ckpt_max);
-                    *e > ckpt_max && (in_btree || !has_current)
-                }
-            }
-            _ => true,
+        // Rules 1 and 2: aborted garbage, and superseded versions that no reader can see.
+        versions.retain(|rv| {
+            vers::gc_keep(
+                lwm,
+                ckpt_max,
+                passive,
+                core_field(rv.begin()),
+                core_field(rv.end()),
+                rv.btree_resident,
+                materialized_for_readers(rv),
+                has_current,
+            )
         });
 
         // Rule 3: drop the last current when the B-tree already has it.
-        // Idle-only for both Passive and Truncate: a dual-cursor scan can lose
-        // the row if the SkipMap empties mid-scan while the B-tree side has
-        // already skipped the key as shadowed. `lwm == MAX` is the proof that
-        // no snapshot (hence no dual-cursor) is open. Under load, Rule 2 still
-        // reclaims superseded history; last currents wait for quiescence.
-        if versions.len() == 1 {
-            if let (Some(TxTimestampOrID::Timestamp(b)), None) =
-                (&versions[0].begin(), &versions[0].end())
-            {
-                let stamped_for_readers = materialized_for_readers(&versions[0]);
-                let in_durable_bound = passive || *b <= ckpt_max;
-                let removable = lwm == u64::MAX && stamped_for_readers && in_durable_bound;
-                if removable {
-                    versions.clear();
-                }
-            }
+        if versions.len() == 1
+            && vers::gc_drop_last(
+                lwm,
+                ckpt_max,
+                passive,
+                core_field(versions[0].begin()),
+                core_field(versions[0].end()),
+                materialized_for_readers(&versions[0]),
+            )
+        {
+            versions.clear();
         }
 
         Self::shrink_version_chain_allocation(versions);

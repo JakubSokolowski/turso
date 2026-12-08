@@ -1,4 +1,4 @@
-import TursoProtocols.Proofs.Mvcc.SysFcw
+import TursoProtocols.Proofs.Mvcc.SysRead
 
 /-! # The proofs of the properties in `Trusted/MvccSysProps.lean` -/
 

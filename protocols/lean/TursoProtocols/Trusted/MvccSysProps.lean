@@ -10,11 +10,12 @@ isolation for the histories of one key. -/
 open Aeneas Aeneas.Std Result
 open turso_protocols TursoProtocols.MvccSys
 
-namespace TursoProtocols.MvccSysProps
-
 /-! ## Words of the properties
 
-These definitions are not models of Rust code. -/
+These definitions are not models of Rust code. They are outside the namespace
+of the properties, because `checkProps` accepts only `Prop` definitions there. -/
+
+namespace TursoProtocols.MvccSys
 
 /-- The timestamp at which the write in a field took effect: a timestamp, or
 the commit timestamp of the transaction that the field names. A field of a
@@ -52,6 +53,10 @@ def chainWellFormed (s : Sys) (c : List Ver) : Prop :=
     resolve s vi.begin = some bi → resolve s vj.begin = some bj →
     bi.val < lifeEnd s vi → bj.val < lifeEnd s vj →
     lifeEnd s vi ≤ bj.val ∨ lifeEnd s vj ≤ bi.val)
+
+end TursoProtocols.MvccSys
+
+namespace TursoProtocols.MvccSysProps
 
 /-! ## Properties -/
 

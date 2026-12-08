@@ -1,5 +1,6 @@
 import TursoProtocols.Proofs.Mvcc.Theorems
 import TursoProtocols.Proofs.Mvcc.TxnTheorems
+import TursoProtocols.Proofs.Mvcc.SysTheorems
 import TursoProtocols.CheckLib
 
 /-! # The check of the top theorems of the MVCC visibility model
@@ -10,4 +11,5 @@ checks are. -/
 
 run_cmd TursoProtocols.Check.checkProps `TursoProtocols.MvccProps
 run_cmd TursoProtocols.Check.checkProps `TursoProtocols.MvccTxnProps
+run_cmd TursoProtocols.Check.checkProps `TursoProtocols.MvccSysProps
 run_cmd TursoProtocols.Check.checkCites

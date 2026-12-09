@@ -1,6 +1,7 @@
 import TursoProtocols.Proofs.Mvcc.Theorems
 import TursoProtocols.Proofs.Mvcc.TxnTheorems
 import TursoProtocols.Proofs.Mvcc.SysTheorems
+import TursoProtocols.Proofs.Mvcc.SysNoPanicScan
 import TursoProtocols.CheckLib
 
 /-! # The check of the top theorems of the MVCC visibility model

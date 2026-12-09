@@ -46,6 +46,30 @@ def core.option.Option.Insts.CoreCmpPartialEqOption {T : Type _}
   eq := core.option.Option.Insts.CoreCmpPartialEqOption.eq cmpPartialEqInst
 }
 
+/-- [turso_protocols::mvcc_durability::checkpoint_snapshot_ts]:
+    Source: 'protocols/src/mvcc_durability.rs', lines 19:0-26:1
+    Visibility: public -/
+def mvcc_durability.checkpoint_snapshot_ts
+  (last_committed : Std.U64) (inflight_floor : Std.U64) : Result Std.U64 := do
+  let below_floor ← lift (core.num.U64.saturating_sub inflight_floor 1#u64)
+  if last_committed < below_floor
+  then ok last_committed
+  else ok below_floor
+
+/-- [turso_protocols::mvcc_durability::replay_frame]:
+    Source: 'protocols/src/mvcc_durability.rs', lines 31:0-33:1
+    Visibility: public -/
+def mvcc_durability.replay_frame
+  (commit_ts : Std.U64) (replay_cutoff_ts : Std.U64) : Result Bool := do
+  ok (commit_ts > replay_cutoff_ts)
+
+/-- [turso_protocols::mvcc_durability::log_truncate_ok]:
+    Source: 'protocols/src/mvcc_durability.rs', lines 38:0-40:1
+    Visibility: public -/
+def mvcc_durability.log_truncate_ok
+  (max_appended_commit_ts : Std.U64) (boundary : Std.U64) : Result Bool := do
+  ok (max_appended_commit_ts <= boundary)
+
 /-- [turso_protocols::mvcc_exclusive::NO_EXCLUSIVE_TX]
     Source: 'protocols/src/mvcc_exclusive.rs', lines 16:0-16:35
     Visibility: public -/

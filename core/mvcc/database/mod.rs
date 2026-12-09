@@ -70,7 +70,7 @@ use tracing::Level;
 use turso_macros::spec;
 use turso_protocols::mvcc_versions as vers;
 use turso_protocols::mvcc_visibility as vis;
-use turso_protocols::{mvcc_exclusive as excl, mvcc_txn as txn};
+use turso_protocols::{mvcc_durability as dur, mvcc_exclusive as excl, mvcc_txn as txn};
 
 pub mod checkpoint;
 #[cfg(not(nightly))]
@@ -7628,6 +7628,18 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
         self.shadow.lock().on_commit(tx.tx_id, end_ts, rows, &deps);
     }
 
+    /// Gives the snapshot of a checkpoint to the shadow checker.
+    #[cfg(debug_assertions)]
+    fn shadow_on_checkpoint_snapshot(&self, snapshot_ts: u64) {
+        self.shadow
+            .lock()
+            .on_checkpoint_snapshot(snapshot_ts, |tx_id| {
+                self.txs.get(&tx_id).is_some_and(|tx| {
+                    matches!(tx.value().state.load(), TransactionState::Preparing(_))
+                })
+            });
+    }
+
     /// Raises `last_committed_tx_ts` to `end_ts` and publishes the transaction's
     /// header as the global header, unless a newer commit already did.
     fn publish_committed_tx(&self, tx: &Transaction<A>, end_ts: u64) {
@@ -8241,7 +8253,7 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                 })
                 .min()
                 .unwrap_or(u64::MAX);
-            snapshot_ts = last_committed.min(inflight_floor.saturating_sub(1));
+            snapshot_ts = dur::checkpoint_snapshot_ts(last_committed, inflight_floor);
         });
         snapshot_ts
     }
@@ -10085,7 +10097,10 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
         captures: [
             ctx.max_commit_ts_seen.max(frame.first().map_or(0, ParsedOp::commit_ts))
                 as expected_max_commit_ts,
-            frame.first().is_some_and(|op| op.commit_ts() > ctx.replay_cutoff_ts) as replayed,
+            frame
+                .first()
+                .is_some_and(|op| dur::replay_frame(op.commit_ts(), ctx.replay_cutoff_ts))
+                as replayed,
             frame
                 .iter()
                 .filter_map(|op| match op {
@@ -10172,7 +10187,7 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                     .expect("next_frame should not return an empty frame"),
             );
             max_commit_ts_seen = max_commit_ts_seen.max(frame_commit_ts);
-            if frame_commit_ts <= replay_cutoff_ts {
+            if !dur::replay_frame(frame_commit_ts, replay_cutoff_ts) {
                 break 'frame;
             }
 
@@ -10401,7 +10416,7 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                             btree_resident,
                         } => {
                             max_commit_ts_seen = max_commit_ts_seen.max(commit_ts);
-                            if commit_ts <= replay_cutoff_ts {
+                            if !dur::replay_frame(commit_ts, replay_cutoff_ts) {
                                 continue;
                             }
                             let is_schema_row = rowid.table_id == SQLITE_SCHEMA_MVCC_TABLE_ID;
@@ -10503,7 +10518,7 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                             rowid, commit_ts, ..
                         } => {
                             max_commit_ts_seen = max_commit_ts_seen.max(commit_ts);
-                            if commit_ts <= replay_cutoff_ts {
+                            if !dur::replay_frame(commit_ts, replay_cutoff_ts) {
                                 continue;
                             }
                             if self.table_id_to_rootpage.get(&rowid.table_id).is_none() {
@@ -10607,7 +10622,7 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                             btree_resident,
                         } => {
                             max_commit_ts_seen = max_commit_ts_seen.max(commit_ts);
-                            if commit_ts <= replay_cutoff_ts {
+                            if !dur::replay_frame(commit_ts, replay_cutoff_ts) {
                                 continue;
                             }
                             let version_id = self.get_version_id();
@@ -10633,7 +10648,7 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                             ..
                         } => {
                             max_commit_ts_seen = max_commit_ts_seen.max(commit_ts);
-                            if commit_ts <= replay_cutoff_ts {
+                            if !dur::replay_frame(commit_ts, replay_cutoff_ts) {
                                 continue;
                             }
                             let RowKey::Record(sortable_key) = rowid.row_id.clone() else {
@@ -10674,7 +10689,7 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                         }
                         StreamingResult::UpdateHeader { header, commit_ts } => {
                             max_commit_ts_seen = max_commit_ts_seen.max(commit_ts);
-                            if commit_ts <= replay_cutoff_ts {
+                            if !dur::replay_frame(commit_ts, replay_cutoff_ts) {
                                 continue;
                             }
                             // Recovery applies only post-boundary header ops; the same value is later

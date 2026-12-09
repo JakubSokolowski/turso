@@ -4707,6 +4707,65 @@ fn test_writer_commit_while_exclusive_tx_held_keeps_exclusive_serial() {
 /// Two commits that write the logical log do not hold `pager_commit_lock` at
 /// the same time. The shadow checker panics with `commit_lock_single_holder`
 /// when a second commit takes the lock while the first holds it.
+/// A passive checkpoint samples its snapshot while tx1 is `Preparing` and tx2,
+/// with a larger end timestamp, already committed. The shadow checker fails if
+/// the snapshot is not below the end timestamp of tx1.
+#[test]
+fn test_checkpoint_snapshot_is_below_a_preparing_commit() {
+    let db = MvccTestDbNoConn::new_passive();
+    let mvcc_store = db.get_mvcc_store();
+    mvcc_store.set_group_commit_enabled(false);
+    let table_id: MVTableId = (-2).into();
+
+    let conn1 = db.connect();
+    let tx1 = mvcc_store.begin_tx(conn1.pager.load().clone()).unwrap();
+    mvcc_store
+        .insert(tx1, generate_simple_string_row(table_id, 1, "a"))
+        .unwrap();
+    let conn2 = db.connect();
+    let tx2 = mvcc_store.begin_tx(conn2.pager.load().clone()).unwrap();
+    mvcc_store
+        .insert(tx2, generate_simple_string_row(table_id, 2, "b"))
+        .unwrap();
+
+    let preparing = |tx: TxID| {
+        mvcc_store
+            .txs
+            .get(&tx)
+            .is_some_and(|t| matches!(t.value().state.load(), TransactionState::Preparing(_)))
+    };
+    let mut commit1 = mvcc_store
+        .commit_tx(tx1, &conn1, crate::MAIN_DB_ID)
+        .unwrap();
+    while !preparing(tx1) {
+        use crate::state_machine::{StateTransition, TransitionResult};
+        match commit1.inner_mut().step(&mvcc_store).unwrap() {
+            TransitionResult::Io(io) => io.wait(conn1.db.io.as_ref()).unwrap(),
+            TransitionResult::Continue => {}
+            TransitionResult::Done(_) => panic!("tx1 committed before the test saw it prepare"),
+        }
+    }
+
+    let mut commit2 = mvcc_store
+        .commit_tx(tx2, &conn2, crate::MAIN_DB_ID)
+        .unwrap();
+    while let IOResult::IO(io) = commit2.step(&mvcc_store).unwrap() {
+        io.wait(conn2.db.io.as_ref()).unwrap();
+    }
+    assert!(preparing(tx1));
+
+    let conn3 = db.connect();
+    // The checkpoint can fail after it sampled the snapshot; only the shadow
+    // check of the snapshot matters here.
+    let _ = conn3.checkpoint(CheckpointMode::Passive {
+        upper_bound_inclusive: None,
+    });
+
+    while let IOResult::IO(io) = commit1.step(&mvcc_store).unwrap() {
+        io.wait(conn1.db.io.as_ref()).unwrap();
+    }
+}
+
 #[test]
 fn test_second_commit_waits_for_pager_commit_lock() {
     let db = MvccTestDbNoConn::new();

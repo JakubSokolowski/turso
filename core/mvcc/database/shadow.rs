@@ -19,6 +19,10 @@
 //!   `pager_commit_lock`. A transaction reports the acquire after the lock is
 //!   taken and the release before the lock is released, so the reports are in
 //!   the order of the lock.
+//! - `checkpoint_below_preparing`: the snapshot of a checkpoint is below the
+//!   end timestamp of each transaction that prepared and did not commit. The
+//!   checkpoint does not write a `Preparing` transaction, and recovery does
+//!   not replay a frame at or below the snapshot, so its commit would be lost.
 //!
 //! Each call is in the same critical section as its effect where possible:
 //! begin and prepare are under the clock lock. A commit is reported after the
@@ -67,6 +71,9 @@ pub(crate) struct Shadow {
     exclusives: BTreeSet<TxID>,
     /// The transaction that holds `pager_commit_lock`.
     commit_lock_holder: Option<TxID>,
+    /// The end timestamp of each transaction that prepared and did not report
+    /// its commit or its removal.
+    preparing: HashMap<TxID, u64>,
 }
 
 /// A table row: the table ID and the rowid.
@@ -92,6 +99,7 @@ impl Shadow {
     /// `exclusive` is true when `tx_id` holds `exclusive_tx` at prepare.
     pub(crate) fn on_prepare(&mut self, tx_id: TxID, end_ts: u64, exclusive: bool) {
         self.take_ts(tx_id, end_ts, "end");
+        self.preparing.insert(tx_id, end_ts);
         if exclusive {
             self.exclusive_at_prepare.insert(tx_id);
         }
@@ -104,6 +112,7 @@ impl Shadow {
             // An abandoned group waiter stores `Committed` a second time.
             return;
         }
+        self.preparing.remove(&tx_id);
         let begin = *self
             .begins
             .get(&tx_id)
@@ -223,6 +232,24 @@ impl Shadow {
         self.commit_lock_holder = None;
     }
 
+    /// The checkpoint took `snapshot_ts`. A transaction stores `Committed` or
+    /// `Aborted` before it reports its commit or its removal, so a transaction
+    /// in `preparing` can already be past `Preparing`. `still_preparing` reads
+    /// the state of the store, so that such a transaction does not fail the
+    /// check.
+    pub(crate) fn on_checkpoint_snapshot(
+        &self,
+        snapshot_ts: u64,
+        still_preparing: impl Fn(TxID) -> bool,
+    ) {
+        for (tx_id, end_ts) in &self.preparing {
+            assert!(
+                *end_ts > snapshot_ts || !still_preparing(*tx_id),
+                "checkpoint_below_preparing: the checkpoint snapshot {snapshot_ts} is not below the end timestamp {end_ts} of tx {tx_id} that is preparing"
+            );
+        }
+    }
+
     pub(crate) fn on_remove(&mut self, tx_id: TxID) {
         if let Some(dependents) = self.pending_deps.remove(&tx_id) {
             panic!(
@@ -233,6 +260,7 @@ impl Shadow {
             self.live_begins.remove(&begin);
         }
         self.exclusive_at_prepare.remove(&tx_id);
+        self.preparing.remove(&tx_id);
         self.prune();
     }
 

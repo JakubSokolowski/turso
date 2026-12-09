@@ -46,6 +46,56 @@ def core.option.Option.Insts.CoreCmpPartialEqOption {T : Type _}
   eq := core.option.Option.Insts.CoreCmpPartialEqOption.eq cmpPartialEqInst
 }
 
+/-- [turso_protocols::mvcc_exclusive::NO_EXCLUSIVE_TX]
+    Source: 'protocols/src/mvcc_exclusive.rs', lines 16:0-16:35
+    Visibility: public -/
+@[global_simps, irreducible]
+def mvcc_exclusive.NO_EXCLUSIVE_TX : Std.U64 := 0#u64
+
+/-- [turso_protocols::mvcc_exclusive::is_holder]:
+    Source: 'protocols/src/mvcc_exclusive.rs', lines 19:0-21:1
+    Visibility: public -/
+def mvcc_exclusive.is_holder
+  (holder : Std.U64) (tx_id : Std.U64) : Result Bool := do
+  ok (holder = tx_id)
+
+/-- [turso_protocols::mvcc_exclusive::commit_conflict]:
+    Source: 'protocols/src/mvcc_exclusive.rs', lines 26:0-28:1
+    Visibility: public -/
+def mvcc_exclusive.commit_conflict
+  (holder : Std.U64) (tx_id : Std.U64) : Result Bool := do
+  if holder != tx_id
+  then ok (holder != mvcc_exclusive.NO_EXCLUSIVE_TX)
+  else ok false
+
+/-- [turso_protocols::mvcc_exclusive::blocks_acquire]:
+    Source: 'protocols/src/mvcc_exclusive.rs', lines 34:0-46:1
+    Visibility: public -/
+def mvcc_exclusive.blocks_acquire
+  (tx_id : Std.U64) (begin_ts : Option Std.U64) (other_id : Std.U64)
+  (other : mvcc_visibility.TxState) :
+  Result Bool
+  := do
+  if other_id = tx_id
+  then ok false
+  else
+    match other with
+    | mvcc_visibility.TxState.Active => ok false
+    | mvcc_visibility.TxState.Preparing _ => ok true
+    | mvcc_visibility.TxState.Aborted => ok false
+    | mvcc_visibility.TxState.Terminated => ok false
+    | mvcc_visibility.TxState.Committed end_ts =>
+      match begin_ts with
+      | none => ok false
+      | some b => ok (end_ts > b)
+
+/-- [turso_protocols::mvcc_exclusive::committed_since_begin]:
+    Source: 'protocols/src/mvcc_exclusive.rs', lines 50:0-52:1
+    Visibility: public -/
+def mvcc_exclusive.committed_since_begin
+  (begin_ts : Std.U64) (last_committed : Std.U64) : Result Bool := do
+  ok (begin_ts < last_committed)
+
 /-- [turso_protocols::mvcc_txn::{impl core::clone::Clone for turso_protocols::mvcc_txn::DepViolation}::clone]:
     Source: 'protocols/src/mvcc_txn.rs', lines 19:9-19:14
     Visibility: public -/

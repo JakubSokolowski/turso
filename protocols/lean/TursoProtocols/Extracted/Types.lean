@@ -21,6 +21,17 @@ set_option maxRecDepth 2048
 
 namespace turso_protocols
 
+/-- [turso_protocols::mvcc_visibility::TxState]
+    Source: 'protocols/src/mvcc_visibility.rs', lines 14:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_visibility.TxState where
+| Active : mvcc_visibility.TxState
+| Preparing : Std.U64 → mvcc_visibility.TxState
+| Aborted : mvcc_visibility.TxState
+| Terminated : mvcc_visibility.TxState
+| Committed : Std.U64 → mvcc_visibility.TxState
+
 /-- [turso_protocols::mvcc_txn::DepViolation]
     Source: 'protocols/src/mvcc_txn.rs', lines 20:0-26:1
     Visibility: public -/
@@ -38,17 +49,6 @@ inductive mvcc_txn.DepAction where
 | Register : mvcc_txn.DepAction
 | CascadeAbort : mvcc_txn.DepAction
 | Impossible : mvcc_txn.DepViolation → mvcc_txn.DepAction
-
-/-- [turso_protocols::mvcc_visibility::TxState]
-    Source: 'protocols/src/mvcc_visibility.rs', lines 14:0-21:1
-    Visibility: public -/
-@[discriminant isize]
-inductive mvcc_visibility.TxState where
-| Active : mvcc_visibility.TxState
-| Preparing : Std.U64 → mvcc_visibility.TxState
-| Aborted : mvcc_visibility.TxState
-| Terminated : mvcc_visibility.TxState
-| Committed : Std.U64 → mvcc_visibility.TxState
 
 /-- [turso_protocols::mvcc_txn::WaitEffect]
     Source: 'protocols/src/mvcc_txn.rs', lines 68:0-73:1

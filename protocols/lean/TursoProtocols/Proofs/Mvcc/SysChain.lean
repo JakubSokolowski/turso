@@ -324,6 +324,7 @@ structure Move (s t : Sys) (x : U64) (p : Pc) : Prop where
   dg : ∀ y a, s.deps y a = true → t.deps y a = true
   dropped : t.dropped = s.dropped
   gc : t.gc = s.gc
+  excl : t.excl = s.excl
 
 theorem Move.grow {s t : Sys} {x : U64} {p : Pc} (m : Move s t x p) : Grow s t :=
   ⟨m.tx, m.chain, m.dg⟩
@@ -410,10 +411,10 @@ theorem Inv.move {s t : Sys} {x : U64} {p : Pc} (h : Inv s) (m : Move s t x p)
 /-! ## Steps that only move one transaction -/
 
 theorem Move.setPc' (s : Sys) (x : U64) (p : Pc) : Move s (s.setPc x p) x p :=
-  ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h, rfl, rfl, rfl⟩
 
 theorem Move.noteSetPc (s : Sys) (x : U64) (p : Pc) (e : Ev) : Move s ((s.note e).setPc x p) x p :=
-  ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h, rfl, rfl, rfl⟩
 
 theorem runVerdict_move {s s' : Sys} {x : U64} {vd : mvcc_visibility.Verdict} {b : Bool}
     (h : runVerdict s x vd = .go (s', b)) :
@@ -428,10 +429,10 @@ theorem runVerdict_move {s s' : Sys} {x : U64} {vd : mvcc_visibility.Verdict} {b
     · simp [Function.update_apply, hyx, hy]
   cases vd <;> simp [runVerdict] at h <;> obtain ⟨rfl, -⟩ := h <;>
     first
-    | exact ⟨fun p => ⟨⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h, rfl, rfl⟩,
-        fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h, rfl, rfl⟩⟩, by simp⟩
-    | exact ⟨fun p => ⟨⟨rfl, rfl, rfl, rfl, rfl, dgu _, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl, rfl, dgu _, rfl, rfl⟩,
-        fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, dgu _, rfl, rfl⟩⟩, by simp⟩
+    | exact ⟨fun p => ⟨⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h, rfl, rfl, rfl⟩,
+        fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h, rfl, rfl, rfl⟩⟩, by simp⟩
+    | exact ⟨fun p => ⟨⟨rfl, rfl, rfl, rfl, rfl, dgu _, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl, rfl, dgu _, rfl, rfl, rfl⟩,
+        fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, dgu _, rfl, rfl, rfl⟩⟩, by simp⟩
 
 theorem beginVisible_move {s s' : Sys} {x : U64} {v : Ver} {b : Bool}
     (h : beginVisible s x v = .go (s', b)) (p : Pc) : Move s (s'.setPc x p) x p := by
@@ -783,7 +784,7 @@ theorem Inv.tickChk {s t : Sys} {x : U64} {ks : List Nat} {n : Nat} (h : Inv s)
       have hm' : Move s ({ s with deps := (Function.update s.deps x
           (Function.update (s.deps x) a true)) }.setPc x (.chk (k :: ks) i)) x
           (.chk (k :: ks) i) := by
-        refine ⟨rfl, rfl, rfl, rfl, rfl, fun y a' hy => ?_, rfl, rfl⟩
+        refine ⟨rfl, rfl, rfl, rfl, rfl, fun y a' hy => ?_, rfl, rfl, rfl⟩
         by_cases hyx : y = x
         · subst hyx; simp only [Sys.setPc, Function.update_self, Function.update_apply]
           split_ifs <;> simp_all
@@ -2888,6 +2889,15 @@ theorem Inv.panic {s : Sys} {x : U64} (h : Inv s) (hx : neutral (s.pc x)) :
   h.move (Move.setPc' s x .panicked) hx (by simp [neutral]) trivial (by simp [writerAt])
     (by simp [readerAt]) trivial trivial
 
+theorem Inv.xeq {s t : Sys} (h : Inv s) (e : XEq s t) : Inv t := by
+  have htu := h.tu.xeq e
+  rw [e] at htu ⊢
+  exact { h with tu := htu }
+
+theorem Inv.skip {s : Sys} {next : U64} (h : Inv s) (hn : s.clock.val + 1 = next.val) :
+    Inv (skipTs s next) :=
+  { h with tu := h.tu.frame ⟨by simp [skipTs]; omega, fun _ => rfl, fun _ => rfl, fun _ => Iff.rfl⟩ }
+
 theorem Inv.step {ids : List U64} {s s' : Sys} (h : Inv s) (hs : Step ids s s') : Inv s' := by
   have htu := h.tu.step hs
   cases hs with
@@ -2903,18 +2913,33 @@ theorem Inv.step {ids : List U64} {s s' : Sys} (h : Inv s) (hs : Step ids s s') 
       trivial trivial
   | insert _ x k hx hact hl hne hi => exact h.insert hx hact hl hne hi htu
   | insertPanic x k hx => exact h.panic (by rw [hx]; simp [neutral])
-  | prepare _ x next hx hact _ hp =>
-    unfold prepareTx at hp
-    by_cases hb : s.clock ≤ (s.tx x).begin
-    · simp [hb] at hp
-    simp only [hb, ite_false] at hp
-    cases hp
+  | prepare _ x next hx hact hn hp =>
+    obtain ⟨hb, ⟨-, -, -, rfl⟩ | ⟨-, hq, -⟩⟩ := prepareTx_go hx hp
+    · exact h.skip hn
+    refine Inv.xeq ?_ hq
+    have htu := h.tu.prepare hx hn hb
+    unfold prepOld at htu ⊢
     by_cases hw : (s.tx x).ws = []
     · rw [if_pos hw] at htu ⊢; exact h.prepareP hx hact (Or.inr ⟨rfl, hw⟩) htu
     · rw [if_neg hw] at htu ⊢; exact h.prepareP hx hact (Or.inl rfl) htu
   | preparePanic x _ hx => exact h.panic (by rw [hx]; simp [neutral])
   | commit x e hx hxe hdeps => exact h.commitP hx hxe hdeps htu
-  | rollback x hx _ hnc => exact h.rollbackP hx hnc htu
+  | rollback _ x hx _ hnc hr =>
+    have hq := releaseIfHolder_xeq hr
+    exact (h.rollbackP hx hnc (htu.xeq hq.symm)).xeq hq
+  | rollbackPanic x _ _ _ hr => exact (releaseIfHolder_ne_panic hr).elim
+  | exclCas x next hx hact _ hn =>
+    rcases casExcl_cases ids s x next with ⟨-, hq, -⟩ | ⟨-, hq⟩
+    · refine Inv.xeq ?_ hq
+      have h1 := h.skip hn
+      exact h1.move (Move.setPc' _ x _) (by show neutral (s.pc x); simp [hx, neutral]) (by simp [neutral])
+        (by simp [PcSt]) (by simp [writerAt]) (by simp [readerAt]) trivial trivial
+    · rw [hq]; exact h.skip hn
+  | exclScan x y rest b hx =>
+    exact h.move (Move.setPc' _ x _) (by simp [hx, neutral]) (by split <;> simp [neutral])
+      (by split <;> simp [PcSt]) (by split <;> simp [writerAt]) (by split <;> simp [readerAt])
+      (by split <;> trivial) (by split <;> trivial) (fun _ _ => by split <;> trivial)
+  | exclGiveUp _ x _ _ hr => exact h.xeq (releaseExcl_xeq hr)
   | tick _ x hlk ht =>
     generalize hq : s.pc x = q at hlk ht
     cases q with
@@ -2928,7 +2953,9 @@ theorem Inv.step {ids : List U64} {s s' : Sys} (h : Inv s) (hs : Step ids s s') 
     | chkBegin ks i => exact h.tickChkBegin hq ht
     | rewrite ks =>
       cases ks with
-      | nil => simp only [tick] at ht; cases ht; exact h.rewriteNil hq htu
+      | nil =>
+        obtain ⟨e, -, he, -⟩ := tick_rewriteNil hq (by rw [hq]; exact ht)
+        exact (h.rewriteNil hq (htu.xeq he.symm)).xeq he
       | cons k0 ks =>
         have hst := h.pcst x; rw [hq] at hst
         obtain ⟨e, he⟩ := hst
@@ -2942,6 +2969,19 @@ theorem Inv.step {ids : List U64} {s s' : Sys} (h : Inv s) (hs : Step ids s s') 
         cases ht; exact h.rbChain hq hlk htu
     | terminate => simp only [tick] at ht; cases ht; exact h.terminate hq htu
     | finishing => simp only [tick] at ht; cases ht; exact h.finishing hq htu
+    | exclBusy =>
+      obtain ⟨-, rfl⟩ := tick_exclBusy hq (by rw [hq]; exact ht)
+      have h1 : Inv { s with excl := mvcc_exclusive.NO_EXCLUSIVE_TX } := h.xeq rfl
+      exact h1.move (Move.setPc' _ x _) (by simp [hq, neutral]) (by simp [neutral])
+        (by simp [PcSt]) (by simp [writerAt]) (by simp [readerAt]) trivial trivial
+    | exclScan r =>
+      cases r with
+      | nil =>
+        rw [tick_exclScanNil (t := s') hq (by rw [hq]; exact ht)]
+        exact h.move (Move.setPc' _ x _) (by simp [hq, neutral]) (by split <;> simp [neutral])
+          (by split <;> simp [PcSt]) (by split <;> simp [writerAt]) (by split <;> simp [readerAt])
+          (by split <;> trivial) (by split <;> trivial) (fun _ _ => by split <;> trivial)
+      | cons => simp [tick] at ht
     | _ => simp [tick] at ht
   | tickPanic x _ ht => exact h.panic (tick_panic_neutral ht)
   | gcStart => exact { h with tu := htu }

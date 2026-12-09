@@ -68,9 +68,9 @@ use strum::EnumCount;
 use tracing::instrument;
 use tracing::Level;
 use turso_macros::spec;
-use turso_protocols::mvcc_txn as txn;
 use turso_protocols::mvcc_versions as vers;
 use turso_protocols::mvcc_visibility as vis;
+use turso_protocols::{mvcc_exclusive as excl, mvcc_txn as txn};
 
 pub mod checkpoint;
 #[cfg(not(nightly))]
@@ -100,7 +100,7 @@ use super::portable_logical::{
 pub mod tests;
 
 /// Sentinel value for `MvStore::exclusive_tx` indicating no exclusive transaction is active.
-const NO_EXCLUSIVE_TX: u64 = 0;
+const NO_EXCLUSIVE_TX: u64 = excl::NO_EXCLUSIVE_TX;
 
 /// Whether a caller already holds the blocking checkpoint read guard.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -3447,7 +3447,7 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> StateTransition for CommitStat
 
                     // First we check if there is exclusive conflict, if there is then we won't
                     // commit txn.
-                    if !mvcc_store.is_exclusive_tx(&self.tx_id) && mvcc_store.has_exclusive_tx() {
+                    if mvcc_store.exclusive_commit_conflict(&self.tx_id) {
                         // A non-CONCURRENT transaction is holding the exclusive lock, we must abort.
                         turso_assert_reachable!("commit aborted due to exclusive tx conflict");
                         exclusive_conflict = true;
@@ -3505,7 +3505,11 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> StateTransition for CommitStat
                     if can_commit_tx || read_only {
                         tx.state.store(TransactionState::Preparing(ts));
                         #[cfg(debug_assertions)]
-                        mvcc_store.shadow.lock().on_prepare(self.tx_id, ts);
+                        mvcc_store.shadow.lock().on_prepare(
+                            self.tx_id,
+                            ts,
+                            mvcc_store.is_exclusive_tx(&self.tx_id),
+                        );
                     }
                 });
                 // We allow reads from happening. Exlusive means there is a single writer.
@@ -8029,13 +8033,13 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
     /// Returns true if the given transaction is the exclusive transaction.
     #[inline]
     pub fn is_exclusive_tx(&self, tx_id: &TxID) -> bool {
-        self.exclusive_tx.load(Ordering::Acquire) == *tx_id
+        excl::is_holder(self.exclusive_tx.load(Ordering::Acquire), *tx_id)
     }
 
-    /// Returns true if there is an exclusive transaction ongoing.
+    /// Returns true if a transaction other than `tx_id` holds the exclusive lock.
     #[inline]
-    fn has_exclusive_tx(&self) -> bool {
-        self.exclusive_tx.load(Ordering::Acquire) != NO_EXCLUSIVE_TX
+    fn exclusive_commit_conflict(&self, tx_id: &TxID) -> bool {
+        excl::commit_conflict(self.exclusive_tx.load(Ordering::Acquire), *tx_id)
     }
 
     /// Returns true if the exclusive transaction is committing a schema cookie other than
@@ -8056,14 +8060,12 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
     fn has_committing_tx_other_than(&self, tx_id: TxID) -> bool {
         let begin_ts = self.txs.get(&tx_id).map(|tx| tx.value().begin_ts);
         self.txs.iter().any(|entry| {
-            *entry.key() != tx_id
-                && match entry.value().state.load() {
-                    TransactionState::Preparing(_) => true,
-                    TransactionState::Committed(end_ts) => {
-                        begin_ts.is_some_and(|begin_ts| end_ts > begin_ts)
-                    }
-                    _ => false,
-                }
+            excl::blocks_acquire(
+                tx_id,
+                begin_ts,
+                *entry.key(),
+                core_tx_state(entry.value().state.load()),
+            )
         })
     }
 
@@ -8075,7 +8077,7 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
     ) -> Result<()> {
         #[cfg(not(any(test, injected_yields)))]
         let _ = yield_context;
-        if self.exclusive_tx.load(Ordering::Acquire) == *tx_id {
+        if self.is_exclusive_tx(tx_id) {
             // Re-entrant upgrade attempt for the same transaction.
             return Ok(());
         }
@@ -8091,7 +8093,10 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
         // txn gets exclusive txn status. check below after the CAS
         if let Some(tx) = self.txs.get(tx_id) {
             let tx = tx.value();
-            if tx.begin_ts < self.last_committed_tx_ts.load(Ordering::Acquire) {
+            if excl::committed_since_begin(
+                tx.begin_ts,
+                self.last_committed_tx_ts.load(Ordering::Acquire),
+            ) {
                 // Another transaction committed after this transaction's begin timestamp, do not allow exclusive lock.
                 // This mimics regular (non-CONCURRENT) sqlite transaction behavior.
                 return Err(LimboError::Busy);
@@ -8151,7 +8156,10 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                 // `CommitState::Initial`.
                 if let Some(tx) = self.txs.get(tx_id) {
                     let tx = tx.value();
-                    if tx.begin_ts < self.last_committed_tx_ts.load(Ordering::Acquire) {
+                    if excl::committed_since_begin(
+                        tx.begin_ts,
+                        self.last_committed_tx_ts.load(Ordering::Acquire),
+                    ) {
                         self.release_exclusive_tx(tx_id);
                         return Err(LimboError::Busy);
                     }
@@ -8514,7 +8522,9 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                 .state
                 .store(TransactionState::Preparing(ts));
             #[cfg(debug_assertions)]
-            self.shadow.lock().on_prepare(tx_id, ts);
+            self.shadow
+                .lock()
+                .on_prepare(tx_id, ts, self.is_exclusive_tx(&tx_id));
         });
     }
 

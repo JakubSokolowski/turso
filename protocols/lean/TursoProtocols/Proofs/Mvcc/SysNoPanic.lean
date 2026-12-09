@@ -48,7 +48,9 @@ theorem tick_begSub {s t : Sys} {x : U64} (hi : Inv s) (ht : tick s x (s.pc x) =
   cases q with
   | rewrite ks =>
     cases ks with
-    | nil => simp only [tick] at ht; cases ht; exact BegSub.same rfl
+    | nil =>
+      obtain ⟨_, -, hx, -⟩ := tick_rewriteNil hq (by rw [hq]; exact ht)
+      obtain ⟨_, _, _, rfl⟩ := hx.ex; exact BegSub.same rfl
     | cons k0 ks =>
       obtain ⟨e0, he0⟩ : ∃ e, (s.tx x).state = .Committed e := by
         have := hi.pcst x; rw [hq] at this; exact this
@@ -113,10 +115,14 @@ theorem step_begSub {ids : List U64} {s t : Sys} (hi : Inv s) (hs : Step ids s t
       · cases hb
       · exact Or.inl ⟨_, v, hv, hb⟩
     · exact Or.inl ⟨k', v, hv, hb⟩
-  | prepare _ x next _ _ _ hp =>
-    unfold prepareTx at hp; split at hp
-    · cases hp
-    · cases hp; exact BegSub.same rfl
+  | prepare _ x next hx _ _ hp =>
+    rcases (prepareTx_go hx hp).2 with ⟨-, -, -, rfl⟩ | ⟨-, hq, -⟩
+    · exact BegSub.same rfl
+    · obtain ⟨_, _, _, rfl⟩ := hq.ex; exact BegSub.same rfl
+  | rollback _ x _ _ _ hr =>
+    obtain ⟨_, _, _, rfl⟩ := (releaseIfHolder_xeq hr).ex; exact BegSub.same rfl
+  | exclGiveUp _ x _ _ hr => obtain ⟨-, rfl⟩ := releaseExcl_go hr; exact BegSub.same rfl
+  | exclCas x next => exact BegSub.same (by unfold casExcl; split <;> rfl)
   | gcChain lwm l passive k ks refs kept gone _ _ _ hg =>
     obtain ⟨hsub, -, -⟩ := gcVersionChain_spec hg
     intro k' v hv c hb

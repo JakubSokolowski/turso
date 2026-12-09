@@ -13,6 +13,8 @@
 //!   table row do not overlap.
 //! - `speculative_commit`: each transaction that a committed transaction took a
 //!   commit dependency on committed.
+//! - `exclusive_serial`: no transaction with writes commits between the begin
+//!   and the end of a transaction that held `exclusive_tx` at prepare.
 //!
 //! Each call is in the same critical section as its effect where possible:
 //! begin and prepare are under the clock lock. A commit is reported after the
@@ -54,6 +56,11 @@ pub(crate) struct Shadow {
     /// The committed transactions that depend on each transaction that did not
     /// report its commit yet.
     pending_deps: HashMap<TxID, Vec<TxID>>,
+    /// The transactions that held `exclusive_tx` when they prepared.
+    exclusive_at_prepare: BTreeSet<TxID>,
+    /// The committed transactions of `committed` that held `exclusive_tx` when
+    /// they prepared.
+    exclusives: BTreeSet<TxID>,
 }
 
 /// A table row: the table ID and the rowid.
@@ -64,6 +71,8 @@ struct Committed {
     begin: u64,
     end: u64,
     rows: Vec<TableRow>,
+    /// The write set is not empty.
+    wrote: bool,
 }
 
 impl Shadow {
@@ -74,8 +83,12 @@ impl Shadow {
         self.live_begins.insert(begin_ts);
     }
 
-    pub(crate) fn on_prepare(&mut self, tx_id: TxID, end_ts: u64) {
+    /// `exclusive` is true when `tx_id` holds `exclusive_tx` at prepare.
+    pub(crate) fn on_prepare(&mut self, tx_id: TxID, end_ts: u64, exclusive: bool) {
         self.take_ts(tx_id, end_ts, "end");
+        if exclusive {
+            self.exclusive_at_prepare.insert(tx_id);
+        }
     }
 
     /// `rows` are the keys of the write set, `deps` the transactions that
@@ -103,6 +116,9 @@ impl Shadow {
             self.pending_deps.entry(*dep).or_default().push(tx_id);
         }
         self.pending_deps.remove(&tx_id);
+        let wrote = !rows.is_empty();
+        let exclusive = self.exclusive_at_prepare.remove(&tx_id);
+        self.check_exclusive_serial(tx_id, begin, end_ts, wrote, exclusive);
         // Only table rows: the conflict check of an index key covers more keys
         // than the key itself, or none for a key that is not unique.
         let mut rows: Vec<TableRow> = rows
@@ -135,8 +151,47 @@ impl Shadow {
                 begin,
                 end: end_ts,
                 rows,
+                wrote,
             },
         );
+        if exclusive {
+            self.exclusives.insert(tx_id);
+        }
+    }
+
+    /// A commit of a transaction with writes is not inside the lifetime of a
+    /// committed exclusive transaction, and a committed exclusive transaction
+    /// has no commit with writes inside its lifetime. A transaction that
+    /// `prune` removed ended before each live transaction began, so it cannot
+    /// break the check.
+    fn check_exclusive_serial(
+        &self,
+        tx_id: TxID,
+        begin: u64,
+        end: u64,
+        wrote: bool,
+        exclusive: bool,
+    ) {
+        if wrote {
+            for other in &self.exclusives {
+                let x = &self.committed[other];
+                assert!(
+                    !(x.begin < end && end < x.end),
+                    "exclusive_serial: tx {tx_id} with writes committed at {end}, inside the lifetime [{}, {}] of the exclusive tx {other}",
+                    x.begin,
+                    x.end
+                );
+            }
+        }
+        if exclusive {
+            for (other, y) in &self.committed {
+                assert!(
+                    !(y.wrote && begin < y.end && y.end < end),
+                    "exclusive_serial: tx {other} with writes committed at {}, inside the lifetime [{begin}, {end}] of the exclusive tx {tx_id}",
+                    y.end
+                );
+            }
+        }
     }
 
     pub(crate) fn on_remove(&mut self, tx_id: TxID) {
@@ -148,6 +203,7 @@ impl Shadow {
         if let Some(begin) = self.begins.remove(&tx_id) {
             self.live_begins.remove(&begin);
         }
+        self.exclusive_at_prepare.remove(&tx_id);
         self.prune();
     }
 
@@ -175,6 +231,7 @@ impl Shadow {
                     .committed
                     .remove(&tx_id)
                     .expect("by_seen names a committed tx");
+                self.exclusives.remove(&tx_id);
                 for row in tx.rows {
                     let writers = self.writers.get_mut(&row).expect("a row of a committed tx");
                     writers.retain(|w| *w != tx_id);
@@ -200,11 +257,11 @@ mod tests {
     fn serial_writers_of_a_row_pass() {
         let mut s = Shadow::default();
         s.on_begin(1, 1);
-        s.on_prepare(1, 2);
+        s.on_prepare(1, 2, false);
         s.on_commit(1, 2, vec![row(1)], &[]);
         s.on_remove(1);
         s.on_begin(2, 3);
-        s.on_prepare(2, 4);
+        s.on_prepare(2, 4, false);
         s.on_commit(2, 4, vec![row(1)], &[]);
         s.on_remove(2);
     }
@@ -215,10 +272,10 @@ mod tests {
         let mut s = Shadow::default();
         s.on_begin(1, 1);
         s.on_begin(2, 2);
-        s.on_prepare(1, 3);
+        s.on_prepare(1, 3, false);
         s.on_commit(1, 3, vec![row(1)], &[]);
         s.on_remove(1);
-        s.on_prepare(2, 4);
+        s.on_prepare(2, 4, false);
         s.on_commit(2, 4, vec![row(1)], &[]);
     }
 
@@ -228,8 +285,8 @@ mod tests {
         let mut s = Shadow::default();
         s.on_begin(1, 1);
         s.on_begin(2, 2);
-        s.on_prepare(1, 3);
-        s.on_prepare(2, 4);
+        s.on_prepare(1, 3, false);
+        s.on_prepare(2, 4, false);
         s.on_commit(2, 4, vec![], &[1]);
         s.on_remove(1);
     }
@@ -240,9 +297,9 @@ mod tests {
         let mut s = Shadow::default();
         s.on_begin(1, 1);
         s.on_begin(2, 2);
-        s.on_prepare(1, 3);
+        s.on_prepare(1, 3, false);
         s.on_remove(1);
-        s.on_prepare(2, 4);
+        s.on_prepare(2, 4, false);
         s.on_commit(2, 4, vec![], &[1]);
     }
 
@@ -251,8 +308,8 @@ mod tests {
         let mut s = Shadow::default();
         s.on_begin(1, 1);
         s.on_begin(2, 2);
-        s.on_prepare(1, 3);
-        s.on_prepare(2, 4);
+        s.on_prepare(1, 3, false);
+        s.on_prepare(2, 4, false);
         s.on_commit(2, 4, vec![], &[1]);
         s.on_remove(2);
         s.on_commit(1, 3, vec![], &[]);
@@ -264,6 +321,43 @@ mod tests {
     fn a_repeated_timestamp_fails() {
         let mut s = Shadow::default();
         s.on_begin(1, 5);
-        s.on_prepare(1, 5);
+        s.on_prepare(1, 5, false);
+    }
+
+    #[test]
+    fn writer_after_the_exclusive_tx_passes() {
+        let mut s = Shadow::default();
+        s.on_begin(1, 1);
+        s.on_begin(2, 2);
+        s.on_prepare(1, 3, true);
+        s.on_commit(1, 3, vec![], &[]);
+        s.on_remove(1);
+        s.on_prepare(2, 4, false);
+        s.on_commit(2, 4, vec![row(1)], &[]);
+    }
+
+    #[test]
+    #[should_panic(expected = "exclusive_serial")]
+    fn writer_inside_the_exclusive_tx_fails() {
+        let mut s = Shadow::default();
+        s.on_begin(1, 1);
+        s.on_begin(2, 2);
+        s.on_prepare(2, 3, false);
+        s.on_commit(2, 3, vec![row(2)], &[]);
+        s.on_remove(2);
+        s.on_prepare(1, 4, true);
+        s.on_commit(1, 4, vec![row(1)], &[]);
+    }
+
+    #[test]
+    #[should_panic(expected = "exclusive_serial")]
+    fn writer_that_reports_its_commit_after_the_exclusive_tx_fails() {
+        let mut s = Shadow::default();
+        s.on_begin(1, 1);
+        s.on_begin(2, 2);
+        s.on_prepare(2, 3, false);
+        s.on_prepare(1, 4, true);
+        s.on_commit(1, 4, vec![row(1)], &[]);
+        s.on_commit(2, 3, vec![row(2)], &[]);
     }
 }

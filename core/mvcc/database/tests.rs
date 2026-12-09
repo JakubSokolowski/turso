@@ -4671,3 +4671,35 @@ mod shuttle_tests {
         );
     }
 }
+
+/// A writer that commits while another transaction holds `exclusive_tx` breaks
+/// `exclusive_serial`. The shadow checker panics on it when the exclusive
+/// transaction commits, so this test does not check the result of the writer.
+#[test]
+fn test_writer_commit_while_exclusive_tx_held_keeps_exclusive_serial() {
+    let db = MvccTestDbNoConn::new();
+    let mvcc_store = db.get_mvcc_store();
+    commit_dep_insert_initial_row(&db);
+
+    let exclusive_conn = db.connect();
+    let exclusive_tx_id = mvcc_store
+        .begin_tx(exclusive_conn.pager.load().clone())
+        .unwrap();
+    mvcc_store
+        .acquire_exclusive_tx(&exclusive_tx_id, None)
+        .unwrap();
+
+    let writer_conn = db.connect();
+    let writer_tx_id = mvcc_store
+        .begin_tx(writer_conn.pager.load().clone())
+        .unwrap();
+    mvcc_store
+        .insert(writer_tx_id, commit_dep_row(2, "writer"))
+        .unwrap();
+    let _ = commit_tx(mvcc_store.clone(), &writer_conn, writer_tx_id);
+
+    mvcc_store
+        .insert(exclusive_tx_id, commit_dep_row(3, "exclusive"))
+        .unwrap();
+    commit_tx(mvcc_store, &exclusive_conn, exclusive_tx_id).unwrap();
+}

@@ -284,6 +284,7 @@ theorem tick_deps {s t : Sys} {x : U64} {p : Pc} (hst : PcSt p (s.tx x).state)
   all_goals (repeat' split at h)
   all_goals cases h
   all_goals (try (first | contradiction | (injections; done)))
+  excl_subst
   all_goals first
     | exact ⟨fun _ _ h => h, fun _ => Or.inl rfl⟩
     | exact deps_fin (x := x) (fun c hc => by simp only [PcSt] at hst; rw [hst] at hc; cases hc) (beginVisible_move ‹beginVisible _ _ _ = _› _).dg
@@ -325,12 +326,11 @@ theorem SM.step {ids : List U64} {s t : Sys} (hi : Inv s) (hs : Step ids s t) : 
     obtain ⟨j, _, rfl⟩ := insertVer_eq hi'
     exact SM.addK rfl rfl
   | insertPanic x k _ => exact triv _ _
-  | prepare _ x next _ hact _ hp =>
-    unfold prepareTx at hp
-    by_cases hb : s.clock ≤ (s.tx x).begin
-    · simp [hb] at hp
-    simp only [hb, ite_false] at hp
-    cases hp
+  | prepare _ x next hx hact _ hp =>
+    obtain ⟨-, ⟨-, -, -, rfl⟩ | ⟨-, hq, -⟩⟩ := prepareTx_go hx hp
+    · exact SM.same rfl (fun _ _ h => h) (fun _ => Or.inl rfl)
+    obtain ⟨_, _, _, rfl⟩ := hq.ex
+    unfold prepOld
     have he := (hi.b4 x).1 hact
     refine SM.modX (x := x) (fun y hy => by simp [Sys.setPc, Sys.modTx, hy]) rfl
       (fun _ => by simp [Sys.setPc, Sys.modTx]) (fun e h => by rw [he] at h; cases h)
@@ -345,7 +345,15 @@ theorem SM.step {ids : List U64} {s t : Sys} (hi : Inv s) (hs : Step ids s t) : 
       (fun ed h => by simp [Sys.setPc, Sys.modTx] at h; exact Or.inl h)
       (fun c h => by rw [hxe] at h; cases h) (fun h => by rw [hxe] at h; simp at h)
       (fun _ h => by simpa [Sys.setPc, Sys.modTx] using h) (fun c _ => Or.inr hdeps)
-  | rollback x _ _ hnc =>
+  | rollbackPanic x _ _ _ hr => exact (releaseIfHolder_ne_panic hr).elim
+  | exclCas x next =>
+    exact SM.same (by unfold casExcl; split <;> rfl) (fun _ _ h => by unfold casExcl; split <;> exact h)
+      (fun _ => Or.inl (by unfold casExcl; split <;> rfl))
+  | exclGiveUp _ x _ _ hr =>
+    obtain ⟨-, rfl⟩ := releaseExcl_go hr
+    exact SM.same rfl (fun _ _ h => h) (fun _ => Or.inl rfl)
+  | rollback _ x _ _ hnc hr =>
+    obtain ⟨_, _, _, rfl⟩ := (releaseIfHolder_xeq hr).ex
     refine SM.modX (x := x) (fun y hy => by simp [Sys.setPc, Sys.modTx, hy]) rfl
       (fun _ => by simp [Sys.setPc, Sys.modTx]) (fun e h => by simp [Sys.setPc, Sys.modTx]; exact h)
       (fun ed h => by simp [Sys.setPc, Sys.modTx] at h; exact Or.inl h)
@@ -359,7 +367,10 @@ theorem SM.step {ids : List U64} {s t : Sys} (hi : Inv s) (hs : Step ids s t) : 
     | delDecide k i vis => exact SM.tickDelDecide ht
     | rewrite ks =>
       cases ks with
-      | nil => simp only [tick] at ht; cases ht; exact triv _ _
+      | nil =>
+        obtain ⟨e, -, he, -⟩ := tick_rewriteNil hq (by rw [hq]; exact ht)
+        obtain ⟨_, _, _, rfl⟩ := he.ex
+        exact SM.same rfl (fun _ _ h => h) (fun _ => Or.inl rfl)
       | cons k0 ks =>
         obtain ⟨e, he⟩ := hst
         simp only [tick, he, rewriteChain_eq] at ht
@@ -395,10 +406,19 @@ theorem step_pcI {ids : List U64} {s t : Sys} (hs : Step ids s t) (z : U64)
   | tick _ x _ ht => exact fun h => hz ((tick_frame rfl ht).pc z |>.1 h)
   | insert _ x k _ _ _ _ hi =>
     obtain ⟨j, -, rfl⟩ := insertVer_eq hi; simpa [Sys.modTx] using hz
-  | prepare _ x next _ _ _ hp =>
-    unfold prepareTx at hp; split at hp
-    · cases hp
-    · cases hp; simp only [Sys.setPc, Sys.modTx, Function.update_apply]; split_ifs <;> simp_all
+  | prepare _ x next hx _ _ hp =>
+    obtain ⟨-, ⟨-, -, -, rfl⟩ | ⟨-, hq, -⟩⟩ := prepareTx_go hx hp
+    · exact hz
+    · rw [hq.pc]; simp only [prepOld, Sys.setPc, Sys.modTx, Function.update_apply]
+      split_ifs <;> simp_all
+  | rollback _ x _ _ _ hr =>
+    rw [(releaseIfHolder_xeq hr).pc]; simp only [Sys.setPc, Sys.modTx, Function.update_apply]
+    split_ifs <;> simp_all
+  | exclCas x next =>
+    rcases casExcl_cases ids s x next with ⟨-, hq, -⟩ | ⟨-, hq⟩
+    · rw [hq.pc]; simp only [skipTs, Sys.setPc, Function.update_apply]; split_ifs <;> simp_all
+    · rw [hq]; exact hz
+  | exclGiveUp _ x _ _ hr => rw [(releaseExcl_xeq hr).pc]; exact hz
   | begin x next _ _ _ =>
     simp only [beginTx, Function.update_apply]; split_ifs <;> simp_all
   | skip next _ => exact hz
@@ -701,6 +721,7 @@ theorem tick_lp {s t : Sys} {x : U64} {p : Pc} (h : tick s x p = .go t) :
   all_goals (repeat' split at h)
   all_goals cases h
   all_goals (try (first | contradiction | (injections; done)))
+  excl_subst
   all_goals first
     | ((refine ⟨fun z hz => ?_, fun z k r w hm => ?_, fun k n hn => ?_⟩ <;>
         simp_all [Sys.setPc, Sys.note, Sys.modTx, removeTx]); done)
@@ -946,6 +967,10 @@ theorem RInv.gcKey {s : Sys} {lwm : U64} {passive : Bool} {k0 : Nat} {ks : List 
       rcases hp with hp | hp <;> (change s.pc z = _ at hp) <;> rw [hp] at this <;> simp [readerAt] at this
     exact Function.update_of_ne hk _ _
 
+theorem RInv.xeq {s t : Sys} (h : RInv s) (e : XEq s t) : RInv t := by
+  obtain ⟨_, _, _, rfl⟩ := e.ex
+  exact ⟨h.ne, h.snap, h.dc, h.scan⟩
+
 theorem RInv.step {ids : List U64} {s t : Sys} (hi : Inv s) (h : RInv s) (hs : Step ids s t) :
     RInv t := by
   have sm := SM.step hi hs
@@ -988,24 +1013,39 @@ theorem RInv.step {ids : List U64} {s t : Sys} (hi : Inv s) (h : RInv s) (hs : S
         simp [Sys.modTx, hen] at hed
       · exact Or.inl hv
   | insertPanic x k _ => exact h.setPc hi sm hpcI fun _ _ => ⟨by simp, by simp⟩
-  | prepare _ x next _ _ _ hp =>
-    unfold prepareTx at hp
-    split at hp
-    · cases hp
-    cases hp
+  | prepare _ x next hx _ _ hp =>
+    obtain ⟨-, ⟨-, -, -, rfl⟩ | ⟨-, hq, -⟩⟩ := prepareTx_go hx hp
+    · exact h.quiet (x := next) hi sm hpcI rfl (fun _ _ => rfl) (fun _ _ _ _ hm => Or.inl hm)
+        (fun hb => (h.scan next (sm.nb hb)).mono sm hi.tu (fun _ _ _ => rfl) rfl)
+    obtain ⟨_, _, _, rfl⟩ := hq.ex
     refine h.quiet (x := x) hi sm hpcI rfl
-      (fun z hz => by simp [Sys.setPc, Sys.modTx, Function.update_of_ne hz])
+      (fun z hz => by simp [prepOld, Sys.setPc, Sys.modTx, Function.update_of_ne hz])
       (fun _ _ _ _ hm => Or.inl hm) (fun _ => ?_)
-    by_cases hw : (s.tx x).ws = [] <;> simp [Sys.setPc, Scan, hw]
+    by_cases hw : (s.tx x).ws = [] <;> simp [prepOld, Sys.setPc, Scan, hw]
   | preparePanic x _ _ => exact h.setPc hi sm hpcI fun _ _ => ⟨by simp, by simp⟩
   | commit x e _ _ _ =>
     refine h.quiet (x := x) hi sm hpcI rfl
       (fun z hz => by simp [Sys.setPc, Sys.modTx, Function.update_of_ne hz])
       (fun _ _ _ _ hm => Or.inl hm) (fun _ => by simp [Sys.setPc, Scan])
-  | rollback x _ _ _ =>
+  | rollback _ x _ _ _ hr =>
+    obtain ⟨_, _, _, rfl⟩ := (releaseIfHolder_xeq hr).ex
     refine h.quiet (x := x) hi sm hpcI rfl
       (fun z hz => by simp [Sys.setPc, Sys.modTx, Function.update_of_ne hz])
       (fun _ _ _ _ hm => Or.inl hm) (fun _ => by simp [Sys.setPc, Scan])
+  | rollbackPanic x _ _ _ hr => exact (releaseIfHolder_ne_panic hr).elim
+  | exclCas x next =>
+    rcases casExcl_cases ids s x next with ⟨-, hq, -⟩ | ⟨-, hq⟩
+    · obtain ⟨_, _, _, hq⟩ := hq.ex
+      rw [hq] at sm hpcI ⊢
+      refine h.quiet (x := x) hi sm hpcI rfl
+        (fun z hz => by simp [skipTs, Sys.setPc, Function.update_of_ne hz])
+        (fun _ _ _ _ hm => Or.inl hm) (fun _ => by simp [Sys.setPc, Scan])
+    · rw [hq] at sm hpcI ⊢
+      exact h.quiet (x := next) hi sm hpcI rfl (fun _ _ => rfl) (fun _ _ _ _ hm => Or.inl hm)
+        (fun hb => (h.scan next (sm.nb hb)).mono sm hi.tu (fun _ _ _ => rfl) rfl)
+  | exclScan x y rest b =>
+    exact h.setPc hi sm hpcI fun _ _ => ⟨by split <;> simp, by split <;> simp⟩
+  | exclGiveUp _ x _ _ hr => exact h.xeq (releaseExcl_xeq hr)
   | tick _ x hlk ht =>
     have hst := hi.pcst x
     generalize hq : s.pc x = q at hlk ht hst
@@ -1016,8 +1056,11 @@ theorem RInv.step {ids : List U64} {s t : Sys} (hi : Inv s) (h : RInv s) (hs : S
     | rewrite ks =>
       cases ks with
       | nil =>
-        simp only [tick] at ht; cases ht
-        exact h.setPc hi sm hpcI fun _ _ => ⟨by simp, by simp⟩
+        obtain ⟨e, -, he, -⟩ := tick_rewriteNil hq (by rw [hq]; exact ht)
+        have hpc' := he.pc
+        refine (h.setPc hi (x := x) (p := .finishing) (SM.same rfl (fun _ _ h => h)
+          (fun _ => Or.inl rfl)) (fun z hz => by rw [← hpc']; exact hpcI z hz)
+          fun _ _ => ⟨by simp, by simp⟩).xeq he
       | cons k0 ks =>
         obtain ⟨e, he⟩ := hst
         simp only [tick, he, rewriteChain_eq] at ht

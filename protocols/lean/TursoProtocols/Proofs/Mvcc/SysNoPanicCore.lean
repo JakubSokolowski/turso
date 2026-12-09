@@ -26,7 +26,10 @@ theorem prepare_no_panic {ids : List U64} {s : Sys} {x next : U64} (h : Reach id
     (hx : s.pc x = .idle) : prepareTx s x next ≠ .panic := by
   have hb := (TU.reach h).beginLt x (by rw [hx]; simp)
   have hnle : ¬ s.clock ≤ (s.tx x).begin := not_le.2 hb
-  simp [prepareTx, hnle]
+  unfold prepareTx
+  rw [if_neg hnle, commit_conflict_eq]
+  simp only [Result.match.ok]
+  split <;> simp
 
 /-! ## Insert -/
 
@@ -118,7 +121,9 @@ theorem tick_tsEnd {s t : Sys} {x : U64} (hi : Inv s)
   cases q with
   | rewrite ks =>
     cases ks with
-    | nil => simp only [tick] at ht; cases ht; exact old
+    | nil =>
+      obtain ⟨_, -, hx, -⟩ := tick_rewriteNil hq (by rw [hq]; exact ht)
+      obtain ⟨_, _, _, rfl⟩ := hx.ex; exact old
     | cons k0 ks =>
       obtain ⟨e0, he0⟩ : ∃ e, (s.tx x).state = .Committed e := by
         have := hi.pcst x; rw [hq] at this; exact this
@@ -192,10 +197,13 @@ theorem TsEnd.step {ids : List U64} {s t : Sys} (g : TsEnd s) (hi : Inv s) (hs :
       · cases he
       · exact old _ v hv e he
     · exact old k' v hv e he
-  | prepare _ x next _ _ _ hp =>
-    unfold prepareTx at hp; split at hp
-    · cases hp
-    · cases hp; exact same rfl
+  | prepare _ x next hx _ _ hp =>
+    rcases (prepareTx_go hx hp).2 with ⟨-, -, -, rfl⟩ | ⟨-, hq, -⟩
+    · exact same rfl
+    · obtain ⟨_, _, _, rfl⟩ := hq.ex; exact same rfl
+  | rollback _ x _ _ _ hr => obtain ⟨_, _, _, rfl⟩ := (releaseIfHolder_xeq hr).ex; exact same rfl
+  | exclGiveUp _ x _ _ hr => obtain ⟨-, rfl⟩ := releaseExcl_go hr; exact same rfl
+  | exclCas x next => exact same (by unfold casExcl; split <;> rfl)
   | gcChain lwm l passive k ks refs kept gone _ _ _ hg =>
     obtain ⟨hsub, -, -⟩ := gcVersionChain_spec hg
     intro k' v hv e he
@@ -315,11 +323,19 @@ theorem tick_panic_core {ids : List U64} {s : Sys} {x : U64} (h : Reach ids s)
       cases r <;> simp at hp
   | rewrite ks =>
     exfalso
-    rcases ks with _ | ⟨k, ks⟩
-    · simp [tick] at hp
     obtain ⟨e, he⟩ : ∃ e, (s.tx x).state = .Committed e := by
       have := hi.pcst x; rw [hq] at this; exact this
+    rcases ks with _ | ⟨k, ks⟩
+    · simp only [tick, he] at hp
+      rw [releaseIfHolder_eq] at hp; cases hp
     simp [tick, he, rewriteChain_eq] at hp
+  | exclBusy =>
+    exfalso
+    have hsx := (EInv.reach h x (by rw [hq]; trivial)).1
+    simp [tick, releaseExcl, hsx] at hp
+  | exclScan r =>
+    exfalso
+    rcases r with _ | ⟨y, r⟩ <;> simp [tick, mvcc_exclusive.committed_since_begin] at hp
   | rbChain ks =>
     exfalso
     rcases ks with _ | ⟨k, ks⟩

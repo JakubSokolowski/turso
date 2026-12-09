@@ -191,9 +191,11 @@ theorem tick_same {s t : Sys} {x : U64} {p : Pc} (h : tick s x p = .go t)
     | exact absurd rfl (h4 _ _ _)
   all_goals simp only [tick] at h
   all_goals (repeat' split at h)
+  all_goals (try (exfalso; simp_all; done))
   all_goals cases h
   all_goals first
     | exact ⟨rfl, rfl, rfl⟩
+    | (obtain ⟨-, rfl⟩ := releaseExcl_go ‹_›; exact ⟨rfl, rfl, rfl⟩)
     | exact ⟨(beginVisible_move ‹_› _).tx, (beginVisible_move ‹_› _).chain,
         (beginVisible_move ‹_› _).dropped⟩
     | exact ⟨((endVisible_move ‹_› _).2 _ _ _).tx, ((endVisible_move ‹_› _).2 _ _ _).chain,
@@ -337,6 +339,9 @@ theorem FInv.rbChain {s : Sys} {x : U64} {k0 : Nat} {ks : List Nat} (hi : Inv s)
       · exact hi.rinv k v hv (by rw [hr]; simp) (by rw [h1, rx])
   · exact ⟨v, List.mem_append_left _ (by rw [hck k hk]; exact hv), hr⟩
 
+theorem FInv.xeq {s t : Sys} (h : FInv s) (e : XEq s t) : FInv t :=
+  h.txEq e.tx (fun _ _ hv => by rw [e]; exact hv)
+
 theorem FInv.step {ids : List U64} {s s' : Sys} (hi : Inv s) (h : FInv s)
     (hdo : ∀ x e, s.pc x = .waitDeps → (s.tx x).state = .Preparing e → DropOld s x)
     (hs : Step ids s s') : FInv s' := by
@@ -363,26 +368,34 @@ theorem FInv.step {ids : List U64} {s s' : Sys} (hi : Inv s) (h : FInv s)
       simpa [Sys.modTx, Function.update_apply] using (List.mem_insertIdx hj).2 (Or.inr hv)
     · simpa [Sys.modTx, Function.update_apply, hk] using hv
   | insertPanic x k _ => exact h.txEq rfl same
-  | prepare _ x next _ hact _ hp =>
-    unfold prepareTx at hp
-    by_cases hb : s.clock ≤ (s.tx x).begin
-    · simp [hb] at hp
-    simp only [hb, ite_false] at hp
-    cases hp
+  | prepare _ x next hx hact _ hp =>
+    obtain ⟨-, ⟨-, -, -, rfl⟩ | ⟨-, hq, -⟩⟩ := prepareTx_go hx hp
+    · exact h.txEq rfl same
+    refine FInv.xeq ?_ hq
+    unfold prepOld
     exact h.modX (x := x) (fun y hy => by simp [Sys.setPc, Sys.modTx, hy]) (by rw [hact]; simp)
       (by simp [Sys.setPc, Sys.modTx]) (wit_sub same)
   | preparePanic x _ _ => exact h.txEq rfl same
   | commit x e hx hxe hdeps => exact FInv.commit hi h hx hxe hdeps (hdo x e hx hxe)
-  | rollback x _ _ hnc =>
+  | rollback _ x _ _ hnc hr =>
+    refine FInv.xeq ?_ (releaseIfHolder_xeq hr)
     exact h.modX (x := x) (fun y hy => by simp [Sys.setPc, Sys.modTx, hy]) hnc
       (by simp [Sys.setPc, Sys.modTx]) (wit_sub same)
+  | rollbackPanic x _ _ _ hr => exact (releaseIfHolder_ne_panic hr).elim
+  | exclCas x next =>
+    exact h.txEq (by unfold casExcl; split <;> rfl)
+      (fun k v hv => by unfold casExcl; split <;> exact hv)
+  | exclScan x => exact h.txEq rfl same
+  | exclGiveUp _ x _ _ hr => exact h.xeq (releaseExcl_xeq hr)
   | tick _ x hlk ht =>
     generalize hq : s.pc x = q at hlk ht
     cases q with
     | delDecide k i vis => exact h.tickDelDecide hi hq ht
     | rewrite ks =>
       cases ks with
-      | nil => simp only [tick] at ht; cases ht; exact h.txEq rfl same
+      | nil =>
+        obtain ⟨e, -, he, -⟩ := tick_rewriteNil hq (by rw [hq]; exact ht)
+        exact (h.txEq (t := s.setPc x .finishing) rfl same).xeq he
       | cons k0 ks =>
         have hst := hi.pcst x; rw [hq] at hst
         obtain ⟨e, he⟩ := hst

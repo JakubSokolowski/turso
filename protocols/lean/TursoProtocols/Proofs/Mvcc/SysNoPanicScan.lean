@@ -94,6 +94,9 @@ theorem scanIn_chkFrom (s : Sys) (ks : List Nat) : ScanIn s (chkFrom s ks) := by
 theorem lt_of_get {l : List Ver} {i : Nat} {v : Ver} (h : l[i]? = some v) : i < l.length :=
   (List.getElem?_eq_some_iff.mp h).1
 
+theorem ScanInv.xeq {s t : Sys} (h : ScanInv s) (e : XEq s t) : ScanInv t :=
+  fun y => by rw [e]; exact h y
+
 theorem ScanInv.tick {s t : Sys} {x : U64} (h : ScanInv s) (hlk : lockOk s x (s.pc x))
     (ht : tick s x (s.pc x) = .go t) : ScanInv t := by
   have hx := h x
@@ -190,8 +193,8 @@ theorem ScanInv.tick {s t : Sys} {x : U64} (h : ScanInv s) (hlk : lockOk s x (s.
         · exact h.keep (fun _ => rfl) (pc_update_or rfl (by simp [ScanIn]; omega))
   | rewrite ks =>
     rcases ks with _ | ⟨k, ks⟩
-    · simp only [MvccSys.tick] at ht; cases ht
-      exact h.keep (fun _ => rfl) (pc_update_or rfl trivial)
+    · obtain ⟨e, -, he, -⟩ := tick_rewriteNil hq (by rw [hq]; exact ht)
+      exact (h.keep (t := s.setPc x .finishing) (fun _ => rfl) (pc_update_or rfl trivial)).xeq he
     · simp only [MvccSys.tick] at ht
       split at ht
       · simp only [rewriteChain_eq] at ht; cases ht
@@ -214,6 +217,15 @@ theorem ScanInv.tick {s t : Sys} {x : U64} (h : ScanInv s) (hlk : lockOk s x (s.
   | finishing =>
     simp only [MvccSys.tick] at ht; cases ht
     exact h.keep (fun _ => rfl) (pc_update_or rfl trivial)
+  | exclBusy =>
+    obtain ⟨-, rfl⟩ := tick_exclBusy hq (by rw [hq]; exact ht)
+    have h1 : ScanInv { s with excl := mvcc_exclusive.NO_EXCLUSIVE_TX } := h.xeq rfl
+    exact h1.keep (fun _ => rfl) (pc_update_or rfl trivial)
+  | exclScan r =>
+    rcases r with _ | _
+    · rw [tick_exclScanNil (t := t) hq (by rw [hq]; exact ht)]
+      exact h.keep (fun _ => rfl) (pc_update_or rfl (by split <;> trivial))
+    · simp [MvccSys.tick] at ht
   | _ => simp [MvccSys.tick] at ht
 
 theorem ScanInv.step {ids : List U64} {s t : Sys} (h : ScanInv s) (hs : Step ids s t) :
@@ -228,15 +240,25 @@ theorem ScanInv.step {ids : List U64} {s t : Sys} (h : ScanInv s) (hs : Step ids
     exact h.free hl (fun k' hk => by simp [Function.update_of_ne hk])
       (fun _ => Or.inl rfl)
   | insertPanic x => exact h.keep (fun _ => rfl) (pc_update_or rfl trivial)
-  | prepare _ x next _ _ _ hp =>
-    unfold prepareTx at hp
-    split at hp
-    · cases hp
-    · cases hp
-      exact h.keep (fun _ => rfl) (pc_update_or rfl (by split <;> trivial))
+  | prepare _ x next hx _ _ hp =>
+    obtain ⟨-, ⟨-, -, -, rfl⟩ | ⟨-, hq, -⟩⟩ := prepareTx_go hx hp
+    · exact h.keep (fun _ => rfl) (fun _ => Or.inl rfl)
+    · exact (h.keep (t := prepOld s x next) (fun _ => rfl)
+        (pc_update_or rfl (by split <;> trivial))).xeq hq
   | preparePanic x => exact h.keep (fun _ => rfl) (pc_update_or rfl trivial)
   | commit x => exact h.keep (fun _ => rfl) (pc_update_or rfl trivial)
-  | rollback x => exact h.keep (fun _ => rfl) (pc_update_or rfl trivial)
+  | rollback _ x _ _ _ hr =>
+    exact (h.keep (t := (s.modTx x fun t => { t with state := .Aborted }).setPc x
+      (.rbChain (s.tx x).ws)) (fun _ => rfl) (pc_update_or rfl trivial)).xeq
+      (releaseIfHolder_xeq hr)
+  | rollbackPanic x _ _ _ hr => exact (releaseIfHolder_ne_panic hr).elim
+  | exclCas x next =>
+    rcases casExcl_cases ids s x next with ⟨-, hq, -⟩ | ⟨-, hq⟩
+    · exact (h.keep (t := (skipTs s next).setPc x (.exclScan ids)) (fun _ => rfl)
+        (pc_update_or rfl trivial)).xeq hq
+    · rw [hq]; exact h.keep (fun _ => rfl) (fun _ => Or.inl rfl)
+  | exclScan x => exact h.keep (fun _ => rfl) (pc_update_or rfl (by split <;> trivial))
+  | exclGiveUp _ x _ _ hr => exact h.xeq (releaseExcl_xeq hr)
   | tick _ x hlk ht => exact h.tick hlk ht
   | tickPanic x => exact h.keep (fun _ => rfl) (pc_update_or rfl trivial)
   | gcStart => exact h.keep (fun _ => rfl) (fun _ => Or.inl rfl)

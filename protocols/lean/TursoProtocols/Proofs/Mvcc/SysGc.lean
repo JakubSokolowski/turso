@@ -36,6 +36,8 @@ theorem tick_live {s t : Sys} {x : U64} {p : Pc} (h : tick s x p = .go t) (y : U
   cases p <;> simp only [tick] at h
   all_goals (repeat' split at h)
   all_goals cases h
+  all_goals (try (first | contradiction | (injections; done)))
+  excl_subst
   all_goals first
     | exact hy
     | (rw [(beginVisible_move ‹_› _).live] at hy; exact hy)
@@ -50,6 +52,8 @@ theorem tick_gc {s t : Sys} {x : U64} {p : Pc} (h : tick s x p = .go t) :
   cases p <;> simp only [tick] at h
   all_goals (repeat' split at h)
   all_goals cases h
+  all_goals (try (first | contradiction | (injections; done)))
+  excl_subst
   all_goals first
     | exact ⟨rfl, rfl⟩
     | exact ⟨(beginVisible_move ‹_› _).gc, (beginVisible_move ‹_› _).dropped⟩
@@ -66,10 +70,13 @@ theorem step_live {ids : List U64} {s t : Sys} (hs : Step ids s t) (y : U64)
     · left; simpa [beginTx, hyx] using hy
   | tick _ x _ ht => exact Or.inl (tick_live ht y hy)
   | insert _ x k _ _ _ _ hi => obtain ⟨j, -, rfl⟩ := insertVer_eq hi; exact Or.inl hy
-  | prepare _ x next _ _ _ hp =>
-    unfold prepareTx at hp; split at hp
-    · cases hp
-    · cases hp; exact Or.inl hy
+  | prepare _ x next hx _ _ hp =>
+    rcases (prepareTx_go hx hp).2 with ⟨-, -, -, rfl⟩ | ⟨-, hq, -⟩
+    · exact Or.inl hy
+    · obtain ⟨_, _, _, rfl⟩ := hq.ex; exact Or.inl hy
+  | rollback _ x _ _ _ hr => obtain ⟨_, _, _, rfl⟩ := (releaseIfHolder_xeq hr).ex; exact Or.inl hy
+  | exclGiveUp _ x _ _ hr => obtain ⟨-, rfl⟩ := releaseExcl_go hr; exact Or.inl hy
+  | exclCas x next => left; revert hy; unfold casExcl; split <;> exact id
   | _ => exact Or.inl hy
 
 theorem step_clock {ids : List U64} {s t : Sys} (hs : Step ids s t) :
@@ -79,10 +86,13 @@ theorem step_clock {ids : List U64} {s t : Sys} (hs : Step ids s t) :
   | skip next hn => show _ ≤ next.val; omega
   | tick _ x _ ht => exact (tick_frame rfl ht).clock
   | insert _ x k _ _ _ _ hi => obtain ⟨j, -, rfl⟩ := insertVer_eq hi; exact le_refl _
-  | prepare _ x next _ _ hn hp =>
-    unfold prepareTx at hp; split at hp
-    · cases hp
-    · cases hp; show _ ≤ next.val; omega
+  | prepare _ x next hx _ hn hp =>
+    rcases (prepareTx_go hx hp).2 with ⟨-, -, -, rfl⟩ | ⟨-, hq, -⟩
+    · show _ ≤ next.val; omega
+    · obtain ⟨_, _, _, rfl⟩ := hq.ex; show _ ≤ next.val; omega
+  | rollback _ x _ _ _ hr => obtain ⟨_, _, _, rfl⟩ := (releaseIfHolder_xeq hr).ex; exact le_refl _
+  | exclGiveUp _ x _ _ hr => obtain ⟨-, rfl⟩ := releaseExcl_go hr; exact le_refl _
+  | exclCas x next _ _ _ hn => unfold casExcl; split <;> (show _ ≤ next.val; omega)
   | gcStart next _ _ _ _ hn _ => show _ ≤ next.val; omega
   | _ => exact le_refl _
 
@@ -143,7 +153,9 @@ theorem tick_tsLt {s t : Sys} {x : U64} (hi : Inv s) (g : GInv s)
   cases q with
   | rewrite ks =>
     cases ks with
-    | nil => simp only [tick] at ht; cases ht; exact old
+    | nil =>
+      obtain ⟨_, -, hx, -⟩ := tick_rewriteNil hq (by rw [hq]; exact ht)
+      obtain ⟨_, _, _, rfl⟩ := hx.ex; exact old
     | cons k0 ks =>
       obtain ⟨e0, he0⟩ : ∃ e, (s.tx x).state = .Committed e := by
         have := hi.pcst x; rw [hq] at this; exact this
@@ -222,11 +234,9 @@ theorem GInv.step {ids : List U64} {s t : Sys} (g : GInv s) (hi : Inv s) (hs : S
       · exact g.tsLt k' v hv e he
   | prepare _ x next h1 h2 h3 hp =>
     refine g.keep (ids := ids) hi (Step.prepare _ _ x next h1 h2 h3 hp) ?_ ?_ ?_
-    all_goals (unfold prepareTx at hp; split at hp; · cases hp)
-    all_goals cases hp
-    · rfl
-    · rfl
-    · exact same rfl
+    all_goals rcases (prepareTx_go h1 hp).2 with ⟨-, -, -, rfl⟩ | ⟨-, hq, -⟩
+    all_goals (try (obtain ⟨_, _, _, rfl⟩ := hq.ex))
+    all_goals first | rfl | exact same rfl
   | gcStart next lwm passive ks h1 hn hl =>
     refine ⟨g.il, fun k v hv e he => lt_of_lt_of_le (g.tsLt k v hv e he) hcl, ?_,
       fun k v hv => ?_⟩
@@ -288,7 +298,19 @@ theorem GInv.step {ids : List U64} {s t : Sys} (g : GInv s) (hi : Inv s) (hs : S
   | preparePanic x next h1 h2 h3 h4 =>
     exact g.keep (ids := ids) hi (Step.preparePanic _ x next h1 h2 h3 h4) rfl rfl (same rfl)
   | commit x e h1 h2 h3 => exact g.keep (ids := ids) hi (Step.commit _ x e h1 h2 h3) rfl rfl (same rfl)
-  | rollback x h1 h2 h3 => exact g.keep (ids := ids) hi (Step.rollback _ x h1 h2 h3) rfl rfl (same rfl)
+  | rollback _ x h1 h2 h3 hr =>
+    obtain ⟨_, _, _, rfl⟩ := (releaseIfHolder_xeq hr).ex
+    exact g.keep (ids := ids) hi (Step.rollback _ _ x h1 h2 h3 hr) rfl rfl (same rfl)
+  | rollbackPanic x _ _ _ hr => exact (releaseIfHolder_ne_panic hr).elim
+  | exclCas x next h1 h2 h3 h4 =>
+    exact g.keep (ids := ids) hi (Step.exclCas _ x next h1 h2 h3 h4)
+      (by unfold casExcl; split <;> rfl) (by unfold casExcl; split <;> rfl)
+      (same (by unfold casExcl; split <;> rfl))
+  | exclScan x y rest b h1 h2 h3 =>
+    exact g.keep (ids := ids) hi (Step.exclScan _ x y rest b h1 h2 h3) rfl rfl (same rfl)
+  | exclGiveUp _ x h1 h2 hr =>
+    obtain ⟨-, rfl⟩ := releaseExcl_go hr
+    exact g.keep (ids := ids) hi (Step.exclGiveUp _ _ x h1 h2 hr) rfl rfl (same rfl)
   | tickPanic x h1 h2 => exact g.keep (ids := ids) hi (Step.tickPanic _ x h1 h2) rfl rfl (same rfl)
 
 theorem GInv.reach {ids : List U64} {s : Sys} (h : Reach ids s) : GInv s := by
@@ -312,5 +334,146 @@ theorem FInv.reach {ids : List U64} {s : Sys} (h : Reach ids s) : FInv s := by
   | tail hr hs ih =>
     exact FInv.step (Inv.reach hr) ih
       (fun x e hp he => (GInv.reach hr).dropOld (Inv.reach hr) x e hp he) hs
+
+
+/-! ## A transaction in the acquire of `exclusive_tx` holds it
+
+After the CAS, the acquire scans the map and can give `Busy`. In these states
+the transaction holds `exclusive_tx`, and its ID is not `NO_EXCLUSIVE_TX`. So
+the release at `Busy` does not panic. -/
+
+
+/-- The states of the acquire of `exclusive_tx` after the CAS. -/
+def ES : Pc → Prop
+  | .exclScan _ => True
+  | .exclBusy => True
+  | _ => False
+
+/-- Each transaction in the acquire of `exclusive_tx`, after the CAS, holds it. -/
+def EInv (s : Sys) : Prop :=
+  ∀ y, ES (s.pc y) → s.excl = y ∧ y ≠ mvcc_exclusive.NO_EXCLUSIVE_TX
+
+theorem EInv.init : EInv Sys.init := fun _ h => by simp [Sys.init, ES] at h
+
+theorem EInv.same {s t : Sys} (g : EInv s) (hp : t.pc = s.pc) (he : t.excl = s.excl) :
+    EInv t := fun y hy => by rw [hp] at hy; rw [he]; exact g y hy
+
+theorem EInv.upd {s t : Sys} {x : U64} {p : Pc} (g : EInv s)
+    (hp : t.pc = Function.update s.pc x p)
+    (he : t.excl = s.excl ∨ (s.excl = x ∧ t.excl = mvcc_exclusive.NO_EXCLUSIVE_TX))
+    (hnp : ¬ ES p) : EInv t := by
+  intro y hy
+  rw [hp] at hy
+  by_cases hyx : y = x
+  · subst hyx; rw [Function.update_self] at hy; exact absurd hy hnp
+  · rw [Function.update_of_ne hyx] at hy
+    obtain ⟨h1, h2⟩ := g y hy
+    rcases he with he | ⟨he1, -⟩
+    · exact ⟨he.trans h1, h2⟩
+    · exact absurd (h1.symm.trans he1) hyx
+
+theorem chkFrom_nes (s : Sys) (ks : List Nat) : ¬ ES (chkFrom s ks) := by
+  cases ks <;> simp [chkFrom, ES]
+
+theorem EInv.ofTick {s t : Sys} {x : U64} (g : EInv s) (h : tick s x (s.pc x) = .go t) :
+    EInv t := by
+  generalize hq : s.pc x = q at h
+  cases q with
+  | rewrite ks =>
+    cases ks with
+    | nil =>
+      obtain ⟨e, -, hxe, hex, -, -⟩ := tick_rewriteNil hq (by rw [hq]; exact h)
+      intro y hy
+      rw [hxe.pc] at hy
+      by_cases hyx : y = x
+      · subst hyx; simp [Sys.setPc, ES] at hy
+      · simp only [Sys.setPc, Function.update_of_ne hyx] at hy
+        obtain ⟨h1, h2⟩ := g y hy
+        rw [hex, if_neg (by rw [h1]; exact hyx)]
+        exact ⟨h1, h2⟩
+    | cons k ks =>
+      simp only [tick] at h
+      repeat' split at h
+      all_goals (try cases h)
+      exact g.upd rfl (Or.inl rfl) (by simp [ES])
+  | exclBusy =>
+    obtain ⟨hsx, rfl⟩ := tick_exclBusy hq (by rw [hq]; exact h)
+    exact g.upd rfl (Or.inr ⟨hsx, rfl⟩) (by simp [ES])
+  | exclScan r =>
+    cases r with
+    | nil =>
+      rw [tick_exclScanNil (t := t) hq (by rw [hq]; exact h)]
+      intro y hy
+      by_cases hyx : y = x
+      · subst hyx; exact g y (by rw [hq]; trivial)
+      · simp only [Sys.setPc, Function.update_of_ne hyx] at hy; exact g y hy
+    | cons => simp [tick] at h
+  | _ =>
+    simp only [tick] at h
+    repeat' split at h
+    all_goals (try cases h)
+    all_goals (try (first | contradiction | (injections; done)))
+    all_goals first
+      | exact g.upd rfl (Or.inl rfl) (by first | (simp [ES]; done) | exact chkFrom_nes _ _)
+      | exact g.upd (beginVisible_move ‹_› _).pc (Or.inl (beginVisible_move ‹_› _).excl) (by simp [ES])
+      | exact g.upd ((endVisible_move ‹_› _).1).pc (Or.inl ((endVisible_move ‹_› _).1).excl)
+          (by simp [ES])
+      | exact g.upd ((endVisible_move ‹_› _).2 _ _ _).pc
+          (Or.inl ((endVisible_move ‹_› _).2 _ _ _).excl) (by simp [ES])
+      | exact g.upd (x := x) (p := .gone) rfl (Or.inl rfl) (by simp [ES])
+
+theorem EInv.step {ids : List U64} {s t : Sys} (g : EInv s) (hs : Step ids s t) : EInv t := by
+  cases hs with
+  | begin x next _ _ _ => exact g.upd rfl (Or.inl rfl) (by simp [ES])
+  | readStart x k _ _ _ => exact g.upd rfl (Or.inl rfl) (by simp [ES])
+  | delStart x k _ _ _ => exact g.upd rfl (Or.inl rfl) (by simp [ES])
+  | insert _ x k _ _ _ _ hi =>
+    obtain ⟨j, -, rfl⟩ := insertVer_eq hi; exact g.same rfl rfl
+  | insertPanic x => exact g.upd rfl (Or.inl rfl) (by simp [ES])
+  | prepare _ x next hx _ _ hp =>
+    rcases (prepareTx_go hx hp).2 with ⟨-, -, -, rfl⟩ | ⟨-, hq, hex, -, -⟩
+    · exact g.same rfl rfl
+    · obtain ⟨_, _, _, rfl⟩ := hq.ex
+      exact g.upd rfl (Or.inl hex) (by split <;> simp [ES])
+  | preparePanic x => exact g.upd rfl (Or.inl rfl) (by simp [ES])
+  | commit x e => exact g.upd rfl (Or.inl rfl) (by simp [ES])
+  | rollback _ x _ _ _ hr =>
+    rw [releaseIfHolder_eq] at hr; cases hr
+    split
+    · exact g.upd rfl (Or.inr ⟨by assumption, rfl⟩) (by simp [ES])
+    · exact g.upd rfl (Or.inl rfl) (by simp [ES])
+  | rollbackPanic x => exact g.upd rfl (Or.inl rfl) (by simp [ES])
+  | exclCas x next _ _ hh _ =>
+    unfold casExcl; split
+    · rename_i hno
+      have hne : s.excl ≠ x := by simpa [mvcc_exclusive.is_holder] using hh
+      intro y hy
+      by_cases hyx : y = x
+      · subst hyx; exact ⟨rfl, fun h0 => hne (hno.trans h0.symm)⟩
+      · simp only [Sys.setPc, Function.update_of_ne hyx] at hy
+        obtain ⟨h1, h2⟩ := g y hy
+        exact absurd (h1.symm.trans hno) h2
+    · exact g.same rfl rfl
+  | exclScan x y rest b hx _ _ =>
+    obtain ⟨h1, h2⟩ := g x (by rw [hx]; trivial)
+    intro z hz
+    by_cases hzx : z = x
+    · subst hzx; exact ⟨h1, h2⟩
+    · simp only [Sys.setPc, Function.update_of_ne hzx] at hz; exact g z hz
+  | exclGiveUp _ x hx _ hr =>
+    obtain ⟨hsx, rfl⟩ := releaseExcl_go hr
+    intro y hy
+    change ES (s.pc y) at hy
+    obtain ⟨h1, -⟩ := g y hy
+    have hyx : y = x := h1.symm.trans hsx
+    subst hyx; rw [hx] at hy; simp [ES] at hy
+  | tick _ x _ ht => exact g.ofTick ht
+  | tickPanic x => exact g.upd rfl (Or.inl rfl) (by simp [ES])
+  | _ => exact g.same rfl rfl
+
+theorem EInv.reach {ids : List U64} {s : Sys} (h : Reach ids s) : EInv s := by
+  induction h with
+  | refl => exact EInv.init
+  | tail _ hs ih => exact ih.step hs
 
 end TursoProtocols.Proofs.MvccSys

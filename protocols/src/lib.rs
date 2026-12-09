@@ -7,6 +7,7 @@
 //! can translate it to Lean.
 #![cfg_attr(not(test), no_std)]
 
+pub mod mvcc_exclusive;
 pub mod mvcc_txn;
 pub mod mvcc_versions;
 pub mod mvcc_visibility;

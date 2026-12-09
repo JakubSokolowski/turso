@@ -16,7 +16,7 @@ theorem nonvacuous_read : ∃ s, Reach [1#u64, 2#u64] s ∧ Ev.read 2#u64 0 (som
   have r1 := reach_tail (ids := [1#u64, 2#u64]) Relation.ReflTransGen.refl
     (Step.begin _ 1#u64 1#u64 (by simp) rfl rfl)
   have r2 := reach_tail r1 (Step.insert _ _ 1#u64 0 rfl rfl (by lock_free) (fun _ hv => absurd hv List.not_mem_nil) rfl)
-  have r3 := reach_tail r2 (Step.prepare _ _ 1#u64 2#u64 rfl rfl rfl rfl)
+  have r3 := reach_tail r2 (Step.prepare _ _ 1#u64 2#u64 rfl rfl rfl (prepareTx_free (Or.inl rfl) (by decide)))
   have r4 := reach_tail r3 (tick_step (x := 1#u64) .prepared rfl (by lock_free) rfl)
   have r5 := reach_tail r4 (tick_step (x := 1#u64) (.chk [0] 1) rfl trivial rfl)
   have r6 := reach_tail r5 (tick_step (x := 1#u64) (.chkBegin [0] 0) rfl trivial rfl)
@@ -27,7 +27,7 @@ theorem nonvacuous_read : ∃ s, Reach [1#u64, 2#u64] s ∧ Ev.read 2#u64 0 (som
   have r11 := reach_tail r10 (Step.readStart _ 2#u64 0 rfl rfl (by lock_free))
   have r12 := reach_tail r11 (tick_step (x := 2#u64) (.read 0 1) rfl trivial rfl)
   have r13 := reach_tail r12 (tick_step (x := 2#u64) (.readEnd 0 0) rfl trivial rfl)
-  have r14 := reach_tail r13 (Step.prepare _ _ 2#u64 4#u64 rfl rfl rfl rfl)
+  have r14 := reach_tail r13 (Step.prepare _ _ 2#u64 4#u64 rfl rfl rfl (prepareTx_free (Or.inl rfl) (by decide)))
   have r15 := reach_tail r14 (Step.commit _ 2#u64 3#u64 rfl rfl (by intro a h; cases h))
   refine ⟨_, r15, List.mem_singleton.2 rfl, ⟨3#u64, rfl⟩,
     ⟨0, some (.ts 1#u64), none⟩, List.mem_singleton.2 rfl, ⟨1#u64, rfl, by decide⟩, ?_⟩
@@ -41,7 +41,7 @@ theorem nonvacuous_conflict : ∃ s, Reach [1#u64, 2#u64] s ∧
     (Step.begin _ 1#u64 1#u64 (by simp) rfl rfl)
   have r2 := reach_tail r1 (Step.begin _ 2#u64 2#u64 (by simp) rfl rfl)
   have r3 := reach_tail r2 (Step.insert _ _ 1#u64 0 rfl rfl (by lock_free) (fun _ hv => absurd hv List.not_mem_nil) rfl)
-  have r4 := reach_tail r3 (Step.prepare _ _ 1#u64 3#u64 rfl rfl rfl rfl)
+  have r4 := reach_tail r3 (Step.prepare _ _ 1#u64 3#u64 rfl rfl rfl (prepareTx_free (Or.inl rfl) (by decide)))
   have r5 := reach_tail r4 (tick_step (x := 1#u64) .prepared rfl (by lock_free) rfl)
   have r6 := reach_tail r5 (tick_step (x := 1#u64) (.chk [0] 1) rfl trivial rfl)
   have r7 := reach_tail r6 (tick_step (x := 1#u64) (.chkBegin [0] 0) rfl trivial rfl)
@@ -49,7 +49,7 @@ theorem nonvacuous_conflict : ∃ s, Reach [1#u64, 2#u64] s ∧
   have r9 := reach_tail r8 (Step.commit _ 1#u64 2#u64 rfl rfl (by intro a h; cases h))
   have r10 := reach_tail r9 (rewrite_step (x := 1#u64) (e := 2#u64) rfl rfl (by lock_free))
   have r11 := reach_tail r10 (Step.insert _ _ 2#u64 0 rfl rfl (by lock_free) (fun _ hv hb => by rcases List.mem_singleton.1 hv with rfl; cases hb) rfl)
-  have r12 := reach_tail r11 (Step.prepare _ _ 2#u64 4#u64 rfl rfl rfl rfl)
+  have r12 := reach_tail r11 (Step.prepare _ _ 2#u64 4#u64 rfl rfl rfl (prepareTx_free (Or.inl rfl) (by decide)))
   have r13 := reach_tail r12 (tick_step (x := 2#u64) .prepared rfl (by lock_free) rfl)
   have r14 := reach_tail r13 (tick_step (x := 2#u64) (.chk [0] 2) rfl trivial rfl)
   have r15 := reach_tail r14 (tick_step (x := 2#u64) (.chkBegin [0] 1) rfl trivial rfl)
@@ -108,7 +108,7 @@ theorem nonvacuous_gc_holds : nonvacuous_gc := by
   have r1 := reach_tail (ids := [1#u64, 2#u64]) Relation.ReflTransGen.refl
     (Step.begin _ 1#u64 1#u64 (by simp) rfl rfl)
   have r2 := reach_tail r1 (Step.insert _ _ 1#u64 0 rfl rfl (by lock_free) (fun _ hv => absurd hv List.not_mem_nil) rfl)
-  have r3 := reach_tail r2 (Step.prepare _ _ 1#u64 2#u64 rfl rfl rfl rfl)
+  have r3 := reach_tail r2 (Step.prepare _ _ 1#u64 2#u64 rfl rfl rfl (prepareTx_free (Or.inl rfl) (by decide)))
   have r4 := reach_tail r3 (tick_step (x := 1#u64) .prepared rfl (by lock_free) rfl)
   have r5 := reach_tail r4 (tick_step (x := 1#u64) (.chk [0] 1) rfl trivial rfl)
   have r6 := reach_tail r5 (tick_step (x := 1#u64) (.chkBegin [0] 0) rfl trivial rfl)
@@ -122,7 +122,7 @@ theorem nonvacuous_gc_holds : nonvacuous_gc := by
   have r14 := reach_tail r13 (tick_step (x := 2#u64) (.delDecide 0 0 true) rfl trivial (tick_delMark _ _ _ _ _ rfl rfl))
   have r15 := reach_tail r14 (Step.insert _ _ 2#u64 0 rfl rfl (by lock_free)
     (fun _ hv hb => by rcases List.mem_singleton.1 hv with rfl; cases hb) rfl)
-  have r16 := reach_tail r15 (Step.prepare _ _ 2#u64 4#u64 rfl rfl rfl rfl)
+  have r16 := reach_tail r15 (Step.prepare _ _ 2#u64 4#u64 rfl rfl rfl (prepareTx_free (Or.inl rfl) (by decide)))
   have r17 := reach_tail r16 (tick_step (x := 2#u64) .prepared rfl (by lock_free) rfl)
   have r18 := reach_tail r17 (tick_step (x := 2#u64) (.chk [0] 2) rfl trivial rfl)
   have r19 := reach_tail r18 (tick_step (x := 2#u64) (.chkBegin [0] 1) rfl trivial rfl)
@@ -144,5 +144,54 @@ theorem nonvacuous_gc_holds : nonvacuous_gc := by
        simp only [Sys.setPc, Sys.modTx, beginTx, Sys.init, sampleLwm, Function.update_apply] at hl hst
        split_ifs at hl hst <;> simp_all)) (gcVC_ex _ _))
   exact ⟨_, r25, _, by show _ ∈ _ ++ _; exact List.mem_append_right _ (List.mem_singleton_self _)⟩
+
+/-- The CAS of `exclusive_tx` when no transaction holds it. -/
+theorem exclCas_step {ids : List U64} {s : Sys} {x next : U64} (hx : s.pc x = .idle)
+    (ha : (s.tx x).state = .Active) (he : s.excl = mvcc_exclusive.NO_EXCLUSIVE_TX)
+    (hxn : x ≠ mvcc_exclusive.NO_EXCLUSIVE_TX) (hn : s.clock.val + 1 = next.val) :
+    Step ids s ({ s with clock := next, excl := x }.setPc x (.exclScan ids)) := by
+  have h := Step.exclCas (ids := ids) s x next hx ha
+    (by rw [he]; unfold mvcc_exclusive.is_holder; rw [decide_eq_false (fun h => hxn h.symm)]) hn
+  unfold casExcl at h; rwa [if_pos he] at h
+
+/-- The end of the rewrite of a commit that holds `exclusive_tx` and has
+writes: it publishes `e` and releases `exclusive_tx`. -/
+theorem rewriteNil_step {ids : List U64} {s : Sys} {x e : U64} (hp : s.pc x = .rewrite [])
+    (hst : (s.tx x).state = .Committed e) (hex : s.excl = x) (hws : (s.tx x).ws ≠ [])
+    (hlt : ¬ e ≤ s.lastCommitted) :
+    Step ids s ({ s with lastCommitted := e, excl := mvcc_exclusive.NO_EXCLUSIVE_TX }.setPc x .finishing) := by
+  have h1 : publishTx s x e = { s with lastCommitted := e } := by
+    unfold publishTx; rw [if_neg (by tauto)]
+  exact tick_step (.rewrite []) hp trivial (by simp [tick, hst, h1, releaseIfHolder_eq, hex])
+
+/-- 1 takes `exclusive_tx`, inserts the key 0, commits and releases
+`exclusive_tx`. Then 2 inserts the key 1 and commits. -/
+theorem nonvacuous_exclusive_holds : nonvacuous_exclusive := by
+  have r1 := reach_tail (ids := [1#u64, 2#u64]) Relation.ReflTransGen.refl
+    (Step.begin _ 1#u64 1#u64 (by simp) rfl rfl)
+  have r2 := reach_tail r1 (exclCas_step (x := 1#u64) (next := 2#u64) rfl rfl rfl
+    (by rw [noExcl_eq]; decide) rfl)
+  have r3 := reach_tail r2 (Step.exclScan _ 1#u64 1#u64 [1#u64, 2#u64] false rfl (by simp)
+    (by simp [mvcc_exclusive.blocks_acquire]))
+  have r4 := reach_tail r3 (Step.exclScan _ 1#u64 2#u64 [2#u64] false rfl (by simp) rfl)
+  have r5 := reach_tail r4 (tick_step (x := 1#u64) (.exclScan []) rfl trivial rfl)
+  have r6 := reach_tail r5 (Step.insert _ _ 1#u64 0 rfl rfl (by lock_free) (fun _ hv => absurd hv List.not_mem_nil) rfl)
+  have r7 := reach_tail r6 (Step.prepare _ _ 1#u64 3#u64 rfl rfl rfl (prepareTx_free (Or.inr rfl) (by decide)))
+  have r8 := reach_tail r7 (tick_step (x := 1#u64) .prepared rfl (by lock_free) rfl)
+  have r9 := reach_tail r8 (tick_step (x := 1#u64) (.chk [0] 1) rfl trivial rfl)
+  have r10 := reach_tail r9 (tick_step (x := 1#u64) (.chkBegin [0] 0) rfl trivial rfl)
+  have r11 := reach_tail r10 (tick_step (x := 1#u64) (.chk [0] 0) rfl trivial rfl)
+  have r12 := reach_tail r11 (Step.commit _ 1#u64 2#u64 rfl rfl (by intro a h; cases h))
+  have r13 := reach_tail r12 (rewrite_step (x := 1#u64) (e := 2#u64) rfl rfl (by lock_free))
+  have r14 := reach_tail r13 (rewriteNil_step (x := 1#u64) (e := 2#u64) rfl rfl rfl (by decide) (by decide))
+  have r15 := reach_tail r14 (Step.begin _ 2#u64 4#u64 (by simp) rfl rfl)
+  have r16 := reach_tail r15 (Step.insert _ _ 2#u64 1 rfl rfl (by lock_free) (fun _ hv => absurd hv List.not_mem_nil) rfl)
+  have r17 := reach_tail r16 (Step.prepare _ _ 2#u64 5#u64 rfl rfl rfl (prepareTx_free (Or.inl rfl) (by decide)))
+  have r18 := reach_tail r17 (tick_step (x := 2#u64) .prepared rfl (by lock_free) rfl)
+  have r19 := reach_tail r18 (tick_step (x := 2#u64) (.chk [1] 1) rfl trivial rfl)
+  have r20 := reach_tail r19 (tick_step (x := 2#u64) (.chkBegin [1] 0) rfl trivial rfl)
+  have r21 := reach_tail r20 (tick_step (x := 2#u64) (.chk [1] 0) rfl trivial rfl)
+  have r22 := reach_tail r21 (Step.commit _ 2#u64 4#u64 rfl rfl (by intro a h; cases h))
+  exact ⟨_, r22, rfl, ⟨2#u64, rfl⟩, ⟨4#u64, rfl⟩, by decide⟩
 
 end TursoProtocols.Proofs.MvccSys

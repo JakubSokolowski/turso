@@ -40,7 +40,7 @@ def lifeEnd (s : Sys) (v : Ver) : Nat :=
   | some e => e.val
   | none => U64.max
 
-/-- `version_chain_well_formed` (core/mvcc/database/mod.rs:10962-10989), with
+/-- `version_chain_well_formed` (core/mvcc/database/mod.rs:10972-10999), with
 the IDs of committed transactions read as their commit timestamps, in a form
 that compares two versions at a time: each lifetime has begin ≤ end, and two
 non-empty lifetimes do not overlap. The Rust check reads an end ID as
@@ -143,6 +143,21 @@ property speculative_commit (ids : List U64) (s : Sys) (x a : U64) (e : U64)
   ensures
     ∃ c, (s.tx a).state = .Committed c
 
+/-- An exclusive transaction runs alone among the writers: when `x` held
+`exclusive_tx` at its prepare and committed, each other committed transaction
+with writes committed before `x` began or after `x` committed. -/
+property exclusive_serial (ids : List U64) (s : Sys) (x y ex ey : U64)
+  requires
+    Reach ids s
+    x ≠ y
+    x ≠ mvcc_exclusive.NO_EXCLUSIVE_TX
+    s.exclPrep x = true
+    (s.tx x).state = .Committed ex
+    (s.tx y).state = .Committed ey
+    (s.tx y).ws ≠ []
+  ensures
+    ey < (s.tx x).begin ∨ ex < ey
+
 /-- No step panics. No transaction is at `panicked`, and the garbage
 collection is not at `panicked`. So each `panic!`, failed assertion and
 `Impossible` verdict of the shell and of the cores cannot occur, the
@@ -172,5 +187,14 @@ property nonvacuous
       (∃ v ∈ s.chain 0, liveAt s (s.tx 2#u64).begin v)
     ∃ s, Reach [1#u64, 2#u64] s ∧ (∃ c, (s.tx 1#u64).state = .Committed c) ∧
       Ev.conflict 2#u64 ∈ s.log
+
+/-- The assumptions of `exclusive_serial` are not always false: 1 takes
+`exclusive_tx`, inserts the key 0 and commits, and then 2 inserts the key 1
+and commits. -/
+property nonvacuous_exclusive
+  ensures
+    ∃ s, Reach [1#u64, 2#u64] s ∧ s.exclPrep 1#u64 = true ∧
+      (∃ c, (s.tx 1#u64).state = .Committed c) ∧
+      (∃ c, (s.tx 2#u64).state = .Committed c) ∧ (s.tx 2#u64).ws ≠ []
 
 end TursoProtocols.MvccSysProps

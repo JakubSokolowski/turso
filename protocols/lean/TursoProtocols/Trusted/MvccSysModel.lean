@@ -54,7 +54,25 @@ shell, and each failure of a core function, is a step to `Pc.panicked`.
 
 ## Not modeled
 
-- Memory orderings. The model is sequentially consistent.
+- Memory orderings. The model is sequentially consistent. No tool in the
+  repository checks the weak orderings of the Rust atomics. The clock is a
+  mutex (core/mvcc/clock.rs:101), so the model applies to it. A manual audit
+  of each atomic in core/mvcc (37 atomics) found three that the model uses and
+  that neither SeqCst nor a lock orders: the transaction state
+  (core/mvcc/database/mod.rs:1736), `commit_dep_counter` (mod.rs:1320) and
+  `abort_now` (mod.rs:1360). The audit found no reordering of them that gives
+  a result that no sequentially consistent run gives, but it did not prove
+  this. Prepare stores `Preparing` in the clock lock (mod.rs:3492), and each
+  begin timestamp comes from the clock lock too. The audit did not check the
+  orderings in the crossbeam skip maps. Other tools cover parts of this gap:
+  - Shuttle (testing/stress/tests/shuttle_mvcc.rs,
+    core/mvcc/database/tests.rs:4549) explores the thread interleavings of the
+    real code, but it runs each atomic operation as sequentially consistent.
+  - ThreadSanitizer (.claude/skills/debugging/SKILL.md:35) finds data races on
+    non-atomic memory. It is not in CI.
+  - The debug-build shadow checker (core/mvcc/database/shadow.rs) checks unique
+    timestamps, first committer wins and speculative commit at run time, on
+    the real hardware memory model.
 - The B-tree, tombstones, the checkpoint and the logical log. So the garbage
   collection sees no version in the B-tree, `ckpt_max` is 0, and no root page
   is protected.

@@ -1530,6 +1530,137 @@ fn test_gc_keeps_finalized_tx_state_of_tx_still_in_txs() {
     );
 }
 
+/// What this test checks: the chain spec accepts a chain where a deleter committed but
+/// did not rewrite its ID yet, and a newer version of the row committed after it.
+/// Why this matters: with group commit, a follower whose record another leader wrote
+/// rewrites its IDs without the commit lock, in chunks that yield. Other transactions
+/// commit in this state. The spec of the delete path must not fire on it.
+/// Run with `RUSTFLAGS="--cfg anodized_panic --cfg anodized_discard_specs"`.
+#[test]
+fn test_chain_spec_accepts_unrewritten_committed_end() {
+    let db = MvccTestDbNoConn::new();
+    let mvcc_store = db.get_mvcc_store();
+    mvcc_store.set_group_commit_enabled(true);
+    let table_id: MVTableId = (-2).into();
+    let rows = (MVCC_COMMIT_BATCH_SIZE + 1) as i64;
+
+    let conn1 = db.connect();
+    let tx1 = mvcc_store.begin_tx(conn1.pager.load().clone()).unwrap();
+    for id in 1..=rows {
+        mvcc_store
+            .insert(tx1, generate_simple_string_row(table_id, id, "v1"))
+            .unwrap();
+    }
+    commit_tx(mvcc_store.clone(), &conn1, tx1).unwrap();
+
+    // tx2 deletes each row. txm writes another row, so that it can lead the group.
+    let conn2 = db.connect();
+    let tx2 = mvcc_store.begin_tx(conn2.pager.load().clone()).unwrap();
+    for id in 1..=rows {
+        assert!(mvcc_store
+            .delete(tx2, RowID::new(table_id, RowKey::Int(id)))
+            .unwrap());
+    }
+    let connm = db.connect();
+    let txm = mvcc_store.begin_tx(connm.pager.load().clone()).unwrap();
+    mvcc_store
+        .insert(txm, generate_simple_string_row(table_id, rows + 1, "m"))
+        .unwrap();
+
+    // While the commit lock is held, both commits go in the queue and park.
+    let lock = mvcc_store.commit_coordinator.pager_commit_lock.clone();
+    assert!(lock.write());
+    let mut commit2 = mvcc_store
+        .commit_tx(tx2, &conn2, crate::MAIN_DB_ID)
+        .unwrap();
+    step_until_queued(&mvcc_store, &mut commit2, &conn2);
+    let mut commitm = mvcc_store
+        .commit_tx(txm, &connm, crate::MAIN_DB_ID)
+        .unwrap();
+    step_until_queued(&mvcc_store, &mut commitm, &connm);
+    lock.unlock();
+
+    // txm leads the group and writes the record of tx2 too.
+    while let IOResult::IO(io) = commitm.step(&mvcc_store).unwrap() {
+        io.wait(connm.db.io.as_ref()).unwrap();
+    }
+
+    // tx2 commits, and its chunked rewrite yields after the first chunk.
+    let unrewritten = |store: &Arc<crate::MvStore>| {
+        (1..=rows).rev().find(|id| {
+            let row_id = RowID::new(table_id, RowKey::Int(*id));
+            let chain = store.rows.get(&row_id).unwrap();
+            let versions = chain.value().read();
+            versions
+                .iter()
+                .any(|v| v.end() == Some(TxTimestampOrID::TxID(tx2)))
+        })
+    };
+    let mut paused_at = None;
+    for _ in 0..10_000 {
+        let committed = matches!(
+            mvcc_store.txs.get(&tx2).unwrap().value().state.load(),
+            TransactionState::Committed(_)
+        );
+        if committed {
+            if let Some(id) = unrewritten(&mvcc_store) {
+                paused_at = Some(id);
+                break;
+            }
+        }
+        match commit2.step(&mvcc_store).unwrap() {
+            IOResult::IO(io) => io.wait(conn2.db.io.as_ref()).unwrap(),
+            IOResult::Done(_) => panic!("the deleter finished its rewrite without a yield"),
+        }
+    }
+    let id = paused_at.expect("the deleter did not stop between commit and rewrite");
+    let row_id = RowID::new(table_id, RowKey::Int(id));
+    assert!(
+        !lock.is_write_locked(),
+        "the follower holds the commit lock in its rewrite"
+    );
+
+    // A newer version of the deleted row commits while the end is still the ID of tx2.
+    let conn3 = db.connect();
+    let tx3 = mvcc_store.begin_tx(conn3.pager.load().clone()).unwrap();
+    mvcc_store
+        .insert(tx3, generate_simple_string_row(table_id, id, "v3"))
+        .unwrap();
+    commit_tx(mvcc_store.clone(), &conn3, tx3).unwrap();
+    assert_eq!(unrewritten(&mvcc_store), Some(id));
+
+    // The delete path checks the chain spec on this chain.
+    let conn4 = db.connect();
+    let tx4 = mvcc_store.begin_tx(conn4.pager.load().clone()).unwrap();
+    assert!(mvcc_store.delete(tx4, row_id.clone()).unwrap());
+    assert!(mvcc_store.read(tx4, &row_id).unwrap().is_none());
+}
+
+/// Steps a commit until its record is in the group-commit queue.
+fn step_until_queued(
+    mvcc_store: &Arc<crate::MvStore>,
+    commit: &mut StateMachine<
+        Box<CommitStateMachine<crate::mvcc::MvccClock, crate::alloc::DynAllocator>>,
+    >,
+    conn: &Arc<Connection>,
+) {
+    for _ in 0..10_000 {
+        match commit.step(mvcc_store).unwrap() {
+            IOResult::IO(io) => {
+                if matches!(
+                    commit.inner_mut().state,
+                    CommitState::AwaitGroupCommit { .. }
+                ) {
+                    return;
+                }
+                io.wait(conn.db.io.as_ref()).unwrap();
+            }
+            IOResult::Done(_) => panic!("the commit finished while the commit lock was held"),
+        }
+    }
+    panic!("the commit did not reach the group-commit queue");
+}
+
 /// Test Hekaton register-and-report: speculative read increments CommitDepCounter
 /// and adds to CommitDepSet.
 #[test]

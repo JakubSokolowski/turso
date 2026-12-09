@@ -10975,10 +10975,13 @@ fn chain_has_version_written_by(versions: &[RowVersion], tx_id: TxID) -> bool {
 }
 
 /// Spec helper: true when the committed lifetimes in `versions` are well formed.
-/// A version with a `Timestamp` begin has the lifetime `[begin, end)`, where an
-/// end that is not a `Timestamp` is infinite. Each lifetime has `begin <= end`
-/// (one transaction that inserts and deletes a row gives `begin == end`), and no
-/// two non-empty lifetimes overlap.
+/// A version with a `Timestamp` begin has the lifetime `[begin, end)`. An end of
+/// `None` is infinite. An end `TxID` is not known yet: the deleter can be
+/// committed and not have rewritten its ID, and a newer version can commit before
+/// the rewrite. Each known lifetime has `begin <= end` (one transaction that
+/// inserts and deletes a row gives `begin == end`), and no two non-empty
+/// lifetimes overlap. A lifetime with an end that is not known only has to
+/// begin after the lifetimes before it.
 #[cfg(anodized_panic)]
 fn version_chain_well_formed(versions: &[RowVersion]) -> bool {
     let mut lifetimes = Vec::new();
@@ -10987,10 +10990,11 @@ fn version_chain_well_formed(versions: &[RowVersion]) -> bool {
             continue;
         };
         let end = match rv.end() {
-            Some(TxTimestampOrID::Timestamp(end)) => end,
-            None | Some(TxTimestampOrID::TxID(_)) => u64::MAX,
+            Some(TxTimestampOrID::Timestamp(end)) => Some(end),
+            None => Some(u64::MAX),
+            Some(TxTimestampOrID::TxID(_)) => None,
         };
-        if begin > end {
+        if end.is_some_and(|end| begin > end) {
             return false;
         }
         lifetimes.push((begin, end));
@@ -10998,13 +11002,13 @@ fn version_chain_well_formed(versions: &[RowVersion]) -> bool {
     lifetimes.sort_unstable();
     let mut covered_until = 0;
     for (begin, end) in lifetimes {
-        if begin == end {
+        if end == Some(begin) {
             continue;
         }
         if begin < covered_until {
             return false;
         }
-        covered_until = end;
+        covered_until = end.unwrap_or(begin);
     }
     true
 }

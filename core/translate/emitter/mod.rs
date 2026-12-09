@@ -2185,7 +2185,7 @@ pub(crate) fn emit_columns_and_dependencies(
 pub(crate) fn emit_index_column_value_old_image(
     program: &mut ProgramBuilder,
     resolver: &Resolver,
-    table_references: &mut TableReferences,
+    table_references: &TableReferences,
     table_cursor_id: usize,
     table_internal_id: TableInternalId,
     index: &Index,
@@ -2241,7 +2241,7 @@ pub(crate) fn emit_index_column_value_old_image(
 pub(crate) fn emit_partial_index_where_old_image(
     program: &mut ProgramBuilder,
     resolver: &Resolver,
-    table_references: &mut TableReferences,
+    table_references: &TableReferences,
     table_cursor_id: usize,
     table_internal_id: TableInternalId,
     index: &Index,

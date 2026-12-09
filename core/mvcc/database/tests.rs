@@ -2159,6 +2159,51 @@ fn test_commit_dep_threaded_abort_cascades() {
     );
 }
 
+/// What this test checks: a transaction can write again to a chain after the rollback
+/// of a transaction that it depends on removed its first write from the chain.
+/// Why this matters: the transaction deleted the version of a Preparing writer. The
+/// writer rolled back and removed that version, so the chain has no version of the
+/// transaction, but the chain is still in its write set. The next write adds the chain
+/// again. The transaction must abort, and its rollback of the same chain twice does
+/// nothing the second time.
+/// Run with `RUSTFLAGS="--cfg anodized_panic --cfg anodized_discard_specs"`.
+#[test]
+fn test_write_set_spec_accepts_chain_again_after_dependency_abort() {
+    let db = MvccTestDbNoConn::new();
+    let mvcc_store = db.get_mvcc_store();
+    commit_dep_insert_initial_row(&db);
+
+    let writer_conn = db.connect();
+    let writer_tx_id = commit_dep_begin_preparing_writer(&mvcc_store, &writer_conn, "modified");
+
+    // The delete is speculative: it ends the version of the Preparing writer.
+    let conn = db.connect();
+    let tx_id = mvcc_store.begin_tx(conn.pager.load().clone()).unwrap();
+    assert!(mvcc_store.delete(tx_id, commit_dep_row_id(1)).unwrap());
+    assert_eq!(mvcc_store.tx_write_set_len(tx_id), Some(1));
+
+    mvcc_store.rollback_tx(
+        writer_tx_id,
+        writer_conn.pager.load().clone(),
+        &writer_conn,
+        crate::MAIN_DB_ID,
+    );
+    assert!(mvcc_store.tx_should_abort(tx_id));
+
+    // The rollback restored the initial version. The transaction deletes it.
+    assert!(mvcc_store.delete(tx_id, commit_dep_row_id(1)).unwrap());
+
+    let commit_result = commit_tx(mvcc_store, &conn, tx_id);
+    assert!(
+        matches!(commit_result, Err(LimboError::CommitDependencyAborted)),
+        "expected CommitDependencyAborted, got: {commit_result:?}",
+    );
+    assert_eq!(
+        commit_dep_read_committed(&db, &[1]),
+        vec![Some(commit_dep_row(1, "initial"))],
+    );
+}
+
 /// Hekaton §2.7: multiple readers depending on the same Preparing writer
 /// all cascade-abort when the writer aborts.
 #[test]

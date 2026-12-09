@@ -1229,9 +1229,13 @@ struct SavepointRollbackResult {
 }
 
 /// The version chains that a transaction wrote, in the order of its first write
-/// to each chain. A chain is in the write set exactly when it has a version that
-/// the transaction created or deleted, so a writer adds a chain only when the
-/// chain had no such version before the write. Thus each chain appears once.
+/// to each chain. A chain is in the write set when it has a version that the
+/// transaction created or deleted, so a writer adds a chain only when the chain
+/// had no such version before the write. Thus each chain appears once, with one
+/// exception: the rollback of a transaction that this transaction depends on can
+/// remove the version of the other transaction that this transaction deleted.
+/// A later write then adds the chain again. This transaction must abort then,
+/// and its rollback of a chain a second time does nothing.
 #[derive(Debug)]
 struct WriteSet<A: RowVersionAllocator = TursoAllocator> {
     entries: Vec<(RowID, RowVersions<A>)>,
@@ -1250,12 +1254,19 @@ impl<A: RowVersionAllocator> WriteSet<A> {
         Self::default()
     }
 
-    #[spec(
-        requires: self.entries.len() > 4096
-            || !self.entries.iter().any(|(_, chain)| Arc::ptr_eq(chain, &row_versions)),
-    )]
     fn push(&mut self, id: RowID, row_versions: RowVersions<A>) {
         self.entries.push((id, row_versions));
+    }
+
+    /// Spec helper: true when `row_versions` is not in the write set. Above 4096
+    /// entries it returns true without the search, so that spec runs stay fast.
+    #[cfg(anodized_panic)]
+    fn spec_lacks_chain(&self, row_versions: &RowVersions<A>) -> bool {
+        self.entries.len() > 4096
+            || !self
+                .entries
+                .iter()
+                .any(|(_, chain)| Arc::ptr_eq(chain, row_versions))
     }
 
     fn len(&self) -> usize {
@@ -1382,7 +1393,12 @@ impl<A: RowVersionAllocator> Transaction<A> {
 
     /// Adds a chain that this transaction just wrote for the first time. The caller
     /// must make sure that the chain had no version of this transaction before the
-    /// write, because the write set does not check for duplicates.
+    /// write, because the write set does not check for duplicates. See [`WriteSet`]
+    /// for the duplicate that a transaction that must abort can add.
+    #[spec(
+        requires: self.shared.abort_now.load(Ordering::Acquire)
+            || self.write_set.lock().spec_lacks_chain(&row_versions),
+    )]
     fn add_to_write_set(&self, id: RowID, row_versions: RowVersions<A>) {
         turso_assert_eq!(
             self.state,

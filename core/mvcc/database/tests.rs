@@ -1636,6 +1636,118 @@ fn test_chain_spec_accepts_unrewritten_committed_end() {
     assert!(mvcc_store.read(tx4, &row_id).unwrap().is_none());
 }
 
+/// What this test checks: GC removes a deleted version whose inserter committed but did
+/// not rewrite its ID yet, and the GC spec accepts this removal.
+/// Why this matters: with group commit, a follower rewrites its IDs without the commit
+/// lock, in chunks that yield. Another transaction can delete its row and commit in this
+/// state. GC then removes the old version by its end timestamp, and the begin ID does
+/// not change whether a reader can see it.
+/// Run with `RUSTFLAGS="--cfg anodized_panic --cfg anodized_discard_specs"`.
+#[test]
+fn test_gc_spec_accepts_removal_of_unrewritten_begin() {
+    let db = MvccTestDbNoConn::new();
+    let mvcc_store = db.get_mvcc_store();
+    mvcc_store.set_group_commit_enabled(true);
+    let table_id: MVTableId = (-2).into();
+    let rows = (MVCC_COMMIT_BATCH_SIZE + 1) as i64;
+
+    // tx1 inserts each row. txm writes another row, so that it can lead the group.
+    let conn1 = db.connect();
+    let tx1 = mvcc_store.begin_tx(conn1.pager.load().clone()).unwrap();
+    for id in 1..=rows {
+        mvcc_store
+            .insert(tx1, generate_simple_string_row(table_id, id, "v1"))
+            .unwrap();
+    }
+    let connm = db.connect();
+    let txm = mvcc_store.begin_tx(connm.pager.load().clone()).unwrap();
+    mvcc_store
+        .insert(txm, generate_simple_string_row(table_id, rows + 1, "m"))
+        .unwrap();
+
+    // While the commit lock is held, both commits go in the queue and park.
+    let lock = mvcc_store.commit_coordinator.pager_commit_lock.clone();
+    assert!(lock.write());
+    let mut commit1 = mvcc_store
+        .commit_tx(tx1, &conn1, crate::MAIN_DB_ID)
+        .unwrap();
+    step_until_queued(&mvcc_store, &mut commit1, &conn1);
+    let mut commitm = mvcc_store
+        .commit_tx(txm, &connm, crate::MAIN_DB_ID)
+        .unwrap();
+    step_until_queued(&mvcc_store, &mut commitm, &connm);
+    lock.unlock();
+
+    // txm leads the group and writes the record of tx1 too.
+    while let IOResult::IO(io) = commitm.step(&mvcc_store).unwrap() {
+        io.wait(connm.db.io.as_ref()).unwrap();
+    }
+
+    // tx1 commits, and its chunked rewrite yields after the first chunk.
+    let unrewritten = |store: &Arc<crate::MvStore>| {
+        (1..=rows).rev().find(|id| {
+            let row_id = RowID::new(table_id, RowKey::Int(*id));
+            let chain = store.rows.get(&row_id).unwrap();
+            let versions = chain.value().read();
+            versions
+                .iter()
+                .any(|v| v.begin() == Some(TxTimestampOrID::TxID(tx1)))
+        })
+    };
+    let mut paused_at = None;
+    for _ in 0..10_000 {
+        let committed = matches!(
+            mvcc_store.txs.get(&tx1).unwrap().value().state.load(),
+            TransactionState::Committed(_)
+        );
+        if committed {
+            if let Some(id) = unrewritten(&mvcc_store) {
+                paused_at = Some(id);
+                break;
+            }
+        }
+        match commit1.step(&mvcc_store).unwrap() {
+            IOResult::IO(io) => io.wait(conn1.db.io.as_ref()).unwrap(),
+            IOResult::Done(_) => panic!("the inserter finished its rewrite without a yield"),
+        }
+    }
+    let id = paused_at.expect("the inserter did not stop between commit and rewrite");
+    let row_id = RowID::new(table_id, RowKey::Int(id));
+
+    // tx2 replaces the row while its begin is still the ID of tx1.
+    let conn2 = db.connect();
+    let tx2 = mvcc_store.begin_tx(conn2.pager.load().clone()).unwrap();
+    assert!(mvcc_store.delete(tx2, row_id.clone()).unwrap());
+    mvcc_store
+        .insert(tx2, generate_simple_string_row(table_id, id, "v2"))
+        .unwrap();
+    commit_tx(mvcc_store.clone(), &conn2, tx2).unwrap();
+    assert_eq!(unrewritten(&mvcc_store), Some(id));
+
+    // No reader can see the version of tx1, so GC removes it.
+    mvcc_store.drop_unused_row_versions();
+    {
+        let chain = mvcc_store.rows.get(&row_id).unwrap();
+        let versions = chain.value().read();
+        assert_eq!(versions.len(), 1);
+        assert!(matches!(
+            versions[0].begin(),
+            Some(TxTimestampOrID::Timestamp(_))
+        ));
+    }
+
+    // tx1 finishes its rewrite without the removed version.
+    while let IOResult::IO(io) = commit1.step(&mvcc_store).unwrap() {
+        io.wait(conn1.db.io.as_ref()).unwrap();
+    }
+    let conn3 = db.connect();
+    let tx3 = mvcc_store.begin_tx(conn3.pager.load().clone()).unwrap();
+    assert_eq!(
+        mvcc_store.read(tx3, &row_id).unwrap(),
+        Some(generate_simple_string_row(table_id, id, "v2"))
+    );
+}
+
 /// Steps a commit until its record is in the group-commit queue.
 fn step_until_queued(
     mvcc_store: &Arc<crate::MvStore>,

@@ -2359,20 +2359,43 @@ fn attribute_type_oid(
     column: &turso_core::schema::Column,
     is_strict: bool,
 ) -> i64 {
-    let (element, is_enum) = match schema.get_type_def(&column.ty_str, is_strict) {
-        Some(td) if !td.is_builtin => (user_type_oid(td.stored_name()), td.enum_values().is_some()),
-        _ => (sqlite_type_to_pg_oid(&column.ty_str), false),
+    let type_def = schema.get_type_def(&column.ty_str, is_strict);
+    let element = match type_def {
+        Some(td) if !td.is_builtin => user_type_oid(td.stored_name()),
+        _ => sqlite_type_to_pg_oid(&column.ty_str),
     };
     if column.array_dimensions() == 0 {
         return element;
     }
-    if is_enum {
-        return enum_array_type_oid(element);
+    // An array type that pg_type does not have, such as an array of a
+    // domain, gets the oid of its element type.
+    array_type_oid(element, type_def.map(Arc::as_ref)).unwrap_or(element)
+}
+
+/// The oid of the type that `ty` names without its `[]`: the element type of
+/// an array, else `ty` itself. None when `ty` is a type name that tursopg
+/// does not know.
+pub(crate) fn element_type_oid(ty: &turso_core::dialect::TypeRef) -> Option<i64> {
+    match &ty.identity {
+        turso_core::dialect::TypeIdentity::Registered(td) if !td.is_builtin => {
+            Some(user_type_oid(td.stored_name()))
+        }
+        turso_core::dialect::TypeIdentity::Registered(td) => pg_type_oid(td.stored_name()),
+        turso_core::dialect::TypeIdentity::Name(name) => pg_type_oid(name),
+    }
+}
+
+/// The oid of the array type whose elements have the type `element`
+/// (`typarray` of its pg_type row). None when pg_type has no such array type,
+/// as for an array of a domain. `type_def` is the element type when it is
+/// registered.
+pub(crate) fn array_type_oid(element: i64, type_def: Option<&TypeDef>) -> Option<i64> {
+    if type_def.is_some_and(|td| !td.is_builtin && td.enum_values().is_some()) {
+        return Some(enum_array_type_oid(element));
     }
     built_in_type(element)
         .map(|ty| ty.array_oid)
-        .filter(|array_oid| *array_oid != 0)
-        .unwrap_or(element)
+        .filter(|&array_oid| array_oid != 0)
 }
 
 pub(crate) const SUPERUSER_OID: i64 = 10;

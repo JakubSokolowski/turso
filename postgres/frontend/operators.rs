@@ -2,12 +2,12 @@
 //! the refusal of an operator that has no row for the types of its operands.
 
 use crate::casts::{converts_to_text, resolve, wraps_negative_integers, CastType};
-use crate::catalog::{pg_type_category, pg_type_name, pg_type_oid};
+use crate::catalog::{array_type_oid, pg_type_category, pg_type_name, pg_type_oid};
 use crate::error::{sqlstate_error, sqlstate_error_with_hint};
 use crate::functions::{built_in_input_error, format_type, undefined_operator_of};
 use crate::pg_type::{
-    built_in_array_element, built_in_type, type_input, DateOperator, FloatOperator, FloatType,
-    IntegerOperator, IntegerType, IntervalOperator,
+    built_in_array_element, type_input, DateOperator, FloatOperator, FloatType, IntegerOperator,
+    IntegerType, IntervalOperator,
 };
 use turso_core::ast;
 use turso_core::dialect::{
@@ -1651,7 +1651,7 @@ fn checked_registered_type(ty: &ast::Type) -> Option<Checked> {
     let element = pg_type_oid(&ty.name).filter(|oid| CHECKED_TYPES.contains(oid))?;
     let oid = match ty.array_dimensions {
         0 => element,
-        1 => array_type_oid(element)?,
+        1 => array_type_oid(element, None)?,
         _ => return None,
     };
     Some(Checked {
@@ -1661,20 +1661,12 @@ fn checked_registered_type(ty: &ast::Type) -> Option<Checked> {
     })
 }
 
-/// The oid of the array of the type `element` (`typarray` of its pg_type row),
-/// `None` when it has no array.
-fn array_type_oid(element: i64) -> Option<i64> {
-    built_in_type(element)
-        .map(|ty| ty.array_oid)
-        .filter(|&oid| oid != 0)
-}
-
 /// FIXME(registered-types): An integer that has no registered type is taken to be an integer (int4), but it may be a bigint, such as count(*) or an integer written with more digits. So a string literal next to it is cast to bigint, and `check_number_literal` only refuses one out of the range of int4 when it is out of the range of int8. A type for each value replaces this.
 fn checked_engine_type(ty: EngineType, array_dimensions: u32) -> Option<Checked> {
     let element = engine_type_oid(ty)?;
     let oid = match array_dimensions {
         0 => element,
-        1 => array_type_oid(element)?,
+        1 => array_type_oid(element, None)?,
         _ => return None,
     };
     let cast_to = match ty {

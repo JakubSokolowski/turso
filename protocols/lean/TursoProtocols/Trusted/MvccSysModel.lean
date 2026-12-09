@@ -43,12 +43,21 @@ shell, and each failure of a core function, is a step to `Pc.panicked`.
 - A statement that gets a write-write conflict leaves the transaction idle. The
   shell then rolls back (core/vdbe/execute.rs:15086); the model also lets it go
   on.
+- The garbage collection is one more actor (`Sys.gc`). It samples the low-water
+  mark under the clock lock, collects the chain of each key in one step under
+  the write lock of that chain, and then prunes the finalized cache one entry at
+  a time. `compute_lwm` reads the map of transactions in one instant. The
+  passive mode of the checkpoint is a free choice at each collection. The keys
+  that a collection visits are a free choice: rows can come and go during the
+  scan of the row map. `dropped` is the ghost list of the versions that the
+  collection removed from each chain.
 
 ## Not modeled
 
 - Memory orderings. The model is sequentially consistent.
-- The B-tree, tombstones, the checkpoint, the logical log,
-  garbage collection and the prune of the finalized cache.
+- The B-tree, tombstones, the checkpoint and the logical log. So the garbage
+  collection sees no version in the B-tree, `ckpt_max` is 0, and no root page
+  is protected.
 - The fast path `is_visible_at` of the read (core/mvcc/database/mod.rs:11280).
 - Exclusive transactions and schema conflicts: the model never refuses a
   prepare for them.
@@ -133,11 +142,22 @@ inductive Ev where
   | read (x : U64) (k : Nat) (r : Option Nat) (w : Bool)
   | conflict (x : U64)
 
+/-- Where the garbage collection is. `lwm` is the low-water mark that it
+sampled, `passive` is the passive mode of the checkpoint, `ks` are the keys that
+it did not collect yet, and `refs` are the transaction IDs that the collected
+chains name. -/
+inductive GcPc where
+  | idle
+  | scan (lwm : U64) (passive : Bool) (ks : List Nat) (refs : List U64)
+  | prune (refs : List U64)
+  | panicked
+
 /-- The system. `clock`, `tx`, `live` (the map `txs`), `fin` (the cache
 `finalized_tx_states`) and `chain` (the chain of each key) are the shared
 memory. `tx x` stays after
-`remove_tx`: it is the memory that a removed transaction had. `nextVid`,
-`deps` and `log` are ghost. -/
+`remove_tx`: it is the memory that a removed transaction had. `gc` is the
+place of the garbage collection. `nextVid`, `deps`, `log` and `dropped` are
+ghost. -/
 @[rust "core/mvcc/clock.rs:92-107" "core/mvcc/database/mod.rs:7094-7102"]
 structure Sys where
   clock : U64
@@ -149,11 +169,13 @@ structure Sys where
   deps : U64 → U64 → Bool
   pc : U64 → Pc
   log : List Ev
+  gc : GcPc
+  dropped : Nat → List Ver
 
 /-- The clock is 0, the memory is empty, and no transaction began. -/
 def Sys.init : Sys :=
   ⟨0#u64, fun _ => Tx.empty, fun _ => false, fun _ => none, fun _ => [], 0, fun _ _ => false,
-    fun _ => .init, []⟩
+    fun _ => .init, [], .idle, fun _ => []⟩
 
 def Sys.setPc (s : Sys) (x : U64) (p : Pc) : Sys := { s with pc := Function.update s.pc x p }
 
@@ -352,6 +374,82 @@ leaf removeTx (rust := "core/mvcc/database/mod.rs:6962" "protocols/src/mvcc_txn.
     | _ => s.fin
   { s with fin := fin, live := Function.update s.live x false, pc := Function.update s.pc x .gone }
 
+/-- `compute_lwm`: the smallest begin timestamp of the transactions in the map
+that are active or preparing, or `u64::MAX` when there is none. -/
+leaf lwmOf (rust := "core/mvcc/database/mod.rs:8237-8249") (s : Sys) (l : U64) : Prop :=
+  let inLwm : U64 → Prop := fun x => s.live x = true ∧
+    ((s.tx x).state = .Active ∨ ∃ e, (s.tx x).state = .Preparing e)
+  (∀ x, inLwm x → l ≤ (s.tx x).begin) ∧
+  ((∃ x, inLwm x ∧ (s.tx x).begin = l) ∨ (l = core.num.U64.MAX ∧ ∀ x, ¬ inLwm x))
+
+/-- `sample_gc_lwm`: under the clock lock, the collection takes a timestamp and
+computes the low-water mark. It then scans the keys `ks`. -/
+leaf sampleLwm (rust := "core/mvcc/database/mod.rs:8445-8451" "core/mvcc/database/mod.rs:8692-8701")
+    (s : Sys) (next lwm : U64) (passive : Bool) (ks : List Nat) : Sys :=
+  { s with clock := next, gc := .scan lwm passive ks [] }
+
+/-- `gc_chain_now`: a sampled mark of `u64::MAX` is computed again, under the
+lock of the chain. -/
+leaf chainLwm (rust := "core/mvcc/database/mod.rs:8468-8472") (s : Sys) (lwm l : U64) : Prop :=
+  if lwm = core.num.U64.MAX then lwmOf s l else l = lwm
+
+/-- `has_current`: a version of the chain has a timestamp begin and no end. -/
+leaf hasCurrent (rust := "core/mvcc/database/mod.rs:8875-8877") (vs : List Ver) : Bool :=
+  vs.any fun v => (match v.begin with | some (.ts _) => true | _ => false) && v.end.isNone
+
+/-- The `retain` of the rules 1 and 2 of `gc_version_chain`. No version of the
+model is in the B-tree or materialized, and `ckpt_max` is 0. It gives the
+versions that stay and the versions that leave. -/
+leaf gcRetain (rust := "core/mvcc/database/mod.rs:8885-8898")
+    (lwm : U64) (passive hc : Bool) : List Ver → Out (List Ver × List Ver)
+  | [] => .go ([], [])
+  | v :: vs =>
+    match (mvcc_versions.gc_keep lwm 0#u64 passive (coreField v.begin) (coreField v.end)
+        false false hc).match, gcRetain lwm passive hc vs with
+    | .ok true, .go (kept, gone) => .go (v :: kept, gone)
+    | .ok false, .go (kept, gone) => .go (kept, v :: gone)
+    | _, _ => .panic
+
+/-- `gc_version_chain`: the rules 1 and 2, and then the rule 3 on a chain of
+one version. It gives the versions that stay and the versions that leave. -/
+leaf gcVersionChain (rust := "core/mvcc/database/mod.rs:8864-8916")
+    (lwm : U64) (passive : Bool) (vs : List Ver) : Out (List Ver × List Ver) :=
+  match gcRetain lwm passive (hasCurrent vs) vs with
+  | .go ([v], gone) =>
+    match (mvcc_versions.gc_drop_last lwm 0#u64 passive (coreField v.begin) (coreField v.end)
+        false).match with
+    | .ok true => .go ([], v :: gone)
+    | .ok false => .go ([v], gone)
+    | _ => .panic
+  | o => o
+
+/-- `collect_referenced_txids`: the transaction IDs in the begin and end fields
+of the chain. -/
+leaf txIds (rust := "core/mvcc/database/mod.rs:8807-8816") : List Ver → List U64
+  | [] => []
+  | v :: vs =>
+    let ids : Option Mvcc.Field → List U64 := fun
+      | some (.tx t) => [t]
+      | _ => []
+    ids v.begin ++ ids v.end ++ txIds vs
+
+/-- `gc_table_row_versions` on the key `k`: under the write lock, the chain
+becomes `kept`, the versions `gone` leave it, and the IDs of `kept` go in the
+references. -/
+leaf gcKey (rust := "core/mvcc/database/mod.rs:8753-8755")
+    (s : Sys) (lwm : U64) (passive : Bool) (k : Nat) (ks : List Nat) (refs : List U64)
+    (kept gone : List Ver) : Sys :=
+  { s with
+    chain := Function.update s.chain k kept
+    dropped := Function.update s.dropped k (s.dropped k ++ gone)
+    gc := .scan lwm passive ks (refs ++ txIds kept) }
+
+/-- `prune_finalized_tx_states` drops the entry of `t` from the cache: no
+collected chain names `t`, and `t` is not in the map. -/
+leaf pruneDrops (rust := "core/mvcc/database/mod.rs:8818-8841")
+    (s : Sys) (refs : List U64) (t : U64) : Prop :=
+  mvcc_versions.prune_keep (decide (t ∈ refs)) (s.live t) = .ok false
+
 /-! ## One effect of a scan -/
 
 /-- The conflict check of the keys `ks`: it starts at the newest version of the
@@ -524,6 +622,29 @@ inductive Step (ids : List U64) : Sys → Sys → Prop where
       lockOk s x (s.pc x) → tick s x (s.pc x) = .go s' → Step ids s s'
   | tickPanic (s : Sys) (x : U64) :
       lockOk s x (s.pc x) → tick s x (s.pc x) = .panic → Step ids s (s.setPc x .panicked)
+  /-- The garbage collection starts. -/
+  | gcStart (s : Sys) (next lwm : U64) (passive : Bool) (ks : List Nat) :
+      s.gc = .idle → s.clock.val + 1 = next.val → lwmOf s lwm →
+      Step ids s (sampleLwm s next lwm passive ks)
+  /-- The collection of the chain of `k`, under its write lock. -/
+  | gcChain (s : Sys) (lwm l : U64) (passive : Bool) (k : Nat) (ks : List Nat)
+      (refs : List U64) (kept gone : List Ver) :
+      s.gc = .scan lwm passive (k :: ks) refs → lockFree s k → chainLwm s lwm l →
+      gcVersionChain l passive (s.chain k) = .go (kept, gone) →
+      Step ids s (gcKey s lwm passive k ks refs kept gone)
+  | gcChainPanic (s : Sys) (lwm l : U64) (passive : Bool) (k : Nat) (ks : List Nat)
+      (refs : List U64) :
+      s.gc = .scan lwm passive (k :: ks) refs → lockFree s k → chainLwm s lwm l →
+      gcVersionChain l passive (s.chain k) = .panic → Step ids s { s with gc := .panicked }
+  /-- The scan of the keys is done; the prune starts. -/
+  | gcScanEnd (s : Sys) (lwm : U64) (passive : Bool) (refs : List U64) :
+      s.gc = .scan lwm passive [] refs → Step ids s { s with gc := .prune refs }
+  /-- `prune_finalized_tx_states` removes the entry of `t` from the cache. -/
+  | gcPrune (s : Sys) (refs : List U64) (t : U64) :
+      s.gc = .prune refs → pruneDrops s refs t →
+      Step ids s { s with fin := Function.update s.fin t none }
+  | gcEnd (s : Sys) (refs : List U64) :
+      s.gc = .prune refs → Step ids s { s with gc := .idle }
 
 /-- The states that the system reaches from `Sys.init`. -/
 def Reach (ids : List U64) (s : Sys) : Prop := Relation.ReflTransGen (Step ids) Sys.init s

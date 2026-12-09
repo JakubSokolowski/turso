@@ -348,6 +348,13 @@ theorem TU.step {ids : List U64} {s s' : Sys} (h : TU s) (hs : Step ids s s') : 
   | tick _ x _ ht => exact h.frame (tick_frame rfl ht)
   | tickPanic x _ ht =>
     exact h.frame ((Frame.rfl' _).setPc (tick_ne_init ht (by simp)) (by simp))
+  | gcStart next _ _ _ _ hn _ =>
+    exact h.frame ⟨by simp [sampleLwm]; omega, fun _ => rfl, fun _ => rfl, fun _ => Iff.rfl⟩
+  | gcChain => exact h.frame ⟨le_refl _, fun _ => rfl, fun _ => rfl, fun _ => Iff.rfl⟩
+  | gcChainPanic => exact h.frame ⟨le_refl _, fun _ => rfl, fun _ => rfl, fun _ => Iff.rfl⟩
+  | gcScanEnd => exact h.frame ⟨le_refl _, fun _ => rfl, fun _ => rfl, fun _ => Iff.rfl⟩
+  | gcPrune => exact h.frame ⟨le_refl _, fun _ => rfl, fun _ => rfl, fun _ => Iff.rfl⟩
+  | gcEnd => exact h.frame ⟨le_refl _, fun _ => rfl, fun _ => rfl, fun _ => Iff.rfl⟩
 
 theorem TU.reach {ids : List U64} {s : Sys} (h : Reach ids s) : TU s := by
   induction h with

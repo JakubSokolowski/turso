@@ -1,4 +1,4 @@
-import TursoProtocols.Proofs.Mvcc.SysRead
+import TursoProtocols.Proofs.Mvcc.SysGc
 
 /-! # The proofs of the properties in `Trusted/MvccSysProps.lean` -/
 
@@ -70,5 +70,74 @@ theorem chain_well_formed_holds : chain_well_formed := by
 theorem first_committer_wins_holds : first_committer_wins := by
   intro ids s x y ex ey k hr hxy hx hy hwx hwy
   exact (FInv.reach hr).fcw k x y ex ey hxy hx hy hwx hwy
+
+theorem gc_safe_holds : gc_safe := by
+  intro ids s k v x hr hv hl hst hlive
+  obtain ⟨e, b, hend, -, hla, -, -⟩ := (GInv.reach hr).dropped k v hv
+  have h3 : (s.tx x).begin.val < e.val := hlive.2 e (by simp [resolve, hend])
+  have := hla x ⟨hl, hst⟩
+  omega
+
+theorem marks_resolvable_holds : marks_resolvable := by
+  intro ids s k v t hr hv hm
+  exact Or.inl ((Inv.reach hr).fo k v hv t hm).1
+
+/-- A delete marks a visible version when the conflict check finds no conflict. -/
+theorem tick_delMark (s : Sys) (x : U64) (k i : Nat) (v : Ver) (hv : (s.chain k)[i]? = some v)
+    (hc : TursoProtocols.Mvcc.conflict s.table (s.reader x) v.rv = ok false) :
+    tick s x (.delDecide k i true) =
+      .go (({ s with chain := Function.update s.chain k ((s.chain k).set i { v with «end» := some (.tx x) }) }.modTx x
+            fun t => addKey t k).setPc x .idle) := by
+  simp [tick, hv, hc, mvcc_versions.delete_checks_conflict, mvcc_versions.delete_step, Result.match.ok]
+
+/-- The collection at the mark `u64::MAX` drops the deleted version of the
+run of `nonvacuous_gc_holds` and keeps the new version. -/
+theorem gcVC_ex (a b : Nat) :
+    gcVersionChain core.num.U64.MAX false [⟨a, some (.ts 1#u64), some (.ts 3#u64)⟩, ⟨b, some (.ts 3#u64), none⟩] =
+      .go ([⟨b, some (.ts 3#u64), none⟩], [⟨a, some (.ts 1#u64), some (.ts 3#u64)⟩]) := by
+  have h : ¬ (U64.rMax < (3 : Nat)) := by simp [U64.rMax]
+  simp [gcVersionChain, gcRetain, hasCurrent, coreField, mvcc_versions.gc_keep, mvcc_versions.gc_drop_last, Result.match.ok, h]
+
+set_option maxHeartbeats 2000000 in
+theorem nonvacuous_gc_holds : nonvacuous_gc := by
+  have r1 := reach_tail (ids := [1#u64, 2#u64]) Relation.ReflTransGen.refl
+    (Step.begin _ 1#u64 1#u64 (by simp) rfl rfl)
+  have r2 := reach_tail r1 (Step.insert _ _ 1#u64 0 rfl rfl (by lock_free) (fun _ hv => absurd hv List.not_mem_nil) rfl)
+  have r3 := reach_tail r2 (Step.prepare _ _ 1#u64 2#u64 rfl rfl rfl rfl)
+  have r4 := reach_tail r3 (tick_step (x := 1#u64) .prepared rfl (by lock_free) rfl)
+  have r5 := reach_tail r4 (tick_step (x := 1#u64) (.chk [0] 1) rfl trivial rfl)
+  have r6 := reach_tail r5 (tick_step (x := 1#u64) (.chkBegin [0] 0) rfl trivial rfl)
+  have r7 := reach_tail r6 (tick_step (x := 1#u64) (.chk [0] 0) rfl trivial rfl)
+  have r8 := reach_tail r7 (Step.commit _ 1#u64 1#u64 rfl rfl (by intro a h; cases h))
+  have r9 := reach_tail r8 (rewrite_step (x := 1#u64) (e := 1#u64) rfl rfl (by lock_free))
+  have r10 := reach_tail r9 (Step.begin _ 2#u64 3#u64 (by simp) rfl rfl)
+  have r11 := reach_tail r10 (Step.delStart _ 2#u64 0 rfl rfl (by lock_free))
+  have r12 := reach_tail r11 (tick_step (x := 2#u64) (.delBegin 0 1) rfl trivial rfl)
+  have r13 := reach_tail r12 (tick_step (x := 2#u64) (.delEnd 0 0) rfl trivial rfl)
+  have r14 := reach_tail r13 (tick_step (x := 2#u64) (.delDecide 0 0 true) rfl trivial (tick_delMark _ _ _ _ _ rfl rfl))
+  have r15 := reach_tail r14 (Step.insert _ _ 2#u64 0 rfl rfl (by lock_free)
+    (fun _ hv hb => by rcases List.mem_singleton.1 hv with rfl; cases hb) rfl)
+  have r16 := reach_tail r15 (Step.prepare _ _ 2#u64 4#u64 rfl rfl rfl rfl)
+  have r17 := reach_tail r16 (tick_step (x := 2#u64) .prepared rfl (by lock_free) rfl)
+  have r18 := reach_tail r17 (tick_step (x := 2#u64) (.chk [0] 2) rfl trivial rfl)
+  have r19 := reach_tail r18 (tick_step (x := 2#u64) (.chkBegin [0] 1) rfl trivial rfl)
+  have r20 := reach_tail r19 (tick_step (x := 2#u64) (.chk [0] 1) rfl trivial rfl)
+  have r21 := reach_tail r20 (tick_step (x := 2#u64) (.chk [0] 0) rfl trivial rfl)
+  have r22 := reach_tail r21 (Step.commit _ 2#u64 3#u64 rfl rfl (by intro a h; cases h))
+  have r23 := reach_tail r22 (rewrite_step (x := 2#u64) (e := 3#u64) rfl rfl (by lock_free))
+  have r24 := reach_tail r23 (Step.gcStart _ 5#u64 core.num.U64.MAX false [0] rfl rfl (by
+    refine ⟨fun x hx => ?_, Or.inr ⟨rfl, fun x hx => ?_⟩⟩ <;>
+    (obtain ⟨hl, hst⟩ := hx
+     simp only [Sys.setPc, Sys.modTx, beginTx, Sys.init, Function.update_apply] at hl hst
+     split_ifs at hl hst <;> simp_all)))
+  have r25 := reach_tail r24 (Step.gcChain _ core.num.U64.MAX core.num.U64.MAX false 0 [] [] _ _ rfl
+    (by intro y; refine ⟨?_, ?_⟩ <;>
+      (simp only [Sys.setPc, Sys.modTx, beginTx, Sys.init, sampleLwm, Function.update_apply]; split_ifs <;> rfl)) (by
+      unfold chainLwm; rw [ite_eq_left_iff.mpr (fun h => absurd rfl h)]
+      refine ⟨fun x hx => ?_, Or.inr ⟨rfl, fun x hx => ?_⟩⟩ <;>
+      (obtain ⟨hl, hst⟩ := hx
+       simp only [Sys.setPc, Sys.modTx, beginTx, Sys.init, sampleLwm, Function.update_apply] at hl hst
+       split_ifs at hl hst <;> simp_all)) (gcVC_ex _ _))
+  exact ⟨_, r25, _, by show _ ∈ _ ++ _; exact List.mem_append_right _ (List.mem_singleton_self _)⟩
 
 end TursoProtocols.Proofs.MvccSys

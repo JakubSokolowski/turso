@@ -13,7 +13,12 @@ namespace TursoProtocols.Proofs.MvccSys
 
 /-- A field of a version of the chain of `k` resolves to `c`. -/
 def Wit (s : Sys) (k : Nat) (c : U64) : Prop :=
-  ∃ v ∈ s.chain k, resolve s v.begin = some c ∨ resolve s v.end = some c
+  ∃ v ∈ s.chain k ++ s.dropped k, resolve s v.begin = some c ∨ resolve s v.end = some c
+
+/-- Each field of a dropped version that resolves is at or before the begin of `x`. -/
+def DropOld (s : Sys) (x : U64) : Prop :=
+  ∀ k, ∀ v ∈ s.dropped k, ∀ c, (resolve s v.begin = some c ∨ resolve s v.end = some c) →
+    c.val ≤ (s.tx x).begin.val
 
 structure FInv (s : Sys) : Prop where
   fcw : ∀ k x y ex ey, x ≠ y → (s.tx x).state = .Committed ex →
@@ -37,7 +42,8 @@ theorem resolve_keep {s t : Sys}
     · cases h
   · cases h
 
-theorem wit_sub {s t : Sys} (hsub : ∀ k, ∀ v ∈ s.chain k, v ∈ t.chain k) :
+theorem wit_sub {s t : Sys}
+    (hsub : ∀ k, ∀ v ∈ s.chain k ++ s.dropped k, v ∈ t.chain k ++ t.dropped k) :
     (∀ f c, resolve s f = some c → resolve t f = some c) → ∀ k c, Wit s k c → Wit t k c :=
   fun hr k _ ⟨v, hv, h⟩ => ⟨v, hsub k v hv, h.imp (hr _ _) (hr _ _)⟩
 
@@ -54,7 +60,7 @@ theorem FInv.keep {s t : Sys} (h : FInv s)
     rw [e] at hy hk; exact hw k ey (h.wit y ey hy k hk)
 
 theorem FInv.txEq {s t : Sys} (h : FInv s) (ht : t.tx = s.tx)
-    (hw : ∀ k, ∀ v ∈ s.chain k, v ∈ t.chain k) : FInv t :=
+    (hw : ∀ k, ∀ v ∈ s.chain k ++ s.dropped k, v ∈ t.chain k ++ t.dropped k) : FInv t :=
   h.keep (fun a _ _ => by rw [ht])
     (wit_sub hw (fun _ _ hr => by rw [resolve_congr ht]; exact hr))
 
@@ -78,10 +84,15 @@ the conflict check of `x` passed the field that `y` left in the chain. -/
 theorem commit_lt {s : Sys} {x e y ey : U64} {k : Nat} (hi : Inv s) (hf : FInv s)
     (hx : s.pc x = .waitDeps) (hxe : (s.tx x).state = .Preparing e)
     (hdeps : ∀ a, s.deps x a = true → ∃ c, (s.tx a).state = .Committed c)
-    (hwx : k ∈ (s.tx x).ws)
+    (hdo : DropOld s x) (hwx : k ∈ (s.tx x).ws)
     (hy : (s.tx y).state = .Committed ey) (hwy : k ∈ (s.tx y).ws) :
     ey < (s.tx x).begin := by
   obtain ⟨v, hv, hr⟩ := hf.wit y ey hy k hwy
+  rcases List.mem_append.1 hv with hv | hv
+  swap
+  · have hle := hdo k v hv ey hr
+    have hne := u64_val_ne (hi.tu.endBegin y x ey (by rw [hx]; simp) ((hi.b4 y).2.2 ey hy))
+    show ey.val < (s.tx x).begin.val; omega
   have hok : OK s x v := by
     have := hi.okc x; rw [hx] at this; exact this k hwx (by simp) v hv
   have hnb : ¬ blocked s x := by
@@ -127,7 +138,7 @@ theorem commit_lt {s : Sys} {x e y ey : U64} {k : Nat} (hi : Inv s) (hf : FInv s
 
 theorem FInv.commit {s : Sys} {x e : U64} {p : Pc} (hi : Inv s) (hf : FInv s)
     (hx : s.pc x = .waitDeps) (hxe : (s.tx x).state = .Preparing e)
-    (hdeps : ∀ a, s.deps x a = true → ∃ c, (s.tx a).state = .Committed c) :
+    (hdeps : ∀ a, s.deps x a = true → ∃ c, (s.tx a).state = .Committed c) (hdo : DropOld s x) :
     FInv ((s.modTx x fun t => { t with state := .Committed e }).setPc x p) := by
   generalize ht : ((s.modTx x fun t => { t with state := .Committed e }).setPc x p) = t
   have htx : ∀ y, y ≠ x → t.tx y = s.tx y := fun y hy => by
@@ -135,6 +146,7 @@ theorem FInv.commit {s : Sys} {x e : U64} {p : Pc} (hi : Inv s) (hf : FInv s)
   have hxx : t.tx x = { s.tx x with state := .Committed e } := by
     subst ht; simp [Sys.setPc, Sys.modTx]
   have hc : t.chain = s.chain := by subst ht; rfl
+  have hd : t.dropped = s.dropped := by subst ht; rfl
   have hnb : ¬ blocked s x := by
     rintro ⟨d, hd, hab⟩; obtain ⟨c, hc⟩ := hdeps d hd; rw [hc] at hab
     rcases hab with hab | hab <;> cases hab
@@ -148,12 +160,12 @@ theorem FInv.commit {s : Sys} {x e : U64} {p : Pc} (hi : Inv s) (hf : FInv s)
       have hbx : b ≠ x := hax ▸ Ne.symm hab
       rw [htx b hbx] at hb hwb ⊢; rw [hxx] at ha hwa ⊢
       simp only [mvcc_visibility.TxState.Committed.injEq] at ha hwa; subst ha
-      exact Or.inr (commit_lt hi hf hx hxe hdeps hwa hb hwb)
+      exact Or.inr (commit_lt hi hf hx hxe hdeps hdo hwa hb hwb)
     · by_cases hbx : b = x
       · rw [hbx] at hb hwb ⊢
         rw [htx a hax] at ha hwa ⊢; rw [hxx] at hb hwb ⊢
         simp only [mvcc_visibility.TxState.Committed.injEq] at hb hwb; subst hb
-        exact Or.inl (commit_lt hi hf hx hxe hdeps hwb ha hwa)
+        exact Or.inl (commit_lt hi hf hx hxe hdeps hdo hwb ha hwa)
       · rw [htx a hax] at ha hwa ⊢; rw [htx b hbx] at hb hwb ⊢
         exact hf.fcw k a b ea eb hab ha hb hwa hwb
   · by_cases hyx : y = x
@@ -161,18 +173,18 @@ theorem FInv.commit {s : Sys} {x e : U64} {p : Pc} (hi : Inv s) (hf : FInv s)
       simp only [mvcc_visibility.TxState.Committed.injEq] at hy hwy; subst hy
       obtain ⟨v, hv, hm⟩ := hi.we x k hwy (Or.inr ⟨_, hxe⟩) hnb
       have rx : resolve t (some (.tx x)) = some e := by simp [resolve, hxx]
-      refine ⟨v, by rw [hc]; exact hv, ?_⟩
+      refine ⟨v, by rw [hc, hd]; exact List.mem_append_left _ hv, ?_⟩
       rcases hm with hm | hm
       · left; rw [hm]; exact rx
       · right; rw [hm]; exact rx
     · rw [htx y hyx] at hy hwy
       obtain ⟨v, hv, hr⟩ := hf.wit y ey hy k hwy
-      exact ⟨v, by rw [hc]; exact hv, hr.imp (resolve_keep hcom) (resolve_keep hcom)⟩
+      exact ⟨v, by rw [hc, hd]; exact hv, hr.imp (resolve_keep hcom) (resolve_keep hcom)⟩
 
 /-- A tick that does not change the memory of transactions or the chain. -/
 theorem tick_same {s t : Sys} {x : U64} {p : Pc} (h : tick s x p = .go t)
     (h1 : ∀ ks, p ≠ .rewrite ks) (h2 : ∀ ks, p ≠ .rbChain ks) (h3 : p ≠ .terminate)
-    (h4 : ∀ k i b, p ≠ .delDecide k i b) : t.tx = s.tx ∧ t.chain = s.chain := by
+    (h4 : ∀ k i b, p ≠ .delDecide k i b) : t.tx = s.tx ∧ t.chain = s.chain ∧ t.dropped = s.dropped := by
   cases p
   all_goals try first
     | exact absurd rfl (h1 _) | exact absurd rfl (h2 _) | exact absurd rfl h3
@@ -181,10 +193,13 @@ theorem tick_same {s t : Sys} {x : U64} {p : Pc} (h : tick s x p = .go t)
   all_goals (repeat' split at h)
   all_goals cases h
   all_goals first
-    | exact ⟨rfl, rfl⟩
-    | exact ⟨(beginVisible_move ‹_› _).tx, (beginVisible_move ‹_› _).chain⟩
-    | exact ⟨((endVisible_move ‹_› _).2 _ _ _).tx, ((endVisible_move ‹_› _).2 _ _ _).chain⟩
-    | exact ⟨(endVisible_move ‹_› _).1.tx, (endVisible_move ‹_› _).1.chain⟩
+    | exact ⟨rfl, rfl, rfl⟩
+    | exact ⟨(beginVisible_move ‹_› _).tx, (beginVisible_move ‹_› _).chain,
+        (beginVisible_move ‹_› _).dropped⟩
+    | exact ⟨((endVisible_move ‹_› _).2 _ _ _).tx, ((endVisible_move ‹_› _).2 _ _ _).chain,
+        ((endVisible_move ‹_› _).2 _ _ _).dropped⟩
+    | exact ⟨(endVisible_move ‹_› _).1.tx, (endVisible_move ‹_› _).1.chain,
+        (endVisible_move ‹_› _).1.dropped⟩
     | contradiction
 
 theorem FInv.mark {s : Sys} {x : U64} {k0 i : Nat} {v : Ver} (hi : Inv s) (h : FInv s)
@@ -215,21 +230,25 @@ theorem FInv.mark {s : Sys} {x : U64} {k0 i : Nat} {v : Ver} (hi : Inv s) (h : F
   have htx : ∀ y, y ≠ x → t.tx y = s.tx y := fun y hy => by
     subst ht; simp [Sys.setPc, Sys.modTx, hy]
   have htxx : t.tx x = addKey (s.tx x) k0 := by subst ht; simp [Sys.setPc, Sys.modTx]
+  have hdt : t.dropped = s.dropped := by subst ht; rfl
   refine h.modX (x := x) htx (by rw [hact]; simp) (by rw [htxx]; simp [hact])
     (fun hr k c ⟨u, hu, hu'⟩ => ?_)
+  rcases List.mem_append.1 hu with hu | hu
+  swap
+  · exact ⟨u, List.mem_append_right _ (by rw [hdt]; exact hu), hu'.imp (hr _ _) (hr _ _)⟩
   by_cases hk : k = k0
   · subst hk
     rcases mem_set_or (a := { v with «end» := some (.tx x) }) hv hu with hu2 | hu2
-    · exact ⟨u, by rw [hc0]; exact hu2, hu'.imp (hr _ _) (hr _ _)⟩
+    · exact ⟨u, List.mem_append_left _ (by rw [hc0]; exact hu2), hu'.imp (hr _ _) (hr _ _)⟩
     · subst hu2
       refine ⟨{ u with «end» := some (.tx x) }, ?_, ?_⟩
-      · rw [hc0]
+      · rw [hc0]; apply List.mem_append_left
         exact mem_of_get (l := (s.chain k).set i { u with «end» := some (.tx x) }) (i := i)
           (List.getElem?_set_self hil)
       rcases hu' with hu' | hu'
       · exact Or.inl (hr _ _ hu')
       · rw [hre] at hu'; cases hu'
-  · exact ⟨u, by rw [hck k hk]; exact hu, hu'.imp (hr _ _) (hr _ _)⟩
+  · exact ⟨u, List.mem_append_left _ (by rw [hck k hk]; exact hu), hu'.imp (hr _ _) (hr _ _)⟩
 
 theorem FInv.tickDelDecide {s t : Sys} {x : U64} {k i : Nat} {vis : Bool} (hi : Inv s)
     (h : FInv s) (hp : s.pc x = .delDecide k i vis) (ht : tick s x (.delDecide k i vis) = .go t) :
@@ -267,15 +286,19 @@ theorem FInv.rewrite {s : Sys} {x e : U64} {k0 : Nat} {ks : List Nat} (h : FInv 
   have hck : ∀ k, k ≠ k0 → t.chain k = s.chain k := fun k hk => by
     subst ht; simp [Sys.setPc, Function.update_apply, hk]
   have hres : resolve t = resolve s := resolve_congr htx
+  have hdt : t.dropped = s.dropped := by subst ht; rfl
   refine h.keep (fun _ _ _ => by rw [htx]) fun k c ⟨v, hv, hr⟩ => ?_
-  unfold Wit; rw [hres]
+  unfold Wit; rw [hres, hdt]
+  rcases List.mem_append.1 hv with hv | hv
+  swap
+  · exact ⟨v, List.mem_append_right _ hv, hr⟩
   by_cases hk : k = k0
   · subst hk
-    refine ⟨⟨v.id, rwF x e v.begin, rwF x e v.end⟩, ?_, ?_⟩
+    refine ⟨⟨v.id, rwF x e v.begin, rwF x e v.end⟩, List.mem_append_left _ ?_, ?_⟩
     · rw [hc0]; unfold rwC; exact List.mem_map_of_mem hv
     · show resolve s (rwF x e v.begin) = some c ∨ resolve s (rwF x e v.end) = some c
       rw [res_rwF hst, res_rwF hst]; exact hr
-  · exact ⟨v, by rw [hck k hk]; exact hv, hr⟩
+  · exact ⟨v, List.mem_append_left _ (by rw [hck k hk]; exact hv), hr⟩
 
 theorem FInv.rbChain {s : Sys} {x : U64} {k0 : Nat} {ks : List Nat} (hi : Inv s) (h : FInv s)
     (hx : s.pc x = .rbChain (k0 :: ks)) :
@@ -290,13 +313,17 @@ theorem FInv.rbChain {s : Sys} {x : U64} {k0 : Nat} {ks : List Nat} (hi : Inv s)
   have hck : ∀ k, k ≠ k0 → t.chain k = s.chain k := fun k hk => by
     subst ht; simp [Sys.setPc, Function.update_apply, hk]
   have hres : resolve t = resolve s := resolve_congr htx
+  have hdt : t.dropped = s.dropped := by subst ht; rfl
   refine h.keep (fun _ _ _ => by rw [htx]) fun k c ⟨v, hv, hr⟩ => ?_
-  unfold Wit; rw [hres]
+  unfold Wit; rw [hres, hdt]
+  rcases List.mem_append.1 hv with hv | hv
+  swap
+  · exact ⟨v, List.mem_append_right _ hv, hr⟩
   by_cases hk : k = k0
   · subst hk
     rw [hc0]
     cases hb : isTxOf x v.begin
-    · refine ⟨clrEnd x v, mem_rbC' hv hb, ?_⟩
+    · refine ⟨clrEnd x v, List.mem_append_left _ (mem_rbC' hv hb), ?_⟩
       rw [clrEnd_begin]
       rcases hr with hr | hr
       · exact Or.inl hr
@@ -308,11 +335,13 @@ theorem FInv.rbChain {s : Sys} {x : U64} {k0 : Nat} {ks : List Nat} (hi : Inv s)
       rcases hr with hr | hr
       · rw [h1, rx] at hr; cases hr
       · exact hi.rinv k v hv (by rw [hr]; simp) (by rw [h1, rx])
-  · exact ⟨v, by rw [hck k hk]; exact hv, hr⟩
+  · exact ⟨v, List.mem_append_left _ (by rw [hck k hk]; exact hv), hr⟩
 
-theorem FInv.step {ids : List U64} {s s' : Sys} (hi : Inv s) (h : FInv s) (hs : Step ids s s') :
-    FInv s' := by
-  have same : ∀ k, ∀ v ∈ s.chain k, v ∈ s.chain k := fun _ _ hv => hv
+theorem FInv.step {ids : List U64} {s s' : Sys} (hi : Inv s) (h : FInv s)
+    (hdo : ∀ x e, s.pc x = .waitDeps → (s.tx x).state = .Preparing e → DropOld s x)
+    (hs : Step ids s s') : FInv s' := by
+  have same : ∀ k, ∀ v ∈ s.chain k ++ s.dropped k, v ∈ s.chain k ++ s.dropped k :=
+    fun _ _ hv => hv
   cases hs with
   | begin x next _ hx _ =>
     have h0 := hi.initTx x hx
@@ -325,6 +354,10 @@ theorem FInv.step {ids : List U64} {s s' : Sys} (hi : Inv s) (h : FInv s) (hs : 
     obtain ⟨j, hj, rfl⟩ := insertVer_eq hi'
     refine h.modX (x := x) (fun y hy => by simp [Sys.modTx, hy]) (by rw [hact]; simp)
       (by simp [Sys.modTx, hact]) (wit_sub fun k' v hv => ?_)
+    rcases List.mem_append.1 hv with hv | hv
+    swap
+    · exact List.mem_append_right _ hv
+    apply List.mem_append_left
     by_cases hk : k' = k
     · subst hk
       simpa [Sys.modTx, Function.update_apply] using (List.mem_insertIdx hj).2 (Or.inr hv)
@@ -339,7 +372,7 @@ theorem FInv.step {ids : List U64} {s s' : Sys} (hi : Inv s) (h : FInv s) (hs : 
     exact h.modX (x := x) (fun y hy => by simp [Sys.setPc, Sys.modTx, hy]) (by rw [hact]; simp)
       (by simp [Sys.setPc, Sys.modTx]) (wit_sub same)
   | preparePanic x _ _ => exact h.txEq rfl same
-  | commit x e hx hxe hdeps => exact FInv.commit hi h hx hxe hdeps
+  | commit x e hx hxe hdeps => exact FInv.commit hi h hx hxe hdeps (hdo x e hx hxe)
   | rollback x _ _ hnc =>
     exact h.modX (x := x) (fun y hy => by simp [Sys.setPc, Sys.modTx, hy]) hnc
       (by simp [Sys.setPc, Sys.modTx]) (wit_sub same)
@@ -367,13 +400,26 @@ theorem FInv.step {ids : List U64} {s s' : Sys} (hi : Inv s) (h : FInv s) (hs : 
       exact h.modX (x := x) (fun y hy => by simp [Sys.setPc, Sys.modTx, hy]) (by rw [hab]; simp)
         (by simp [Sys.setPc, Sys.modTx]) (wit_sub same)
     | _ =>
-      obtain ⟨h1, h2⟩ := tick_same ht (by simp) (by simp) (by simp) (by simp)
-      exact h.txEq h1 (fun k v hv => h2 ▸ hv)
+      obtain ⟨h1, h2, h3⟩ := tick_same ht (by simp) (by simp) (by simp) (by simp)
+      exact h.txEq h1 (fun k v hv => h2 ▸ h3 ▸ hv)
   | tickPanic x _ _ => exact h.txEq rfl same
-
-theorem FInv.reach {ids : List U64} {s : Sys} (h : Reach ids s) : FInv s := by
-  induction h with
-  | refl => exact FInv.init
-  | tail hr hs ih => exact FInv.step (Inv.reach hr) ih hs
+  | gcStart => exact h.txEq rfl same
+  | gcChain _ _ _ k _ _ kept gone _ _ _ hg =>
+    obtain ⟨_, -, hall⟩ := gcVersionChain_spec hg
+    refine h.txEq rfl fun k' v hv => ?_
+    show v ∈ Function.update s.chain k kept k' ++ Function.update s.dropped k (s.dropped k ++ gone) k'
+    by_cases hk : k' = k
+    · subst hk
+      simp only [Function.update_self, List.mem_append] at hv ⊢
+      rcases hv with hv | hv
+      · rcases hall v hv with h1 | h1
+        · exact Or.inl h1
+        · exact Or.inr (Or.inr h1)
+      · exact Or.inr (Or.inl hv)
+    · simpa [Function.update_apply, hk] using hv
+  | gcChainPanic => exact h.txEq rfl same
+  | gcScanEnd => exact h.txEq rfl same
+  | gcPrune => exact h.txEq rfl same
+  | gcEnd => exact h.txEq rfl same
 
 end TursoProtocols.Proofs.MvccSys

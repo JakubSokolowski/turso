@@ -63,7 +63,9 @@ namespace TursoProtocols.MvccSysProps
 /-- A read sees the snapshot at the begin timestamp of the reader. When the
 reader committed, and did not write the key before the read: a found version is
 live at the begin timestamp in each later state, and when the read found no
-version, no version is live at that timestamp. -/
+version, no version is live at that timestamp. After the reader commits, the
+garbage collection can drop the found version, so the found version is in the
+chain or in the versions that the garbage collection dropped. -/
 property read_sees_snapshot (ids : List U64) (s : Sys) (x : U64) (k : Nat) (r : Option Nat)
     (c : U64)
   requires
@@ -71,7 +73,7 @@ property read_sees_snapshot (ids : List U64) (s : Sys) (x : U64) (k : Nat) (r : 
     Ev.read x k r false ∈ s.log
     (s.tx x).state = .Committed c
   ensures
-    ∀ i, r = some i → ∃ v ∈ s.chain k, v.id = i ∧ liveAt s (s.tx x).begin v
+    ∀ i, r = some i → ∃ v ∈ s.chain k ++ s.dropped k, v.id = i ∧ liveAt s (s.tx x).begin v
     r = none → ∀ v ∈ s.chain k, ¬ liveAt s (s.tx x).begin v
 
 /-- First committer wins: two transactions that wrote the same key and
@@ -106,6 +108,37 @@ property chain_well_formed (ids : List U64) (s : Sys)
     Reach ids s
   ensures
     ∀ k, chainWellFormed s (s.chain k)
+
+/-- The garbage collection does not drop a version that an open transaction
+can see: no dropped version is live at the begin timestamp of a live
+transaction that is active or preparing. -/
+property gc_safe (ids : List U64) (s : Sys) (k : Nat) (v : Ver) (x : U64)
+  requires
+    Reach ids s
+    v ∈ s.dropped k
+    s.live x = true
+    (s.tx x).state = .Active ∨ ∃ e, (s.tx x).state = .Preparing e
+  ensures
+    ¬ liveAt s (s.tx x).begin v
+
+/-- Each transaction ID in a begin or end field of a chain has a state that a
+visibility check can read: the transaction is live, or the cache of finalized
+states has its entry. So the prune of the cache does not remove a state that a
+chain needs. -/
+property marks_resolvable (ids : List U64) (s : Sys) (k : Nat) (v : Ver) (t : U64)
+  requires
+    Reach ids s
+    v ∈ s.chain k
+    v.begin = some (.tx t) ∨ v.end = some (.tx t)
+  ensures
+    s.live t = true ∨ s.fin t ≠ none
+
+/-- The garbage collection can drop a version: 1 inserts the key 0 and
+commits, 2 deletes the version of 1, inserts a new version and commits, and
+then the garbage collection drops the version of 1. -/
+property nonvacuous_gc
+  ensures
+    ∃ s, Reach [1#u64, 2#u64] s ∧ ∃ v, v ∈ s.dropped 0
 
 /-- The assumptions are not always false. With the transactions 1 and 2 and
 the key 0: 1 inserts and commits, and then 2 reads the version of 1 and

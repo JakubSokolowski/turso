@@ -387,6 +387,7 @@ theorem SM.step {ids : List U64} {s t : Sys} (hi : Inv s) (hs : Step ids s t) : 
       obtain ⟨h2, h3⟩ := tick_deps hst ht
       exact SM.same h1 h2 h3
   | tickPanic x _ _ => exact triv _ _
+  | _ => exact SM.same rfl (fun _ _ h => h) (fun _ => Or.inl rfl)
 
 theorem step_pcI {ids : List U64} {s t : Sys} (hs : Step ids s t) (z : U64)
     (hz : s.pc z ≠ .init) : t.pc z ≠ .init := by
@@ -401,13 +402,20 @@ theorem step_pcI {ids : List U64} {s t : Sys} (hs : Step ids s t) (z : U64)
   | begin x next _ _ _ =>
     simp only [beginTx, Function.update_apply]; split_ifs <;> simp_all
   | skip next _ => exact hz
+  | gcStart => exact hz
+  | gcChain => exact hz
+  | gcChainPanic => exact hz
+  | gcScanEnd => exact hz
+  | gcPrune => exact hz
+  | gcEnd => exact hz
   | _ => simp only [Sys.setPc, Sys.modTx, Function.update_apply]; split_ifs <;> simp_all
 
 /-! ## The read invariant -/
 
-/-- What a read of `x` that gave `r` knows about the chain `ch`. -/
-def Snap (s : Sys) (ch : List Ver) (x : U64) (r : Option Nat) : Prop :=
-  (∀ i, r = some i → ∃ v ∈ ch, v.id = i ∧ EndEarly s x v.begin ∧ Late s x v.end) ∧
+/-- What a read of `x` that gave `r` knows about the chain `ch`. The found
+version can also be in `dr`, the versions that the garbage collection dropped. -/
+def Snap (s : Sys) (ch dr : List Ver) (x : U64) (r : Option Nat) : Prop :=
+  (∀ i, r = some i → ∃ v ∈ ch ++ dr, v.id = i ∧ EndEarly s x v.begin ∧ Late s x v.end) ∧
   (r = none → ∀ v ∈ ch, Late s x v.begin ∨ Ee s x v.end)
 
 /-- What the read scan of `x` knows at its place, when `x` did not write the
@@ -422,7 +430,7 @@ def Scan (s : Sys) (x : U64) : Pc → Prop
 
 structure RInv (s : Sys) : Prop where
   ne : ∀ x k r w, Ev.read x k r w ∈ s.log → s.pc x ≠ .init
-  snap : ∀ x k r, Ev.read x k r false ∈ s.log → ¬ blocked s x → Snap s (s.chain k) x r
+  snap : ∀ x k r, Ev.read x k r false ∈ s.log → ¬ blocked s x → Snap s (s.chain k) (s.dropped k) x r
   dc : ∀ y c, (s.tx y).state = .Committed c → ∀ a, s.deps y a = true → isCommitted s a
   scan : ∀ x, ¬ blocked s x → Scan s x (s.pc x)
 
@@ -452,8 +460,8 @@ theorem SM.wrF {s t : Sys} (sm : SM s t) {z : U64} {k : Nat} (hw : k ∉ (t.tx z
 theorem SM.nb {s t : Sys} (sm : SM s t) {z : U64} (hb : ¬ blocked t z) : ¬ blocked s z :=
   fun h => hb (sm.mo.blocked h)
 
-theorem Snap.mono {s t : Sys} {ch : List Ver} {x : U64} {r : Option Nat} (sm : SM s t) (htu : TU s)
-    (hx : s.pc x ≠ .init) (h : Snap s ch x r) : Snap t ch x r :=
+theorem Snap.mono {s t : Sys} {ch dr : List Ver} {x : U64} {r : Option Nat} (sm : SM s t)
+    (htu : TU s) (hx : s.pc x ≠ .init) (h : Snap s ch dr x r) : Snap t ch dr x r :=
   ⟨fun i hi => let ⟨v, hv, h1, h2, h3⟩ := h.1 i hi
      ⟨v, hv, h1, sm.mo.endEarly hx h2, Late.mono sm htu hx h3⟩,
    fun hr v hv => (h.2 hr v hv).imp (Late.mono sm htu hx) (Ee.mono sm.mo hx)⟩
@@ -489,15 +497,15 @@ theorem RInv.quiet {s t : Sys} {x : U64} (h : RInv s) (hi : Inv s) (sm : SM s t)
     (hpcI : ∀ z, s.pc z ≠ .init → t.pc z ≠ .init) (hc : t.chain = s.chain)
     (hpc : ∀ z, z ≠ x → t.pc z = s.pc z)
     (hlog : ∀ z k r w, Ev.read z k r w ∈ t.log → Ev.read z k r w ∈ s.log ∨
-      (z = x ∧ t.pc x ≠ .init ∧ (w = false → ¬ blocked t x → Snap t (t.chain k) x r)))
-    (hx : ¬ blocked t x → Scan t x (t.pc x)) : RInv t where
+      (z = x ∧ t.pc x ≠ .init ∧ (w = false → ¬ blocked t x → Snap t (t.chain k) (t.dropped k) x r)))
+    (hx : ¬ blocked t x → Scan t x (t.pc x)) (hd : t.dropped = s.dropped := by rfl) : RInv t where
   ne z k r w hz := by
     rcases hlog z k r w hz with h1 | ⟨rfl, h2, -⟩
     · exact hpcI z (h.ne z k r w h1)
     · exact h2
   snap z k r hz hb := by
     rcases hlog z k r false hz with h1 | ⟨rfl, -, h2⟩
-    · rw [hc]; exact (h.snap z k r h1 (sm.nb hb)).mono sm hi.tu (h.ne z k r false h1)
+    · rw [hc, hd]; exact (h.snap z k r h1 (sm.nb hb)).mono sm hi.tu (h.ne z k r false h1)
     · exact h2 rfl hb
   dc := h.dcStep sm
   scan z hb := by
@@ -514,15 +522,16 @@ theorem RInv.chg {s t : Sys} {x : U64} {k0 : Nat} (h : RInv s) (hi : Inv s) (sm 
     (hpc : ∀ z, z ≠ x → t.pc z = s.pc z)
     (hrd : ∀ z, z ≠ x → readerAt k0 (s.pc z) = false)
     (hx : ∀ k n, t.pc x ≠ .read k n ∧ t.pc x ≠ .readEnd k n)
-    (hsnap : ∀ z r, ¬ blocked t z → Snap t (s.chain k0) z r → Snap t (t.chain k0) z r) :
+    (hsnap : ∀ z r, ¬ blocked t z → Snap t (s.chain k0) (s.dropped k0) z r →
+      Snap t (t.chain k0) (s.dropped k0) z r) (hd : t.dropped = s.dropped := by rfl) :
     RInv t where
   ne z k r w hz := hpcI z (h.ne z k r w (hlog ▸ hz))
   snap z k r hz hb := by
     rw [hlog] at hz
     have hS := (h.snap z k r hz (sm.nb hb)).mono sm hi.tu (h.ne z k r false hz)
     by_cases hk : k = k0
-    · subst hk; exact hsnap z r hb hS
-    · rw [hck k hk]; exact hS
+    · subst hk; rw [hd]; exact hsnap z r hb hS
+    · rw [hck k hk, hd]; exact hS
   dc := h.dcStep sm
   scan z hb := by
     by_cases hzx : z = x
@@ -535,24 +544,27 @@ theorem RInv.chg {s t : Sys} {x : U64} {k0 : Nat} (h : RInv s) (hi : Inv s) (sm 
 
 /-! ## The chain changes -/
 
-theorem Snap.sub {t : Sys} {ch ch' : List Ver} {x : U64} {r : Option Nat}
-    (h1 : ∀ v ∈ ch, v ∈ ch') (h2 : ∀ v ∈ ch', v ∈ ch ∨ Late t x v.begin) (h : Snap t ch x r) :
-    Snap t ch' x r :=
+theorem Snap.sub {t : Sys} {ch ch' dr dr' : List Ver} {x : U64} {r : Option Nat}
+    (h1 : ∀ v ∈ ch ++ dr, v ∈ ch' ++ dr') (h2 : ∀ v ∈ ch', v ∈ ch ∨ Late t x v.begin)
+    (h : Snap t ch dr x r) : Snap t ch' dr' x r :=
   ⟨fun i hi => let ⟨v, hv, h3⟩ := h.1 i hi; ⟨v, h1 v hv, h3⟩,
    fun hr v hv => (h2 v hv).elim (h.2 hr v) Or.inl⟩
 
-theorem Snap.mark {t : Sys} {ch ch' : List Ver} {x z : U64} {i : Nat} {v : Ver} {r : Option Nat}
+theorem Snap.mark {t : Sys} {ch ch' dr : List Ver} {x z : U64} {i : Nat} {v : Ver} {r : Option Nat}
     (hv : ch[i]? = some v) (hct : ch' = ch.set i { v with «end» := some (.tx x) })
     (hlx : Late t z (some (.tx x))) (hnee : ¬ Ee t z v.end)
-    (h : Snap t ch z r) : Snap t ch' z r := by
+    (h : Snap t ch dr z r) : Snap t ch' dr z r := by
   have hil : i < ch.length := (List.getElem?_eq_some_iff.1 hv).1
   rw [hct]
   refine ⟨fun j hj => ?_, fun hr u hu => ?_⟩
   · obtain ⟨u, hu, h1, h2, h3⟩ := h.1 j hj
+    rcases List.mem_append.1 hu with hu | hu
+    swap
+    · exact ⟨u, List.mem_append_right _ hu, h1, h2, h3⟩
     rcases mem_set_or (a := { v with «end» := some (.tx x) }) hv hu with hu2 | hu2
-    · exact ⟨u, hu2, h1, h2, h3⟩
+    · exact ⟨u, List.mem_append_left _ hu2, h1, h2, h3⟩
     · subst hu2
-      exact ⟨{ u with «end» := some (.tx x) },
+      exact ⟨{ u with «end» := some (.tx x) }, List.mem_append_left _ <|
         mem_of_get (l := ch.set i { u with «end» := some (.tx x) }) (i := i)
           (List.getElem?_set_self hil), h1, h2, hlx⟩
   · rcases List.mem_or_eq_of_mem_set hu with hu2 | hu2
@@ -613,12 +625,16 @@ theorem endEarly_rwF {t : Sys} {x e z : U64} (hst : (t.tx x).state = .Committed 
         exact Or.inl ⟨e, rfl, h4⟩
     · exact h
 
-theorem Snap.rw {t : Sys} {ch : List Ver} {x e z : U64} {r : Option Nat}
+theorem Snap.rw {t : Sys} {ch dr : List Ver} {x e z : U64} {r : Option Nat}
     (hst : (t.tx x).state = .Committed e) (hen : (t.tx x).endTs = some e)
-    (h : Snap t ch z r) : Snap t (rwC x e ch) z r :=
-  ⟨fun i hi => let ⟨v, hv, h1, h2, h3⟩ := h.1 i hi
-     ⟨⟨v.id, rwF x e v.begin, rwF x e v.end⟩, by unfold rwC; exact List.mem_map_of_mem hv, h1,
-       endEarly_rwF hst hen h2, late_rwF hst hen h3⟩,
+    (h : Snap t ch dr z r) : Snap t (rwC x e ch) dr z r :=
+  ⟨fun i hi => by
+     obtain ⟨v, hv, h1, h2, h3⟩ := h.1 i hi
+     rcases List.mem_append.1 hv with hv | hv
+     · exact ⟨⟨v.id, rwF x e v.begin, rwF x e v.end⟩,
+         List.mem_append_left _ (by unfold rwC; exact List.mem_map_of_mem hv), h1,
+         endEarly_rwF hst hen h2, late_rwF hst hen h3⟩
+     · exact ⟨v, List.mem_append_right _ hv, h1, h2, h3⟩,
    fun hr v' hv' => by
      obtain ⟨v, hv, rfl⟩ := mem_rwC hv'
      exact (h.2 hr v hv).imp (late_rwF hst hen) (ee_rwF hst hen)⟩
@@ -632,11 +648,14 @@ theorem noDep {t : Sys} {x z : U64} (hab : (t.tx x).state = .Aborted) (hb : ¬ b
 theorem clrEnd_id (x : U64) (u : Ver) : (clrEnd x u).id = u.id := by
   unfold clrEnd; split <;> rfl
 
-theorem Snap.rb {t : Sys} {ch : List Ver} {x z : U64} {r : Option Nat}
+theorem Snap.rb {t : Sys} {ch dr : List Ver} {x z : U64} {r : Option Nat}
     (hab : (t.tx x).state = .Aborted) (hb : ¬ blocked t z)
-    (h : Snap t ch z r) : Snap t (rbC x ch) z r := by
+    (h : Snap t ch dr z r) : Snap t (rbC x ch) dr z r := by
   refine ⟨fun i hi => ?_, fun hr w hw => ?_⟩
   · obtain ⟨v, hv, h1, h2, h3⟩ := h.1 i hi
+    rcases List.mem_append.1 hv with hv | hv
+    swap
+    · exact ⟨v, List.mem_append_right _ hv, h1, h2, h3⟩
     have hnb : isTxOf x v.begin = false := by
       cases hh : isTxOf x v.begin
       · rfl
@@ -645,7 +664,7 @@ theorem Snap.rb {t : Sys} {ch : List Ver} {x z : U64} {r : Option Nat}
         rcases h2 with ⟨u, h2, -⟩ | ⟨d, ed, h2, h4, -⟩
         · cases h2
         · cases h2; exact noDep hab hb h4
-    refine ⟨clrEnd x v, mem_rbC' hv hnb, by rw [clrEnd_id]; exact h1, by rw [clrEnd_begin]; exact h2, ?_⟩
+    refine ⟨clrEnd x v, List.mem_append_left _ (mem_rbC' hv hnb), by rw [clrEnd_id]; exact h1, by rw [clrEnd_begin]; exact h2, ?_⟩
     rcases clrEnd_end (x := x) (u := v) with h4 | ⟨h4, -⟩
     · rw [h4]; exact h3
     · rw [h4]; exact Or.inl rfl
@@ -718,14 +737,15 @@ theorem RInv.tickRead {s t : Sys} {x : U64} {k n : Nat} (h : RInv s) (hi : Inv s
     (hq : s.pc x = .read k n) (ht : tick s x (.read k n) = .go t) : RInv t := by
   have hxI : s.pc x ≠ .init := by rw [hq]; simp
   have hpc := (tick_lp ht).1
-  have hc := (tick_same ht (by simp) (by simp) (by simp) (by simp)).2
+  have hc := (tick_same ht (by simp) (by simp) (by simp) (by simp)).2.1
+  have hd := (tick_same ht (by simp) (by simp) (by simp) (by simp)).2.2
   have hb4 := fun a => (hi.b4 a).1
   have hb4p := fun a => (hi.b4 a).2.1
   have hb4c := fun a => (hi.b4 a).2.2
   cases n with
   | zero =>
     simp only [tick] at ht; cases ht
-    refine h.quiet hi sm hpcI hc hpc (fun z k' r w hm => ?_) (fun _ => by simp [Sys.setPc, Scan])
+    refine h.quiet hi sm hpcI hc hpc (fun z k' r w hm => ?_) (fun _ => by simp [Sys.setPc, Scan]) hd
     simp only [Sys.setPc, Sys.note, List.mem_append, List.mem_singleton, Ev.read.injEq] at hm
     rcases hm with hm | ⟨hz, rfl, rfl, rfl⟩
     · exact Or.inl hm
@@ -746,7 +766,7 @@ theorem RInv.tickRead {s t : Sys} {x : U64} {k n : Nat} (h : RInv s) (hi : Inv s
     split at ht
     · rename_i s' hb
       cases ht
-      refine h.quiet hi sm hpcI hc hpc (fun z k' r w hm => Or.inl ?_) (fun hbl => ?_)
+      refine h.quiet hi sm hpcI hc hpc (fun z k' r w hm => Or.inl ?_) (fun hbl => ?_) hd
       · simp only [Sys.setPc, (bvis_lp hb).1] at hm; exact hm
       rw [show (s'.setPc x (.readEnd k i)).pc x = .readEnd k i by simp [Sys.setPc]]
       intro hw
@@ -762,7 +782,7 @@ theorem RInv.tickRead {s t : Sys} {x : U64} {k n : Nat} (h : RInv s) (hi : Inv s
           (bv_ee hbv fun e => hnw hw' (Or.inl e))
     · rename_i s' hb
       cases ht
-      refine h.quiet hi sm hpcI hc hpc (fun z k' r w hm => Or.inl ?_) (fun hbl => ?_)
+      refine h.quiet hi sm hpcI hc hpc (fun z k' r w hm => Or.inl ?_) (fun hbl => ?_) hd
       · simp only [Sys.setPc, (bvis_lp hb).1] at hm; exact hm
       rw [show (s'.setPc x (.read k i)).pc x = .read k i by simp [Sys.setPc]]
       intro hw
@@ -784,7 +804,8 @@ theorem RInv.tickReadEnd {s t : Sys} {x : U64} {k i : Nat} (h : RInv s) (hi : In
     (hq : s.pc x = .readEnd k i) (ht : tick s x (.readEnd k i) = .go t) : RInv t := by
   have hxI : s.pc x ≠ .init := by rw [hq]; simp
   have hpc := (tick_lp ht).1
-  have hc := (tick_same ht (by simp) (by simp) (by simp) (by simp)).2
+  have hc := (tick_same ht (by simp) (by simp) (by simp) (by simp)).2.1
+  have hd := (tick_same ht (by simp) (by simp) (by simp) (by simp)).2.2
   have hb4 := fun a => (hi.b4 a).1
   have hb4p := fun a => (hi.b4 a).2.1
   have hb4c := fun a => (hi.b4 a).2.2
@@ -795,7 +816,7 @@ theorem RInv.tickReadEnd {s t : Sys} {x : U64} {k i : Nat} (h : RInv s) (hi : In
   split at ht
   · rename_i s' hb
     cases ht
-    refine h.quiet hi sm hpcI hc hpc (fun z k' r w hm => ?_) (fun _ => by simp [Sys.setPc, Scan])
+    refine h.quiet hi sm hpcI hc hpc (fun z k' r w hm => ?_) (fun _ => by simp [Sys.setPc, Scan]) hd
     simp only [Sys.setPc, Sys.note, List.mem_append, List.mem_singleton, Ev.read.injEq,
       (evis_lp hb).1] at hm
     rcases hm with hm | ⟨hz, rfl, rfl, rfl⟩
@@ -806,11 +827,11 @@ theorem RInv.tickReadEnd {s t : Sys} {x : U64} {k i : Nat} (h : RInv s) (hi : In
     obtain ⟨-, v', hv', hee⟩ := hsc (by simpa using hw)
     rw [hv, Option.some_inj] at hv'; subst hv'
     cases hj
-    refine ⟨v, by rw [hc]; exact hvm, rfl, sm.mo.endEarly hxI hee, Late.mono sm hi.tu hxI ?_⟩
+    refine ⟨v, List.mem_append_left _ (by rw [hc]; exact hvm), rfl, sm.mo.endEarly hxI hee, Late.mono sm hi.tu hxI ?_⟩
     exact ev_late hb (fun d hd => (hi.fo _ v hvm d (Or.inr hd)).1) hb4 hb4p hb4c
   · rename_i s' hb
     cases ht
-    refine h.quiet hi sm hpcI hc hpc (fun z k' r w hm => Or.inl ?_) (fun hbl => ?_)
+    refine h.quiet hi sm hpcI hc hpc (fun z k' r w hm => Or.inl ?_) (fun hbl => ?_) hd
     · simp only [Sys.setPc, (evis_lp hb).1] at hm; exact hm
     rw [show (s'.setPc x (.read k i)).pc x = .read k i by simp [Sys.setPc]]
     intro hw
@@ -852,6 +873,7 @@ theorem RInv.mark {s t : Sys} {x : U64} {k0 i : Nat} {v : Ver} (h : RInv s) (hi 
     (fun z hz => (hi.lk k0 x z (Ne.symm hz) (by rw [hp]; simp [writerAt])).1)
     (fun _ _ => by subst ht; simp [Sys.setPc])
     (fun z r hb hS => Snap.mark (x := x) hv (by subst ht; simp [Sys.setPc, Sys.modTx]) ?_ ?_ hS)
+    (by subst ht; rfl)
   · refine Or.inr (Or.inr ⟨x, rfl, Or.inr (Or.inr fun ed hed => ?_)⟩)
     rw [htxx] at hed; cases hed
   · rintro (⟨e, he, -⟩ | ⟨d, ed, hd, h2, h3, -⟩)
@@ -891,6 +913,39 @@ theorem RInv.tickDelDecide {s t : Sys} {x : U64} {k i : Nat} {vis : Bool} (h : R
     · cases ht
   · cases ht
 
+/-- The garbage collection of the chain of `k0`: no scan reads it, the found
+versions stay in the chain or move to the dropped versions. -/
+theorem RInv.gcKey {s : Sys} {lwm : U64} {passive : Bool} {k0 : Nat} {ks : List Nat}
+    {refs : List U64} {kept gone : List Ver} (h : RInv s) (hi : Inv s)
+    (sm : SM s (gcKey s lwm passive k0 ks refs kept gone))
+    (hlf : lockFree s k0) (hsub : kept.Sublist (s.chain k0))
+    (hall : ∀ v ∈ s.chain k0, v ∈ kept ∨ v ∈ gone) :
+    RInv (gcKey s lwm passive k0 ks refs kept gone) where
+  ne := h.ne
+  snap z k r hz hb := by
+    have hS := h.snap z k r hz (sm.nb hb)
+    show Snap s (Function.update s.chain k0 kept k)
+      (Function.update s.dropped k0 (s.dropped k0 ++ gone) k) z r
+    by_cases hk : k = k0
+    · subst hk
+      rw [Function.update_self, Function.update_self]
+      refine Snap.sub (fun v hv => ?_) (fun v hv => Or.inl (hsub.subset hv)) hS
+      simp only [List.mem_append] at hv ⊢
+      rcases hv with hv | hv
+      · rcases hall v hv with h1 | h1
+        · exact Or.inl h1
+        · exact Or.inr (Or.inr h1)
+      · exact Or.inr (Or.inl hv)
+    · rw [Function.update_of_ne hk, Function.update_of_ne hk]; exact hS
+  dc := h.dc
+  scan z hb := by
+    refine (h.scan z (sm.nb hb)).mono sm hi.tu (fun k n hp => ?_) rfl
+    have hk : k ≠ k0 := by
+      rintro rfl
+      have := (hlf z).1
+      rcases hp with hp | hp <;> (change s.pc z = _ at hp) <;> rw [hp] at this <;> simp [readerAt] at this
+    exact Function.update_of_ne hk _ _
+
 theorem RInv.step {ids : List U64} {s t : Sys} (hi : Inv s) (h : RInv s) (hs : Step ids s t) :
     RInv t := by
   have sm := SM.step hi hs
@@ -922,8 +977,11 @@ theorem RInv.step {ids : List U64} {s t : Sys} (hi : Inv s) (h : RInv s) (hs : S
       (fun _ _ => by
         change s.pc x ≠ _ ∧ s.pc x ≠ _; rw [hx0]; simp)
       (fun z r _ hS => Snap.sub (fun v hv => ?_) (fun v hv => ?_) hS)
-    · change v ∈ Function.update s.chain k _ k; rw [Function.update_self]
-      exact (List.mem_insertIdx hj).2 (Or.inr hv)
+    · rcases List.mem_append.1 hv with hv | hv
+      · apply List.mem_append_left
+        change v ∈ Function.update s.chain k _ k; rw [Function.update_self]
+        exact (List.mem_insertIdx hj).2 (Or.inr hv)
+      · exact List.mem_append_right _ hv
     · change v ∈ Function.update s.chain k _ k at hv; rw [Function.update_self] at hv
       rcases (List.mem_insertIdx hj).1 hv with rfl | hv
       · refine Or.inr (Or.inr (Or.inr ⟨x, rfl, Or.inr (Or.inr fun ed hed => ?_)⟩))
@@ -991,14 +1049,21 @@ theorem RInv.step {ids : List U64} {s t : Sys} (hi : Inv s) (h : RInv s) (hs : S
         (fun _ _ _ _ hm => Or.inl hm) (fun _ => by simp [Sys.setPc, Scan])
     | _ =>
       obtain ⟨hpc, hlp, hrd⟩ := tick_lp ht
-      refine h.quiet (x := x) hi sm hpcI (tick_same ht (by simp) (by simp) (by simp) (by simp)).2
+      refine h.quiet (x := x) hi sm hpcI (tick_same ht (by simp) (by simp) (by simp) (by simp)).2.1
         hpc (fun z k r w hm => ?_) (fun _ => scan_triv fun k n => ⟨fun e => ?_, fun e => ?_⟩)
+        (tick_same ht (by simp) (by simp) (by simp) (by simp)).2.2
       · rcases hlp z k r w hm with h1 | ⟨-, h1 | ⟨_, h1⟩⟩
         · exact Or.inl h1
         all_goals cases h1
       · obtain ⟨m, h1 | h1⟩ := hrd k n (Or.inl e) <;> cases h1
       · obtain ⟨m, h1 | h1⟩ := hrd k n (Or.inr e) <;> cases h1
   | tickPanic x _ _ => exact h.setPc hi sm hpcI fun _ _ => ⟨by simp, by simp⟩
+  | gcChain _ _ _ k _ _ kept gone _ hlf _ hg =>
+    obtain ⟨hsub, -, hall⟩ := gcVersionChain_spec hg
+    exact h.gcKey hi sm hlf hsub hall
+  | _ =>
+    refine h.quiet (x := s.clock) hi sm hpcI rfl (fun _ _ => rfl) (fun _ _ _ _ hm => Or.inl hm)
+      (fun hb => (h.scan s.clock (sm.nb hb)).mono sm hi.tu (fun _ _ _ => rfl) rfl)
 
 theorem RInv.reach {ids : List U64} {s : Sys} (h : Reach ids s) : RInv s := by
   induction h with

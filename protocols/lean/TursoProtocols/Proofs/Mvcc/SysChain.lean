@@ -322,6 +322,8 @@ structure Move (s t : Sys) (x : U64) (p : Pc) : Prop where
   chain : t.chain = s.chain
   pc : t.pc = Function.update s.pc x p
   dg : ∀ y a, s.deps y a = true → t.deps y a = true
+  dropped : t.dropped = s.dropped
+  gc : t.gc = s.gc
 
 theorem Move.grow {s t : Sys} {x : U64} {p : Pc} (m : Move s t x p) : Grow s t :=
   ⟨m.tx, m.chain, m.dg⟩
@@ -408,10 +410,10 @@ theorem Inv.move {s t : Sys} {x : U64} {p : Pc} (h : Inv s) (m : Move s t x p)
 /-! ## Steps that only move one transaction -/
 
 theorem Move.setPc' (s : Sys) (x : U64) (p : Pc) : Move s (s.setPc x p) x p :=
-  ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h, rfl, rfl⟩
 
 theorem Move.noteSetPc (s : Sys) (x : U64) (p : Pc) (e : Ev) : Move s ((s.note e).setPc x p) x p :=
-  ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h, rfl, rfl⟩
 
 theorem runVerdict_move {s s' : Sys} {x : U64} {vd : mvcc_visibility.Verdict} {b : Bool}
     (h : runVerdict s x vd = .go (s', b)) :
@@ -426,10 +428,10 @@ theorem runVerdict_move {s s' : Sys} {x : U64} {vd : mvcc_visibility.Verdict} {b
     · simp [Function.update_apply, hyx, hy]
   cases vd <;> simp [runVerdict] at h <;> obtain ⟨rfl, -⟩ := h <;>
     first
-    | exact ⟨fun p => ⟨⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h⟩, ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h⟩,
-        fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h⟩⟩, by simp⟩
-    | exact ⟨fun p => ⟨⟨rfl, rfl, rfl, rfl, rfl, dgu _⟩, ⟨rfl, rfl, rfl, rfl, rfl, dgu _⟩,
-        fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, dgu _⟩⟩, by simp⟩
+    | exact ⟨fun p => ⟨⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h, rfl, rfl⟩,
+        fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ h => h, rfl, rfl⟩⟩, by simp⟩
+    | exact ⟨fun p => ⟨⟨rfl, rfl, rfl, rfl, rfl, dgu _, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl, rfl, dgu _, rfl, rfl⟩,
+        fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, dgu _, rfl, rfl⟩⟩, by simp⟩
 
 theorem beginVisible_move {s s' : Sys} {x : U64} {v : Ver} {b : Bool}
     (h : beginVisible s x v = .go (s', b)) (p : Pc) : Move s (s'.setPc x p) x p := by
@@ -781,7 +783,7 @@ theorem Inv.tickChk {s t : Sys} {x : U64} {ks : List Nat} {n : Nat} (h : Inv s)
       have hm' : Move s ({ s with deps := (Function.update s.deps x
           (Function.update (s.deps x) a true)) }.setPc x (.chk (k :: ks) i)) x
           (.chk (k :: ks) i) := by
-        refine ⟨rfl, rfl, rfl, rfl, rfl, fun y a' hy => ?_⟩
+        refine ⟨rfl, rfl, rfl, rfl, rfl, fun y a' hy => ?_, rfl, rfl⟩
         by_cases hyx : y = x
         · subst hyx; simp only [Sys.setPc, Function.update_self, Function.update_apply]
           split_ifs <;> simp_all
@@ -2711,6 +2713,171 @@ theorem Inv.insert {s t : Sys} {x : U64} {k : Nat} (h : Inv s) (hx : s.pc x = .i
     · rw [hck k' hk, hD]; exact h.cw2 k'
   · intro y hy; rw [hpc] at hy; rw [hlive]; exact h.lv y hy
 
+/-! ## Garbage collection -/
+
+/-- The collection with the mark `l` can drop `v`: `v` has no begin, or `v`
+ended at or before `l`. -/
+def GcGone (l : U64) (v : Ver) : Prop :=
+  v.begin = none ∨ ∃ e, v.end = some (.ts e) ∧ e.val ≤ l.val
+
+theorem gc_keep_false {l : U64} {p hc : Bool} {v : Ver}
+    (h : mvcc_versions.gc_keep l 0#u64 p (coreField v.begin) (coreField v.end) false false hc =
+      .ok false) : GcGone l v := by
+  unfold GcGone
+  rcases he : v.end with _ | ⟨t⟩ | ⟨d⟩ <;> rcases hb : v.begin with _ | ⟨b⟩ | ⟨b⟩ <;>
+    simp [he, hb, mvcc_versions.gc_keep, coreField] at h ⊢
+  all_goals (split_ifs at h with h1 <;> first | (simp at h; done) | omega)
+
+/-- With no materialized version, the rule 3 never drops the last version. -/
+theorem gc_drop_last_false (l c : U64) (p : Bool) (b e : mvcc_versions.Field) :
+    mvcc_versions.gc_drop_last l c p b e false = .ok false := by
+  cases e <;> cases b <;> simp [mvcc_versions.gc_drop_last]
+
+theorem gcRetain_spec {l : U64} {p hc : Bool} : ∀ {vs kept gone : List Ver},
+    gcRetain l p hc vs = .go (kept, gone) →
+    kept.Sublist vs ∧ (∀ v ∈ gone, v ∈ vs ∧ GcGone l v) ∧ ∀ v ∈ vs, v ∈ kept ∨ v ∈ gone
+  | [], kept, gone, h => by
+    simp [gcRetain] at h; obtain ⟨rfl, rfl⟩ := h; simp
+  | v :: vs, kept, gone, h => by
+    unfold gcRetain at h
+    split at h <;> simp at h <;> obtain ⟨rfl, rfl⟩ := h <;> rename_i hk hr
+    · obtain ⟨h1, h2, h3⟩ := gcRetain_spec hr
+      refine ⟨h1.cons_cons _, fun w hw => ⟨List.mem_cons_of_mem _ (h2 w hw).1, (h2 w hw).2⟩, ?_⟩
+      intro w hw; rcases List.mem_cons.1 hw with rfl | hw
+      · exact Or.inl List.mem_cons_self
+      · rcases h3 w hw with h | h
+        · exact Or.inl (List.mem_cons_of_mem _ h)
+        · exact Or.inr h
+    · obtain ⟨h1, h2, h3⟩ := gcRetain_spec hr
+      refine ⟨h1.cons _, fun w hw => ?_, fun w hw => ?_⟩
+      · rcases List.mem_cons.1 hw with rfl | hw
+        · exact ⟨List.mem_cons_self, gc_keep_false (match_ok hk)⟩
+        · exact ⟨List.mem_cons_of_mem _ (h2 w hw).1, (h2 w hw).2⟩
+      · rcases List.mem_cons.1 hw with rfl | hw
+        · exact Or.inr List.mem_cons_self
+        · rcases h3 w hw with h | h
+          · exact Or.inl h
+          · exact Or.inr (List.mem_cons_of_mem _ h)
+
+/-- The collection of a chain keeps a sublist of it, drops versions that
+`GcGone` allows, and each version of the chain stays or leaves. -/
+theorem gcVersionChain_spec {l : U64} {p : Bool} {vs kept gone : List Ver}
+    (h : gcVersionChain l p vs = .go (kept, gone)) :
+    kept.Sublist vs ∧ (∀ v ∈ gone, v ∈ vs ∧ GcGone l v) ∧ ∀ v ∈ vs, v ∈ kept ∨ v ∈ gone := by
+  unfold gcVersionChain at h
+  simp only [gc_drop_last_false, Result.match.ok] at h
+  have h' : gcRetain l p (hasCurrent vs) vs = .go (kept, gone) := by
+    rw [← h]; split <;> simp_all
+  exact gcRetain_spec h'
+
+theorem Inv.gcChain {s : Sys} {l : U64} {k : Nat} {kept gone : List Ver} {dr : Nat → List Ver}
+    {g : GcPc} (h : Inv s) (hlf : lockFree s k)
+    (hsub : kept.Sublist (s.chain k)) (hgone : ∀ v ∈ gone, v ∈ s.chain k ∧ GcGone l v)
+    (hall : ∀ v ∈ s.chain k, v ∈ kept ∨ v ∈ gone)
+    (htu : TU { s with chain := Function.update s.chain k kept, dropped := dr, gc := g }) :
+    Inv { s with chain := Function.update s.chain k kept, dropped := dr, gc := g } := by
+  have hmem : ∀ k' v, v ∈ Function.update s.chain k kept k' → v ∈ s.chain k' := by
+    intro k' v hv
+    by_cases hk : k' = k
+    · subst hk; rw [Function.update_self] at hv; exact hsub.subset hv
+    · rwa [Function.update_of_ne hk] at hv
+  have hdone : ∀ w ks, Done s w ks →
+      Done { s with chain := Function.update s.chain k kept, dropped := dr, gc := g } w ks :=
+    fun w ks hd k' hk hn v hv => hd k' hk hn v (hmem k' v hv)
+  refine
+    { tu := htu
+      initTx := h.initTx
+      fo := fun k' v hv => h.fo k' v (hmem k' v hv)
+      b4 := h.b4
+      pcst := h.pcst
+      vb := fun k' v hv => h.vb k' v (hmem k' v hv)
+      vinv := fun k' v hv => h.vinv k' v (hmem k' v hv)
+      rinv := fun k' v hv => h.rinv k' v (hmem k' v hv)
+      uniq := fun k' => ?_
+      ownEnd := fun x hx k' v hv => h.ownEnd x hx k' v (hmem k' v hv)
+      lk := h.lk
+      ds := fun x => ?_
+      we := fun w k' hk hst hnb => ?_
+      okc := fun w => ?_
+      cw1 := fun k' v hv => h.cw1 k' v (hmem k' v hv)
+      cw2 := fun k' => ?_
+      lv := h.lv }
+  · show (Function.update s.chain k kept k').Pairwise (Uq s)
+    by_cases hk : k' = k
+    · subst hk; rw [Function.update_self]; exact (h.uniq k').sublist hsub
+    · rw [Function.update_of_ne hk]; exact h.uniq k'
+  · have hd := h.ds x
+    show DsAt _ x (s.pc x)
+    generalize hp : s.pc x = p at hd
+    cases p with
+    | delEnd k' i =>
+      by_cases hk : k' = k
+      · subst hk; have := (hlf x).2; rw [hp] at this; simp [writerAt] at this
+      · obtain ⟨v, h1, h2⟩ := hd
+        exact ⟨v, by show (Function.update s.chain k kept k')[i]? = _
+                     rw [Function.update_of_ne hk]; exact h1, h2⟩
+    | delDecide k' i b =>
+      cases b
+      · trivial
+      · by_cases hk : k' = k
+        · subst hk; have := (hlf x).2; rw [hp] at this; simp [writerAt] at this
+        · obtain ⟨v, h1, h2, h3⟩ := hd
+          exact ⟨v, by show (Function.update s.chain k kept k')[i]? = _
+                       rw [Function.update_of_ne hk]; exact h1, h2, h3⟩
+    | _ => trivial
+  · obtain ⟨v, hv, hm⟩ := h.we w k' hk hst hnb
+    refine ⟨v, ?_, hm⟩
+    show v ∈ Function.update s.chain k kept k'
+    by_cases hkk : k' = k
+    · subst hkk
+      rw [Function.update_self]
+      rcases hall v hv with hk' | hg
+      · exact hk'
+      · exfalso
+        rcases (hgone v hg).2 with hb | ⟨e, he, -⟩
+        · exact h.vb k' v hv hb
+        · rcases hm with hm | hm
+          · have := h.rinv k' v hv (by rw [he]; simp [resolve])
+            rw [hm] at this
+            rcases hst with hst | ⟨e', hst⟩ <;> change (s.tx w).state = _ at hst <;>
+              simp [resolve, hst] at this
+          · rw [hm] at he; cases he
+    · rw [Function.update_of_ne hkk]; exact hv
+  · have hd := h.okc w
+    show OkcAt _ w (s.pc w)
+    generalize hp : s.pc w = p at hd
+    cases p with
+    | chk ks' i =>
+      cases ks' with
+      | nil => trivial
+      | cons k' ks' =>
+        refine ⟨hd.1, hdone w _ hd.2.1, fun j v hj hv => ?_⟩
+        change (Function.update s.chain k kept k')[j]? = some v at hv
+        by_cases hk : k' = k
+        · subst hk
+          rw [Function.update_self] at hv
+          cases i with
+          | zero =>
+            obtain ⟨j', hj'⟩ := List.mem_iff_getElem?.1 (hsub.subset (mem_of_get hv))
+            exact hd.2.2 j' v (Nat.zero_le _) hj'
+          | succ n => have := (hlf w).1; rw [hp] at this; simp [readerAt] at this
+        · rw [Function.update_of_ne hk] at hv; exact hd.2.2 j v hj hv
+    | chkBegin ks' i =>
+      cases ks' with
+      | nil => trivial
+      | cons k' ks' =>
+        refine ⟨hd.1, hdone w _ hd.2.1, fun j v hj hv => ?_⟩
+        change (Function.update s.chain k kept k')[j]? = some v at hv
+        by_cases hk : k' = k
+        · subst hk; have := (hlf w).1; rw [hp] at this; simp [readerAt] at this
+        · rw [Function.update_of_ne hk] at hv; exact hd.2.2 j v hj hv
+    | waitDeps => exact hdone w _ hd
+    | _ => trivial
+  · show (Function.update s.chain k kept k').Pairwise (Disj s)
+    by_cases hk : k' = k
+    · subst hk; rw [Function.update_self]; exact (h.cw2 k').sublist hsub
+    · rw [Function.update_of_ne hk]; exact h.cw2 k'
+
 theorem tick_panic_neutral {s : Sys} {x : U64} (h : tick s x (s.pc x) = .panic) :
     neutral (s.pc x) := by
   generalize s.pc x = p at h
@@ -2777,6 +2944,14 @@ theorem Inv.step {ids : List U64} {s s' : Sys} (h : Inv s) (hs : Step ids s s') 
     | finishing => simp only [tick] at ht; cases ht; exact h.finishing hq htu
     | _ => simp [tick] at ht
   | tickPanic x _ ht => exact h.panic (tick_panic_neutral ht)
+  | gcStart => exact { h with tu := htu }
+  | gcChain _ l _ k _ _ kept gone _ hlf _ hg =>
+    obtain ⟨hsub, hgone, hall⟩ := gcVersionChain_spec hg
+    exact h.gcChain (l := l) hlf hsub hgone hall htu
+  | gcChainPanic => exact { h with tu := htu }
+  | gcScanEnd => exact { h with tu := htu }
+  | gcPrune => exact { h with tu := htu }
+  | gcEnd => exact { h with tu := htu }
 
 theorem Inv.reach {ids : List U64} {s : Sys} (h : Reach ids s) : Inv s := by
   induction h with

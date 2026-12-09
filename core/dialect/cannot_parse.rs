@@ -7,7 +7,7 @@
 use crate::ast;
 use crate::dialect::{CastSource, Dialect, DialectChecks, DialectTyping, TableRemoval, TypeRef};
 use crate::namespace::NamespaceId;
-use crate::schema::{ForeignKeyTargetProblem, Schema, TypeDef};
+use crate::schema::{BTreeTable, ForeignKeyTargetProblem, Index, Schema, TypeDef};
 use crate::sync::Arc;
 use crate::{Connection, LimboError, Result};
 
@@ -193,6 +193,27 @@ impl DialectChecks for DialectThatCannotParse {
         _schema: &Schema,
         _namespace: NamespaceId,
         _table: &str,
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    fn check_index_removal(
+        &self,
+        _connection: &Connection,
+        _schema: &Schema,
+        _namespace: NamespaceId,
+        _index: &Index,
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    fn check_column_removal(
+        &self,
+        _connection: &Connection,
+        _schema: &Schema,
+        _namespace: NamespaceId,
+        _table: &BTreeTable,
+        _column: usize,
     ) -> Result<()> {
         Ok(())
     }

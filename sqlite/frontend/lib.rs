@@ -9,7 +9,7 @@ mod typing;
 
 use std::sync::Arc;
 use turso_core::dialect::{CastSource, TableRemoval, TypeRef};
-use turso_core::schema::{ForeignKeyTargetProblem, Schema, TypeDef};
+use turso_core::schema::{BTreeTable, ForeignKeyTargetProblem, Index, Schema, TypeDef};
 use turso_core::{ast, Connection, Dialect, DialectChecks, DialectTyping, NamespaceId, Result};
 use turso_parser::parser::Parser;
 
@@ -203,6 +203,27 @@ impl DialectChecks for SqliteDialect {
         _schema: &Schema,
         _namespace: NamespaceId,
         _table: &str,
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    fn check_index_removal(
+        &self,
+        _connection: &Connection,
+        _schema: &Schema,
+        _namespace: NamespaceId,
+        _index: &Index,
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    fn check_column_removal(
+        &self,
+        _connection: &Connection,
+        _schema: &Schema,
+        _namespace: NamespaceId,
+        _table: &BTreeTable,
+        _column: usize,
     ) -> Result<()> {
         Ok(())
     }

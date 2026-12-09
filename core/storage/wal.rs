@@ -684,7 +684,8 @@ impl TursoRwLock {
             let prev = self.0.fetch_sub(Self::READER_INC, Ordering::Release);
             turso_debug_assert!(
                 Self::has_writer(prev)
-                    || prev.wrapping_sub(Self::READER_INC) == turso_protocols::rw_lock::unlock(prev)
+                    || prev.wrapping_sub(Self::READER_INC)
+                        == turso_protocols::rw_lock::unlock(prev)
             );
         }
     }

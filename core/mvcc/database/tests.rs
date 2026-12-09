@@ -1340,6 +1340,8 @@ fn new_tx_in<A: super::RowVersionAllocator>(
         shared: Arc::new(super::TxSharedState::new()),
         read_mark: crate::mvcc::database::WalPos::ORIGIN,
         created_table_ids: Mutex::new(Vec::new()),
+        #[cfg(debug_assertions)]
+        shadow_deps: Mutex::new(Vec::new()),
         portable_logical_changes: false,
     }
 }
@@ -2738,6 +2740,8 @@ fn commit_dep_finish_writer_commit(mvcc_store: &Arc<crate::MvStore>, writer_tx_i
         }
     }
     writer_tx.state.store(TransactionState::Committed(end_ts));
+    #[cfg(debug_assertions)]
+    mvcc_store.shadow_on_commit(writer_tx, end_ts);
     for dep_tx_id in writer_tx.commit_dep_set.lock().drain() {
         if let Some(dep_tx_entry) = mvcc_store.txs.get(&dep_tx_id) {
             dep_tx_entry
@@ -2793,6 +2797,8 @@ fn transaction_display() {
         shared: Arc::new(super::TxSharedState::new()),
         read_mark: crate::mvcc::database::WalPos::ORIGIN,
         created_table_ids: Mutex::new(Vec::new()),
+        #[cfg(debug_assertions)]
+        shadow_deps: Mutex::new(Vec::new()),
         portable_logical_changes: false,
     };
 

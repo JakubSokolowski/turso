@@ -1,0 +1,217 @@
+//! A debug-build checker of the properties that the Lean model of the version
+//! store proves (protocols/lean/TursoProtocols/Trusted/MvccSysProps.lean).
+//!
+//! The Lean model is sequentially consistent. This checker sees the real
+//! effects of the shell, so it also finds a violation that a weak memory
+//! ordering causes. The `MvStore` calls it at each effect that a property
+//! needs and it panics on a violation.
+//!
+//! - `timestamps_unique`: each begin and end timestamp is larger than all the
+//!   timestamps before it. The calls are under the clock lock, so their order
+//!   is the order of the clock.
+//! - `first_committer_wins`: two committed transactions that wrote the same
+//!   table row do not overlap.
+//! - `speculative_commit`: each transaction that a committed transaction took a
+//!   commit dependency on committed.
+//!
+//! The specs `version_chain_well_formed` and `gc_removed_only_dead_versions` in
+//! `mod.rs` check `chain_well_formed` and `gc_safe`. `read_sees_snapshot` is not
+//! checked here: a read returns a `Row`, not the version that it found, and
+//! the end of the found version can resolve after the read, so the check needs
+//! each read of the transaction kept until the transaction commits.
+
+use super::{RowID, RowKey, TxID};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+/// The memory of the checker. Each method is one effect of the shell.
+#[derive(Debug, Default)]
+pub(crate) struct Shadow {
+    /// The last begin or end timestamp that the clock gave.
+    last_ts: Option<u64>,
+    /// The begin timestamp of each transaction that began and is not removed.
+    begins: HashMap<TxID, u64>,
+    /// The begin timestamps of `begins`, in order, to find the oldest one.
+    live_begins: BTreeSet<u64>,
+    /// The committed transactions that a live transaction can still conflict
+    /// with or depend on.
+    committed: HashMap<TxID, Committed>,
+    /// The committed transactions of `committed` by the last timestamp of the
+    /// clock when each commit was recorded. A transaction that began later did
+    /// not overlap the commit and could not depend on it.
+    by_seen: BTreeMap<u64, Vec<TxID>>,
+    /// The committed transactions of `committed` that wrote each table row.
+    writers: HashMap<TableRow, Vec<TxID>>,
+}
+
+/// A table row: the table ID and the rowid.
+type TableRow = (i64, i64);
+
+#[derive(Debug)]
+struct Committed {
+    begin: u64,
+    end: u64,
+    rows: Vec<TableRow>,
+}
+
+impl Shadow {
+    pub(crate) fn on_begin(&mut self, tx_id: TxID, begin_ts: u64) {
+        self.take_ts(tx_id, begin_ts, "begin");
+        let old = self.begins.insert(tx_id, begin_ts);
+        assert!(old.is_none(), "shadow: tx {tx_id} began two times");
+        self.live_begins.insert(begin_ts);
+    }
+
+    pub(crate) fn on_prepare(&mut self, tx_id: TxID, end_ts: u64) {
+        self.take_ts(tx_id, end_ts, "end");
+    }
+
+    /// `rows` are the keys of the write set, `deps` the transactions that
+    /// `tx_id` took a commit dependency on.
+    pub(crate) fn on_commit(&mut self, tx_id: TxID, end_ts: u64, rows: Vec<RowID>, deps: &[TxID]) {
+        if self.committed.contains_key(&tx_id) {
+            // An abandoned group waiter stores `Committed` a second time.
+            return;
+        }
+        let begin = *self
+            .begins
+            .get(&tx_id)
+            .unwrap_or_else(|| panic!("shadow: tx {tx_id} committed but did not begin"));
+        for dep in deps {
+            assert!(
+                self.committed.contains_key(dep),
+                "speculative_commit: tx {tx_id} committed, but tx {dep} that it depends on did not commit"
+            );
+        }
+        // Only table rows: the conflict check of an index key covers more keys
+        // than the key itself, or none for a key that is not unique.
+        let mut rows: Vec<TableRow> = rows
+            .into_iter()
+            .filter_map(|row| match row.row_id {
+                RowKey::Int(rowid) => Some((row.table_id.into(), rowid)),
+                RowKey::Record(_) => None,
+            })
+            .collect();
+        rows.sort_unstable();
+        rows.dedup();
+        for row in &rows {
+            let writers = self.writers.entry(*row).or_default();
+            for other in writers.iter() {
+                let y = &self.committed[other];
+                assert!(
+                    y.end < begin || end_ts < y.begin,
+                    "first_committer_wins: tx {tx_id} [{begin}, {end_ts}] and tx {other} [{}, {}] both wrote {row:?}",
+                    y.begin,
+                    y.end
+                );
+            }
+            writers.push(tx_id);
+        }
+        let seen = self.last_ts.map_or(end_ts, |ts| ts.max(end_ts));
+        self.by_seen.entry(seen).or_default().push(tx_id);
+        self.committed.insert(
+            tx_id,
+            Committed {
+                begin,
+                end: end_ts,
+                rows,
+            },
+        );
+    }
+
+    pub(crate) fn on_remove(&mut self, tx_id: TxID) {
+        if let Some(begin) = self.begins.remove(&tx_id) {
+            self.live_begins.remove(&begin);
+        }
+        self.prune();
+    }
+
+    fn take_ts(&mut self, tx_id: TxID, ts: u64, what: &str) {
+        if let Some(last) = self.last_ts {
+            assert!(
+                ts > last,
+                "timestamps_unique: tx {tx_id} took the {what} timestamp {ts}, but the clock already gave {last}"
+            );
+        }
+        self.last_ts = Some(ts);
+    }
+
+    /// Forgets the committed transactions that each live transaction began
+    /// after. A transaction that begins later gets a larger timestamp, so it
+    /// cannot overlap them or depend on them either.
+    fn prune(&mut self) {
+        let oldest = self.live_begins.first().copied().unwrap_or(u64::MAX);
+        while let Some(entry) = self.by_seen.first_entry() {
+            if *entry.key() >= oldest {
+                break;
+            }
+            for tx_id in entry.remove() {
+                let tx = self
+                    .committed
+                    .remove(&tx_id)
+                    .expect("by_seen names a committed tx");
+                for row in tx.rows {
+                    let writers = self.writers.get_mut(&row).expect("a row of a committed tx");
+                    writers.retain(|w| *w != tx_id);
+                    if writers.is_empty() {
+                        self.writers.remove(&row);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mvcc::database::MVTableId;
+
+    fn row(id: i64) -> RowID {
+        RowID::new(MVTableId::new(-2), RowKey::Int(id))
+    }
+
+    #[test]
+    fn serial_writers_of_a_row_pass() {
+        let mut s = Shadow::default();
+        s.on_begin(1, 1);
+        s.on_prepare(1, 2);
+        s.on_commit(1, 2, vec![row(1)], &[]);
+        s.on_remove(1);
+        s.on_begin(2, 3);
+        s.on_prepare(2, 4);
+        s.on_commit(2, 4, vec![row(1)], &[]);
+        s.on_remove(2);
+    }
+
+    #[test]
+    #[should_panic(expected = "first_committer_wins")]
+    fn overlapping_writers_of_a_row_fail() {
+        let mut s = Shadow::default();
+        s.on_begin(1, 1);
+        s.on_begin(2, 2);
+        s.on_prepare(1, 3);
+        s.on_commit(1, 3, vec![row(1)], &[]);
+        s.on_remove(1);
+        s.on_prepare(2, 4);
+        s.on_commit(2, 4, vec![row(1)], &[]);
+    }
+
+    #[test]
+    #[should_panic(expected = "speculative_commit")]
+    fn commit_with_a_dependency_that_did_not_commit_fails() {
+        let mut s = Shadow::default();
+        s.on_begin(1, 1);
+        s.on_begin(2, 2);
+        s.on_prepare(1, 3);
+        s.on_prepare(2, 4);
+        s.on_commit(2, 4, vec![], &[1]);
+    }
+
+    #[test]
+    #[should_panic(expected = "timestamps_unique")]
+    fn a_repeated_timestamp_fails() {
+        let mut s = Shadow::default();
+        s.on_begin(1, 5);
+        s.on_prepare(1, 5);
+    }
+}

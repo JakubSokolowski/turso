@@ -78,6 +78,8 @@ mod version_chain;
 pub use checkpoint::{sqlite_schema_btree_identity, CheckpointState, CheckpointStateMachine};
 
 mod group_commit;
+#[cfg(debug_assertions)]
+mod shadow;
 pub(crate) use group_commit::{CommitCoordinator, GroupBatch, GroupWork};
 
 #[cfg(feature = "conn_raw_api")]
@@ -1337,6 +1339,10 @@ pub struct Transaction<A: RowVersionAllocator = TursoAllocator> {
     portable_logical_changes: bool,
     /// The write counter and the abort flag. The cursors of the transaction keep a clone.
     shared: Arc<TxSharedState>,
+    /// The transactions that this transaction took a commit dependency on, for
+    /// the shadow checker.
+    #[cfg(debug_assertions)]
+    shadow_deps: Mutex<Vec<TxID>>,
 }
 
 /// The state of a transaction that its cursors read. It is in one `Arc`, so that a cursor
@@ -1388,6 +1394,8 @@ impl<A: RowVersionAllocator> Transaction<A> {
             holds_blocking_checkpoint_read: AtomicBool::new(false),
             shared: Arc::new(TxSharedState::new()),
             created_table_ids: Mutex::new(Vec::new()),
+            #[cfg(debug_assertions)]
+            shadow_deps: Mutex::new(Vec::new()),
         }
     }
 
@@ -2315,6 +2323,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> CommitStateMachine<Clock, A> {
             }
         };
         tx.value().state.store(TransactionState::Committed(end_ts));
+        #[cfg(debug_assertions)]
+        mvcc_store.shadow_on_commit(tx.value(), end_ts);
         drop(tx);
         mvcc_store.rewrite_live_versions_for_committed_tx(owner_tx, end_ts);
         if let Some(tx) = mvcc_store.txs.get(&owner_tx) {
@@ -3480,6 +3490,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> StateTransition for CommitStat
                     let can_commit_tx = !(exclusive_conflict || schema_conflict);
                     if can_commit_tx || read_only {
                         tx.state.store(TransactionState::Preparing(ts));
+                        #[cfg(debug_assertions)]
+                        mvcc_store.shadow.lock().on_prepare(self.tx_id, ts);
                     }
                 });
                 // We allow reads from happening. Exlusive means there is a single writer.
@@ -3596,6 +3608,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> StateTransition for CommitStat
                         txn::WaitOutcome::Proceed => {}
                     }
                     tx.state.store(TransactionState::Committed(end_ts));
+                    #[cfg(debug_assertions)]
+                    mvcc_store.shadow_on_commit(tx, end_ts);
                     if mvcc_store.is_exclusive_tx(&self.tx_id) {
                         mvcc_store.release_exclusive_tx(&self.tx_id);
                     }
@@ -3661,6 +3675,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> StateTransition for CommitStat
                         "MVCC read-only transaction should not have other transactions depending on it"
                     );
                     tx.state.store(TransactionState::Committed(end_ts));
+                    #[cfg(debug_assertions)]
+                    mvcc_store.shadow_on_commit(tx, end_ts);
                     if mvcc_store.is_exclusive_tx(&self.tx_id) {
                         mvcc_store.release_exclusive_tx(&self.tx_id);
                         self.commit_coordinator.unlock_pager_commit_lock();
@@ -3938,6 +3954,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> StateTransition for CommitStat
                 tx_unlocked
                     .state
                     .store(TransactionState::Committed(*end_ts));
+                #[cfg(debug_assertions)]
+                mvcc_store.shadow_on_commit(tx_unlocked, *end_ts);
 
                 // Hand off to the chunked rewriter. Between chunks readers
                 // resolve any unwritten TxID refs via `txs[tx_id]` which now
@@ -4725,6 +4743,9 @@ pub struct MvStore<Clock: LogicalClock, A: ConcurrentAllocator = TursoAllocator>
     /// Final state for removed transactions. Readers may still race with stale TxID
     /// references in row versions after a transaction is removed from `txs`.
     finalized_tx_states: SkipMap<TxID, TransactionState, BasicComparator, A>,
+    /// The checker of the properties of the Lean model. See `shadow.rs`.
+    #[cfg(debug_assertions)]
+    shadow: Mutex<shadow::Shadow>,
     /// Allocator backing every skiplist in this store, including lazily
     /// created per-index maps in `index_rows`.
     alloc: A,
@@ -4958,6 +4979,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
             table_rows_epoch: AtomicU64::new(0),
             txs: SkipMap::new_in(alloc.clone()),
             finalized_tx_states: SkipMap::new_in(alloc.clone()),
+            #[cfg(debug_assertions)]
+            shadow: Mutex::new(shadow::Shadow::default()),
             checkpoint_dirty_table_keys: SkipMap::new_in(alloc.clone()),
             checkpoint_dirty_index_keys: SkipMap::new_in(alloc.clone()),
             alloc,
@@ -6712,6 +6735,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                     tx_id,
                     Transaction::new(tx_id, ts, header, read_mark, portable_logical_changes),
                 );
+                #[cfg(debug_assertions)]
+                self.shadow.lock().on_begin(tx_id, ts);
             });
             if schema_stale {
                 unlock_checkpoint_guard();
@@ -6748,6 +6773,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                     // pinning the LWM forever.
                     if maybe_existing_tx_id.is_none() {
                         self.txs.remove(&tx_id);
+                        #[cfg(debug_assertions)]
+                        self.shadow.lock().on_remove(tx_id);
                     }
                     unlock_checkpoint_guard();
                 })?;
@@ -6779,6 +6806,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                 );
                 if maybe_existing_tx_id.is_none() {
                     self.txs.remove(&tx_id);
+                    #[cfg(debug_assertions)]
+                    self.shadow.lock().on_remove(tx_id);
                 }
                 if !already_exclusive {
                     self.release_exclusive_tx(&tx_id);
@@ -6952,6 +6981,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                 tx_id,
                 Transaction::new(tx_id, ts, header, read_mark, portable_logical_changes),
             );
+            #[cfg(debug_assertions)]
+            self.shadow.lock().on_begin(tx_id, ts);
         });
         if schema_stale || schema_change_unpublished {
             if !passive {
@@ -7045,6 +7076,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                     if let Some(entry) = entry.as_ref() {
                         drop(entry.value().write_set.lock().take());
                     }
+                    #[cfg(debug_assertions)]
+                    self.shadow.lock().on_remove(tx_id);
                     txn::RemoveInput::Ok
                 }
                 txn::RemoveStep::Emit(txn::RemoveEffect::UnlockCheckpointRead) => {
@@ -7499,6 +7532,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
             match tx.state.load() {
                 TransactionState::Preparing(end_ts) if tx.log_appended.load(Ordering::Acquire) => {
                     tx.state.store(TransactionState::Committed(end_ts));
+                    #[cfg(debug_assertions)]
+                    self.shadow_on_commit(tx, end_ts);
                     TransactionState::Committed(end_ts)
                 }
                 state => state,
@@ -7543,6 +7578,20 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                 }
             }
         }
+    }
+
+    /// Gives the commit of `tx` to the shadow checker. Call it after the store
+    /// of `Committed(end_ts)`, before the commit notifies its dependents.
+    #[cfg(debug_assertions)]
+    fn shadow_on_commit(&self, tx: &Transaction<A>, end_ts: u64) {
+        let rows = tx
+            .write_set
+            .lock()
+            .iter()
+            .map(|(id, _)| id.clone())
+            .collect();
+        let deps = tx.shadow_deps.lock().clone();
+        self.shadow.lock().on_commit(tx.tx_id, end_ts, rows, &deps);
     }
 
     /// Raises `last_committed_tx_ts` to `end_ts` and publishes the transaction's
@@ -8441,6 +8490,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                 .value()
                 .state
                 .store(TransactionState::Preparing(ts));
+            #[cfg(debug_assertions)]
+            self.shadow.lock().on_prepare(tx_id, ts);
         });
     }
 
@@ -11452,6 +11503,8 @@ fn register_commit_dependency<A: ConcurrentAllocator>(
                 dependent_tx
                     .commit_dep_counter
                     .fetch_add(1, Ordering::AcqRel);
+                #[cfg(debug_assertions)]
+                dependent_tx.shadow_deps.lock().push(depended_on_tx_id);
             }
             drop(dep_set);
             tracing::trace!(

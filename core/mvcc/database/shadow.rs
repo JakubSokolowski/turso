@@ -14,6 +14,16 @@
 //! - `speculative_commit`: each transaction that a committed transaction took a
 //!   commit dependency on committed.
 //!
+//! Each call is in the same critical section as its effect where possible:
+//! begin and prepare are under the clock lock. A commit is reported after the
+//! store of `Committed`, outside any lock that other transactions take, so
+//! the commits of two transactions can arrive in either order. A dependent
+//! transaction can see its dependency `Committed` and report its own commit
+//! first. Thus a dependency that did not commit yet is kept as pending, and
+//! the check fails only when the dependency ends without a commit. The other
+//! checks do not depend on the order between threads: each transaction reports
+//! its commit before its removal, in the same thread.
+//!
 //! The specs `version_chain_well_formed` and `gc_removed_only_dead_versions` in
 //! `mod.rs` check `chain_well_formed` and `gc_safe`. `read_sees_snapshot` is not
 //! checked here: a read returns a `Row`, not the version that it found, and
@@ -41,6 +51,9 @@ pub(crate) struct Shadow {
     by_seen: BTreeMap<u64, Vec<TxID>>,
     /// The committed transactions of `committed` that wrote each table row.
     writers: HashMap<TableRow, Vec<TxID>>,
+    /// The committed transactions that depend on each transaction that did not
+    /// report its commit yet.
+    pending_deps: HashMap<TxID, Vec<TxID>>,
 }
 
 /// A table row: the table ID and the rowid.
@@ -77,11 +90,19 @@ impl Shadow {
             .get(&tx_id)
             .unwrap_or_else(|| panic!("shadow: tx {tx_id} committed but did not begin"));
         for dep in deps {
+            if self.committed.contains_key(dep) {
+                continue;
+            }
+            // A dependency stays in `committed` while a transaction that began
+            // before its commit is live, so a removed dependency that is not in
+            // `committed` ended without a commit.
             assert!(
-                self.committed.contains_key(dep),
-                "speculative_commit: tx {tx_id} committed, but tx {dep} that it depends on did not commit"
+                self.begins.contains_key(dep),
+                "speculative_commit: tx {tx_id} committed, but tx {dep} that it depends on ended without a commit"
             );
+            self.pending_deps.entry(*dep).or_default().push(tx_id);
         }
+        self.pending_deps.remove(&tx_id);
         // Only table rows: the conflict check of an index key covers more keys
         // than the key itself, or none for a key that is not unique.
         let mut rows: Vec<TableRow> = rows
@@ -119,6 +140,11 @@ impl Shadow {
     }
 
     pub(crate) fn on_remove(&mut self, tx_id: TxID) {
+        if let Some(dependents) = self.pending_deps.remove(&tx_id) {
+            panic!(
+                "speculative_commit: txs {dependents:?} committed, but tx {tx_id} that they depend on ended without a commit"
+            );
+        }
         if let Some(begin) = self.begins.remove(&tx_id) {
             self.live_begins.remove(&begin);
         }
@@ -205,6 +231,32 @@ mod tests {
         s.on_prepare(1, 3);
         s.on_prepare(2, 4);
         s.on_commit(2, 4, vec![], &[1]);
+        s.on_remove(1);
+    }
+
+    #[test]
+    #[should_panic(expected = "speculative_commit")]
+    fn commit_with_a_dependency_that_was_removed_fails() {
+        let mut s = Shadow::default();
+        s.on_begin(1, 1);
+        s.on_begin(2, 2);
+        s.on_prepare(1, 3);
+        s.on_remove(1);
+        s.on_prepare(2, 4);
+        s.on_commit(2, 4, vec![], &[1]);
+    }
+
+    #[test]
+    fn dependent_that_reports_its_commit_first_passes() {
+        let mut s = Shadow::default();
+        s.on_begin(1, 1);
+        s.on_begin(2, 2);
+        s.on_prepare(1, 3);
+        s.on_prepare(2, 4);
+        s.on_commit(2, 4, vec![], &[1]);
+        s.on_remove(2);
+        s.on_commit(1, 3, vec![], &[]);
+        s.on_remove(1);
     }
 
     #[test]

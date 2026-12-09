@@ -4321,6 +4321,78 @@ def mvcc_visibility.write_write_conflict
         | mvcc_visibility.TxState.Committed _ => ok true
       | mvcc_visibility.Owner.Gone => ok true
 
+/-- [turso_protocols::rw_lock::WRITER]
+    Source: 'protocols/src/rw_lock.rs', lines 13:0-13:28
+    Visibility: public -/
+@[global_simps, irreducible] def rw_lock.WRITER : Std.U64 := 1#u64
+
+/-- [turso_protocols::rw_lock::READER_INC]
+    Source: 'protocols/src/rw_lock.rs', lines 16:0-16:33
+    Visibility: public -/
+@[global_simps, irreducible] def rw_lock.READER_INC : Std.U64 := 2#u64
+
+/-- [turso_protocols::rw_lock::READER_COUNT_MASK]
+    Source: 'protocols/src/rw_lock.rs', lines 19:0-19:55
+    Visibility: public -/
+@[global_simps, irreducible]
+def rw_lock.READER_COUNT_MASK : Result Std.U64 := 2147483647#u64 <<< 1#i32
+
+/-- [turso_protocols::rw_lock::VALUE_MASK]
+    Source: 'protocols/src/rw_lock.rs', lines 22:0-22:49
+    Visibility: public -/
+@[global_simps, irreducible]
+def rw_lock.VALUE_MASK : Result Std.U64 := 4294967295#u64 <<< 32#i32
+
+/-- [turso_protocols::rw_lock::has_writer]:
+    Source: 'protocols/src/rw_lock.rs', lines 25:0-27:1
+    Visibility: public -/
+def rw_lock.has_writer (word : Std.U64) : Result Bool := do
+  let i ← lift (word &&& rw_lock.WRITER)
+  ok (i != 0#u64)
+
+/-- [turso_protocols::rw_lock::has_readers]:
+    Source: 'protocols/src/rw_lock.rs', lines 30:0-32:1
+    Visibility: public -/
+def rw_lock.has_readers (word : Std.U64) : Result Bool := do
+  let i ← rw_lock.READER_COUNT_MASK
+  let i1 ← lift (word &&& i)
+  ok (i1 != 0#u64)
+
+/-- [turso_protocols::rw_lock::try_read]:
+    Source: 'protocols/src/rw_lock.rs', lines 37:0-42:1
+    Visibility: public -/
+def rw_lock.try_read (word : Std.U64) : Result (Option Std.U64) := do
+  let b ← rw_lock.has_writer word
+  if b
+  then ok none
+  else
+    let i ← lift (core.num.U64.wrapping_add word rw_lock.READER_INC)
+    ok (some i)
+
+/-- [turso_protocols::rw_lock::try_write]:
+    Source: 'protocols/src/rw_lock.rs', lines 46:0-51:1
+    Visibility: public -/
+def rw_lock.try_write (word : Std.U64) : Result (Option Std.U64) := do
+  let b ← rw_lock.has_writer word
+  if b
+  then ok none
+  else
+    let b1 ← rw_lock.has_readers word
+    if b1
+    then ok none
+    else let i ← lift (word ||| rw_lock.WRITER)
+         ok (some i)
+
+/-- [turso_protocols::rw_lock::unlock]:
+    Source: 'protocols/src/rw_lock.rs', lines 56:0-62:1
+    Visibility: public -/
+def rw_lock.unlock (word : Std.U64) : Result Std.U64 := do
+  let b ← rw_lock.has_writer word
+  if b
+  then let i ← lift (~~~ rw_lock.WRITER)
+       ok (word &&& i)
+  else ok (core.num.U64.wrapping_sub word rw_lock.READER_INC)
+
 /-- [turso_protocols::wal_checkpoint::{impl core::fmt::Debug for turso_protocols::wal_checkpoint::CkptMode}::fmt]:
     Source: 'protocols/src/wal_checkpoint.rs', lines 20:9-20:14
     Visibility: public -/

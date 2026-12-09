@@ -583,12 +583,9 @@ impl TursoRwLock {
         while count < 1_000_000 {
             let cur = self.0.load(Ordering::Acquire);
             // If a writer is present we cannot proceed.
-            if Self::has_writer(cur) {
+            let Some(desired) = turso_protocols::rw_lock::try_read(cur) else {
                 return false;
-            }
-            // 2 billion readers is a high enough number where we will skip the branch
-            // and assume that we are not overflowing :)
-            let desired = cur.wrapping_add(Self::READER_INC);
+            };
             // for success, Acquire establishes happens-before relationship with the previous Release from unlock
             // for failure we only care about reading it for the next iteration so we can use Relaxed.
             let res = self
@@ -610,10 +607,9 @@ impl TursoRwLock {
     pub fn write(&self) -> bool {
         let cur = self.0.load(Ordering::Acquire);
         // exclusive lock, so require no readers and no writer
-        if Self::has_writer(cur) || Self::has_readers(cur) {
+        let Some(desired) = turso_protocols::rw_lock::try_write(cur) else {
             return false;
-        }
-        let desired = cur | Self::WRITER;
+        };
         self.0 // Safety: Failure here can be Relaxed as we will read again on next iteration.
             .compare_exchange(cur, desired, Ordering::Acquire, Ordering::Relaxed)
             .is_ok()
@@ -674,14 +670,22 @@ impl TursoRwLock {
         if (cur & Self::WRITER) != 0 {
             // Clear writer bit, preserve everything else (including value)
             // Release ordering ensures all our writes are visible to next acquirer
-            let cur = self.0.fetch_and(!Self::WRITER, Ordering::Release);
-            turso_assert!(!Self::has_readers(cur), "write lock was held with readers");
+            let prev = self.0.fetch_and(!Self::WRITER, Ordering::Release);
+            turso_debug_assert!(prev & !Self::WRITER == turso_protocols::rw_lock::unlock(prev));
+            turso_assert!(!Self::has_readers(prev), "write lock was held with readers");
         } else {
             turso_assert!(
                 Self::has_readers(cur),
                 "unlock called with no readers or writers"
             );
-            self.0.fetch_sub(Self::READER_INC, Ordering::Release);
+            // The atomic ops store `rw_lock::unlock` of the old word when the
+            // caller holds the lock it gives back. They are single atomic
+            // instructions, so this hot path has no CAS loop.
+            let prev = self.0.fetch_sub(Self::READER_INC, Ordering::Release);
+            turso_debug_assert!(
+                Self::has_writer(prev)
+                    || prev.wrapping_sub(Self::READER_INC) == turso_protocols::rw_lock::unlock(prev)
+            );
         }
     }
 

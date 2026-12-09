@@ -4703,3 +4703,63 @@ fn test_writer_commit_while_exclusive_tx_held_keeps_exclusive_serial() {
         .unwrap();
     commit_tx(mvcc_store, &exclusive_conn, exclusive_tx_id).unwrap();
 }
+
+/// Two commits that write the logical log do not hold `pager_commit_lock` at
+/// the same time. The shadow checker panics with `commit_lock_single_holder`
+/// when a second commit takes the lock while the first holds it.
+#[test]
+fn test_second_commit_waits_for_pager_commit_lock() {
+    let db = MvccTestDbNoConn::new();
+    let mvcc_store = db.get_mvcc_store();
+    mvcc_store.set_group_commit_enabled(false);
+    let table_id: MVTableId = (-2).into();
+
+    let conn1 = db.connect();
+    let tx1 = mvcc_store.begin_tx(conn1.pager.load().clone()).unwrap();
+    mvcc_store
+        .insert(tx1, generate_simple_string_row(table_id, 1, "a"))
+        .unwrap();
+    let conn2 = db.connect();
+    let tx2 = mvcc_store.begin_tx(conn2.pager.load().clone()).unwrap();
+    mvcc_store
+        .insert(tx2, generate_simple_string_row(table_id, 2, "b"))
+        .unwrap();
+
+    let holds = |tx: TxID| {
+        mvcc_store
+            .txs
+            .get(&tx)
+            .is_some_and(|t| t.value().pager_commit_lock_held.load(Ordering::Acquire))
+    };
+    let mut commit1 = mvcc_store
+        .commit_tx(tx1, &conn1, crate::MAIN_DB_ID)
+        .unwrap();
+    // Step one transition at a time: `StateMachine::step` runs through the
+    // whole commit when no I/O is pending.
+    while !holds(tx1) {
+        use crate::state_machine::{StateTransition, TransitionResult};
+        match commit1.inner_mut().step(&mvcc_store).unwrap() {
+            TransitionResult::Io(io) => io.wait(conn1.db.io.as_ref()).unwrap(),
+            TransitionResult::Continue => {}
+            TransitionResult::Done(_) => panic!("tx1 committed without the commit lock"),
+        }
+    }
+
+    let mut commit2 = mvcc_store
+        .commit_tx(tx2, &conn2, crate::MAIN_DB_ID)
+        .unwrap();
+    for _ in 0..100 {
+        match commit2.step(&mvcc_store).unwrap() {
+            IOResult::IO(io) => io.wait(conn2.db.io.as_ref()).unwrap(),
+            IOResult::Done(_) => panic!("tx2 committed while tx1 held the commit lock"),
+        }
+    }
+    assert!(!holds(tx2));
+
+    while let IOResult::IO(io) = commit1.step(&mvcc_store).unwrap() {
+        io.wait(conn1.db.io.as_ref()).unwrap();
+    }
+    while let IOResult::IO(io) = commit2.step(&mvcc_store).unwrap() {
+        io.wait(conn2.db.io.as_ref()).unwrap();
+    }
+}

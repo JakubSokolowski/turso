@@ -15,6 +15,10 @@
 //!   commit dependency on committed.
 //! - `exclusive_serial`: no transaction with writes commits between the begin
 //!   and the end of a transaction that held `exclusive_tx` at prepare.
+//! - `commit_lock_single_holder`: at most one transaction holds
+//!   `pager_commit_lock`. A transaction reports the acquire after the lock is
+//!   taken and the release before the lock is released, so the reports are in
+//!   the order of the lock.
 //!
 //! Each call is in the same critical section as its effect where possible:
 //! begin and prepare are under the clock lock. A commit is reported after the
@@ -61,6 +65,8 @@ pub(crate) struct Shadow {
     /// The committed transactions of `committed` that held `exclusive_tx` when
     /// they prepared.
     exclusives: BTreeSet<TxID>,
+    /// The transaction that holds `pager_commit_lock`.
+    commit_lock_holder: Option<TxID>,
 }
 
 /// A table row: the table ID and the rowid.
@@ -194,6 +200,29 @@ impl Shadow {
         }
     }
 
+    pub(crate) fn on_commit_lock_acquire(&mut self, tx_id: TxID) {
+        if let Some(holder) = self.commit_lock_holder {
+            panic!(
+                "commit_lock_single_holder: tx {tx_id} took pager_commit_lock, but tx {holder} holds it"
+            );
+        }
+        self.commit_lock_holder = Some(tx_id);
+    }
+
+    pub(crate) fn on_commit_lock_release(&mut self, tx_id: TxID) {
+        // A destructor releases the lock after a panic. A second panic there
+        // aborts the process and hides the first one.
+        if std::thread::panicking() {
+            return;
+        }
+        assert_eq!(
+            self.commit_lock_holder,
+            Some(tx_id),
+            "commit_lock_single_holder: tx {tx_id} released pager_commit_lock that it does not hold"
+        );
+        self.commit_lock_holder = None;
+    }
+
     pub(crate) fn on_remove(&mut self, tx_id: TxID) {
         if let Some(dependents) = self.pending_deps.remove(&tx_id) {
             panic!(
@@ -264,6 +293,23 @@ mod tests {
         s.on_prepare(2, 4, false);
         s.on_commit(2, 4, vec![row(1)], &[]);
         s.on_remove(2);
+    }
+
+    #[test]
+    #[should_panic(expected = "commit_lock_single_holder")]
+    fn two_commit_lock_holders_fail() {
+        let mut s = Shadow::default();
+        s.on_commit_lock_acquire(1);
+        s.on_commit_lock_acquire(2);
+    }
+
+    #[test]
+    fn serial_commit_lock_holders_pass() {
+        let mut s = Shadow::default();
+        s.on_commit_lock_acquire(1);
+        s.on_commit_lock_release(1);
+        s.on_commit_lock_acquire(2);
+        s.on_commit_lock_release(2);
     }
 
     #[test]

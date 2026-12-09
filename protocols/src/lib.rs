@@ -11,6 +11,7 @@ pub mod mvcc_exclusive;
 pub mod mvcc_txn;
 pub mod mvcc_versions;
 pub mod mvcc_visibility;
+pub mod rw_lock;
 pub mod wal_checkpoint;
 pub mod wal_commit;
 pub mod wal_read;

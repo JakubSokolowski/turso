@@ -2425,6 +2425,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> CommitStateMachine<Clock, A> {
                 tx.value()
                     .pager_commit_lock_held
                     .store(true, Ordering::Release);
+                #[cfg(debug_assertions)]
+                mvcc_store.shadow.lock().on_commit_lock_acquire(self.tx_id);
                 self.group_batch = Some(GroupBatch::from_lead(writing, rest));
                 let log_record =
                     self.take_writing_log_record(end_ts, mvcc_store.logical_log_allocator());
@@ -2435,6 +2437,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> CommitStateMachine<Clock, A> {
                 tx.value()
                     .pager_commit_lock_held
                     .store(true, Ordering::Release);
+                #[cfg(debug_assertions)]
+                mvcc_store.shadow.lock().on_commit_lock_acquire(self.tx_id);
                 self.state = CommitState::SyncGroupPrefix { end_ts, ticket };
                 Ok(TransitionResult::Continue)
             }
@@ -3697,6 +3701,10 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> StateTransition for CommitStat
                     mvcc_store.shadow_on_commit(tx, end_ts);
                     if mvcc_store.is_exclusive_tx(&self.tx_id) {
                         mvcc_store.release_exclusive_tx(&self.tx_id);
+                        #[cfg(debug_assertions)]
+                        if tx.pager_commit_lock_held.load(Ordering::Acquire) {
+                            mvcc_store.shadow.lock().on_commit_lock_release(self.tx_id);
+                        }
                         self.commit_coordinator.unlock_pager_commit_lock();
                     }
                     mvcc_store.finish_committed_tx(self.tx_id, &self.connection, self.db_id);
@@ -3756,6 +3764,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> StateTransition for CommitStat
                         return Ok(TransitionResult::Io(IOCompletions(Completion::new_yield())));
                     }
                     tx.pager_commit_lock_held.store(true, Ordering::Release);
+                    #[cfg(debug_assertions)]
+                    mvcc_store.shadow.lock().on_commit_lock_acquire(self.tx_id);
                 }
                 let end_ts = *end_ts;
                 let log_record = match std::mem::replace(
@@ -6860,6 +6870,10 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
             tx.value()
                 .pager_commit_lock_held
                 .store(true, Ordering::Release);
+            #[cfg(debug_assertions)]
+            if !already_holds_commit_lock {
+                self.shadow.lock().on_commit_lock_acquire(tx_id);
+            }
             *tx.value().header.write() = header;
             tracing::trace!(
                 "begin_exclusive_tx(tx_id={}, begin_ts={}) - upgraded existing transaction",
@@ -6880,6 +6894,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
         tx.value()
             .pager_commit_lock_held
             .store(true, Ordering::Release);
+        #[cfg(debug_assertions)]
+        self.shadow.lock().on_commit_lock_acquire(tx_id);
         tracing::trace!(
             "begin_exclusive_tx(tx_id={}, begin_ts={}) - exclusive write logical log transaction",
             tx_id,
@@ -7737,6 +7753,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
 
     fn unlock_commit_lock_if_held(&self, tx: &Transaction<A>) {
         if tx.pager_commit_lock_held.swap(false, Ordering::AcqRel) {
+            #[cfg(debug_assertions)]
+            self.shadow.lock().on_commit_lock_release(tx.tx_id);
             self.commit_coordinator.unlock_pager_commit_lock();
         }
     }

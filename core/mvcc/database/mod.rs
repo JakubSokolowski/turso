@@ -1950,6 +1950,10 @@ pub enum CommitYieldPoint {
 #[repr(u8)]
 pub enum ExclusiveTxYieldPoint {
     AfterTimestampCheckBeforeCas,
+    /// A hook in `CommitState::Initial`, after the commit checks for an exclusive
+    /// transaction and before it stores `Preparing`. The clock lock is held, so the
+    /// hook does not yield.
+    CommitAfterExclusiveCheck,
 }
 
 #[cfg(any(test, injected_yields))]
@@ -3433,6 +3437,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> StateTransition for CommitStat
                 let mut schema_conflict = false;
                 let mut exclusive_conflict = false;
 
+                #[cfg(any(test, injected_yields))]
+                let yield_context = self.yield_context();
                 let end_ts = mvcc_store.get_commit_timestamp(|ts| {
                     turso_assert!(
                         ts > tx.begin_ts,
@@ -3445,6 +3451,14 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> StateTransition for CommitStat
                         // A non-CONCURRENT transaction is holding the exclusive lock, we must abort.
                         turso_assert_reachable!("commit aborted due to exclusive tx conflict");
                         exclusive_conflict = true;
+                    }
+                    #[cfg(any(test, injected_yields))]
+                    if let Some(injector) = yield_context.injector.as_ref() {
+                        injector.should_yield(
+                            yield_context.instance_id,
+                            yield_context.selection_key,
+                            ExclusiveTxYieldPoint::CommitAfterExclusiveCheck.point(),
+                        );
                     }
                     // Now check if we saw schema change which would require reprepare. Let's note
                     // that we check this right after exlusive tx because we update this before we release
@@ -8098,12 +8112,21 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                 );
             }
         }
-        match self.exclusive_tx.compare_exchange(
-            NO_EXCLUSIVE_TX,
-            *tx_id,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        ) {
+        // `CommitState::Initial` checks `exclusive_tx` and stores `Preparing` while it holds
+        // the clock lock. Do the CAS under the same lock. Then a commit either sees this
+        // exclusive tx and aborts, or it is already `Preparing` when the scan below runs.
+        // Without the lock, a commit can check before the CAS and store `Preparing` after
+        // the scan, and then commit while this tx holds exclusive access.
+        let mut cas_result = Err(NO_EXCLUSIVE_TX);
+        self.clock.get_timestamp(|_| {
+            cas_result = self.exclusive_tx.compare_exchange(
+                NO_EXCLUSIVE_TX,
+                *tx_id,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+        });
+        match cas_result {
             Ok(_) => {
                 if self.has_committing_tx_other_than(*tx_id) {
                     self.release_exclusive_tx(tx_id);

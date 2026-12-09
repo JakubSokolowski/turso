@@ -650,14 +650,12 @@ jobs:
     # Foreign key mode entries block pull requests: their fixed seeds pass,
     # and the foreign-keys profile also requires every foreign key shape
     # (--require-fk-shapes), so a generator change that stops covering one
-    # fails too. The entry with `waits_for_fix` does not block yet: on main,
-    # its fixed seed 6 fails, because Turso accepts a DELETE that SQLite
-    # refuses with "FOREIGN KEY constraint failed". On other runs (random
-    # seeds) the entries do not block and file no issue, because random seeds
-    # still reach open foreign key bugs often enough to file an issue for most
-    # pushes. Known engine gaps are avoided (sql_gen KnownGap); the
-    # differential-fuzzer-known-gaps job shows which of them still reproduce.
-    continue-on-error: ${{ matrix.foreign_key_mode && (github.event_name != 'pull_request' || matrix.waits_for_fix == true) }}
+    # fails too. On other runs (random seeds) they do not block and file no
+    # issue yet, because random seeds still reach open foreign key bugs
+    # often enough to file an issue for most pushes. Known engine gaps are
+    # avoided (sql_gen KnownGap); the differential-fuzzer-known-gaps job
+    # shows which of them still reproduce.
+    continue-on-error: ${{ matrix.foreign_key_mode && github.event_name != 'pull_request' }}
     permissions:
       contents: read
       issues: write
@@ -678,7 +676,6 @@ jobs:
           - profile: foreign-keys
             flags: --require-fk-shapes
             foreign_key_mode: true
-            waits_for_fix: true
           - profile: writes
             flags: --foreign-keys
             foreign_key_mode: true

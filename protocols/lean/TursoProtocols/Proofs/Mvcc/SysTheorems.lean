@@ -1,4 +1,5 @@
 import TursoProtocols.Proofs.Mvcc.SysGc
+import TursoProtocols.Proofs.Mvcc.SysNoPanic
 
 /-! # The proofs of the properties in `Trusted/MvccSysProps.lean` -/
 

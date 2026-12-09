@@ -82,6 +82,10 @@ theorem marks_resolvable_holds : marks_resolvable := by
   intro ids s k v t hr hv hm
   exact Or.inl ((Inv.reach hr).fo k v hv t hm).1
 
+theorem speculative_commit_holds : speculative_commit := by
+  intro ids s x a e hr hd hc
+  exact (RInv.reach hr).dc x e hc a hd
+
 /-- A delete marks a visible version when the conflict check finds no conflict. -/
 theorem tick_delMark (s : Sys) (x : U64) (k i : Nat) (v : Ver) (hv : (s.chain k)[i]? = some v)
     (hc : TursoProtocols.Mvcc.conflict s.table (s.reader x) v.rv = ok false) :

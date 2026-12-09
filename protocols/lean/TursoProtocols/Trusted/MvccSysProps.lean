@@ -133,6 +133,16 @@ property marks_resolvable (ids : List U64) (s : Sys) (k : Nat) (v : Ver) (t : U6
   ensures
     s.live t = true ∨ s.fin t ≠ none
 
+/-- A speculative read does not let a commit through alone: when a committed
+transaction read a version of `a` before `a` committed, `a` is committed too. -/
+property speculative_commit (ids : List U64) (s : Sys) (x a : U64) (e : U64)
+  requires
+    Reach ids s
+    s.deps x a = true
+    (s.tx x).state = .Committed e
+  ensures
+    ∃ c, (s.tx a).state = .Committed c
+
 /-- The garbage collection can drop a version: 1 inserts the key 0 and
 commits, 2 deletes the version of 1, inserts a new version and commits, and
 then the garbage collection drops the version of 1. -/

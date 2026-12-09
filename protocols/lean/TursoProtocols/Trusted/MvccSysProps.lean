@@ -143,6 +143,17 @@ property speculative_commit (ids : List U64) (s : Sys) (x a : U64) (e : U64)
   ensures
     ∃ c, (s.tx a).state = .Committed c
 
+/-- No step panics. No transaction is at `panicked`, and the garbage
+collection is not at `panicked`. So each `panic!`, failed assertion and
+`Impossible` verdict of the shell and of the cores cannot occur, the
+`EqualTimestamps` verdicts included. -/
+property no_panic (ids : List U64) (s : Sys)
+  requires
+    Reach ids s
+  ensures
+    ∀ x, s.pc x ≠ .panicked
+    s.gc ≠ .panicked
+
 /-- The garbage collection can drop a version: 1 inserts the key 0 and
 commits, 2 deletes the version of 1, inserts a new version and commits, and
 then the garbage collection drops the version of 1. -/

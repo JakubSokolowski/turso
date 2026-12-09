@@ -110,12 +110,12 @@ theorem gcVersionChain_no_panic (l : U64) (p : Bool) (vs : List Ver) :
 
 /-- Each timestamp in an end field is the end timestamp of a transaction. -/
 def TsEnd (s : Sys) : Prop :=
-  ∀ k, ∀ v ∈ s.chain k, ∀ e, v.end = some (.ts e) → ∃ y, (s.tx y).endTs = some e
+  ∀ k, ∀ v ∈ s.chain k, ∀ e, v.end = some (.ts e) → ∃ y, (s.tx y).end_ts = some e
 
 theorem TsEnd.init : TsEnd Sys.init := fun _ _ h => by simp [Sys.init] at h
 
 theorem tick_tsEnd {s t : Sys} {x : U64} (hi : Inv s)
-    (old : ∀ k, ∀ v ∈ s.chain k, ∀ e, v.end = some (.ts e) → ∃ y, (t.tx y).endTs = some e)
+    (old : ∀ k, ∀ v ∈ s.chain k, ∀ e, v.end = some (.ts e) → ∃ y, (t.tx y).end_ts = some e)
     (mo : Mono s t) (ht : tick s x (s.pc x) = .go t) : TsEnd t := by
   generalize hq : s.pc x = q at ht
   cases q with
@@ -127,7 +127,7 @@ theorem tick_tsEnd {s t : Sys} {x : U64} (hi : Inv s)
     | cons k0 ks =>
       obtain ⟨e0, he0⟩ : ∃ e, (s.tx x).state = .Committed e := by
         have := hi.pcst x; rw [hq] at this; exact this
-      have hend : (s.tx x).endTs = some e0 := (hi.b4 x).2.2 e0 he0
+      have hend : (s.tx x).end_ts = some e0 := (hi.b4 x).2.2 e0 he0
       simp only [tick, he0, rewriteChain_eq] at ht; cases ht
       intro k v hv e he
       simp only [Sys.setPc, Function.update_apply] at hv
@@ -139,7 +139,7 @@ theorem tick_tsEnd {s t : Sys} {x : U64} (hi : Inv s)
         · cases he
         · cases he; exact old _ u hu _ hue
         · split_ifs at he with hyx
-          · cases he; exact ⟨x, mo.endTs x e0 hend⟩
+          · cases he; exact ⟨x, mo.end_ts x e0 hend⟩
           · cases he
       · exact old k v hv e he
   | rbChain ks =>
@@ -182,8 +182,8 @@ theorem tick_tsEnd {s t : Sys} {x : U64} (hi : Inv s)
 theorem TsEnd.step {ids : List U64} {s t : Sys} (g : TsEnd s) (hi : Inv s) (hs : Step ids s t) :
     TsEnd t := by
   have mo := (SM.step hi hs).mo
-  have old : ∀ k, ∀ v ∈ s.chain k, ∀ e, v.end = some (.ts e) → ∃ y, (t.tx y).endTs = some e :=
-    fun k v hv e he => let ⟨y, hy⟩ := g k v hv e he; ⟨y, mo.endTs y e hy⟩
+  have old : ∀ k, ∀ v ∈ s.chain k, ∀ e, v.end = some (.ts e) → ∃ y, (t.tx y).end_ts = some e :=
+    fun k v hv e he => let ⟨y, hy⟩ := g k v hv e he; ⟨y, mo.end_ts y e hy⟩
   have same : t.chain = s.chain → TsEnd t := fun hc k v hv e he => old k v (hc ▸ hv) e he
   cases hs with
   | tick _ x _ ht => exact tick_tsEnd hi old mo ht

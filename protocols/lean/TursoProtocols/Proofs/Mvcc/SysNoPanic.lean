@@ -23,13 +23,13 @@ namespace TursoProtocols.Proofs.MvccSys
 /-- Each timestamp in a begin field of a chain is the end timestamp of a
 transaction. -/
 def TsB (s : Sys) : Prop :=
-  ∀ k, ∀ v ∈ s.chain k, ∀ c, v.begin = some (.ts c) → ∃ y, (s.tx y).endTs = some c
+  ∀ k, ∀ v ∈ s.chain k, ∀ c, v.begin = some (.ts c) → ∃ y, (s.tx y).end_ts = some c
 
 /-- Each timestamp in a begin field of `t` is in a begin field of `s`, or is an
 end timestamp in `s`. -/
 def BegSub (s t : Sys) : Prop :=
   ∀ k, ∀ v ∈ t.chain k, ∀ c, v.begin = some (.ts c) →
-    (∃ k', ∃ u ∈ s.chain k', u.begin = some (.ts c)) ∨ ∃ y, (s.tx y).endTs = some c
+    (∃ k', ∃ u ∈ s.chain k', u.begin = some (.ts c)) ∨ ∃ y, (s.tx y).end_ts = some c
 
 theorem BegSub.same {s t : Sys} (hc : t.chain = s.chain) : BegSub s t := by
   intro k v hv c hb; rw [hc] at hv; exact Or.inl ⟨k, v, hv, hb⟩
@@ -39,8 +39,8 @@ theorem TsB.init : TsB Sys.init := fun _ _ h => by simp [Sys.init] at h
 theorem TsB.of {s t : Sys} (h : TsB s) (sm : SM s t) (hc : BegSub s t) : TsB t := by
   intro k v hv c hb
   rcases hc k v hv c hb with ⟨k', u, hu, hub⟩ | ⟨y, hy⟩
-  · obtain ⟨y, hy⟩ := h k' u hu c hub; exact ⟨y, sm.mo.endTs y c hy⟩
-  · exact ⟨y, sm.mo.endTs y c hy⟩
+  · obtain ⟨y, hy⟩ := h k' u hu c hub; exact ⟨y, sm.mo.end_ts y c hy⟩
+  · exact ⟨y, sm.mo.end_ts y c hy⟩
 
 theorem tick_begSub {s t : Sys} {x : U64} (hi : Inv s) (ht : tick s x (s.pc x) = .go t) :
     BegSub s t := by

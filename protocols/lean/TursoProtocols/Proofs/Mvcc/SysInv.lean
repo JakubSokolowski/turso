@@ -23,7 +23,7 @@ theorem tick_step {ids : List U64} {s s' : Sys} {x : U64} (p : Pc) (hp : s.pc x 
 @[simp] theorem addKey_begin (t : Tx) (k : Nat) : (addKey t k).begin = t.begin := by
   unfold addKey; split <;> rfl
 
-@[simp] theorem addKey_endTs (t : Tx) (k : Nat) : (addKey t k).endTs = t.endTs := by
+@[simp] theorem addKey_end_ts (t : Tx) (k : Nat) : (addKey t k).end_ts = t.end_ts := by
   unfold addKey; split <;> rfl
 
 @[simp] theorem addKey_state (t : Tx) (k : Nat) : (addKey t k).state = t.state := by
@@ -103,13 +103,13 @@ theorem commit_conflict_eq (h x : U64) :
 /-- The system after a prepare that stores `Preparing`, without the ghost
 `exclPrep`. -/
 def prepOld (s : Sys) (x next : U64) : Sys :=
-  { (s.modTx x fun t => { t with endTs := some s.clock, state := .Preparing s.clock }) with
+  { (s.modTx x fun t => { t with end_ts := some s.clock, state := .Preparing s.clock }) with
     clock := next }.setPc x (if (s.tx x).ws = [] then .waitDeps else .prepared)
 
 /-- A prepare when no other transaction holds `exclusive_tx`. -/
 theorem prepareTx_free {s : Sys} {x next : U64}
     (he : s.excl = mvcc_exclusive.NO_EXCLUSIVE_TX ∨ s.excl = x) (hb : ¬ s.clock ≤ (s.tx x).begin) :
-    prepareTx s x next = .go ({ (s.modTx x fun t => { t with endTs := some s.clock, state := .Preparing s.clock })
+    prepareTx s x next = .go ({ (s.modTx x fun t => { t with end_ts := some s.clock, state := .Preparing s.clock })
       with clock := next, exclPrep := Function.update s.exclPrep x (decide (s.excl = x)) }.setPc x
       (if (s.tx x).ws = [] then .waitDeps else .prepared)) := by
   unfold prepareTx
@@ -252,24 +252,24 @@ begin. -/
 structure Frame (s s' : Sys) : Prop where
   clock : s.clock.val ≤ s'.clock.val
   begin : ∀ y, (s'.tx y).begin = (s.tx y).begin
-  endTs : ∀ y, (s'.tx y).endTs = (s.tx y).endTs
+  end_ts : ∀ y, (s'.tx y).end_ts = (s.tx y).end_ts
   pc : ∀ y, s'.pc y = .init ↔ s.pc y = .init
 
 theorem Frame.rfl' (s : Sys) : Frame s s := ⟨le_refl _, fun _ => rfl, fun _ => rfl, fun _ => Iff.rfl⟩
 
 theorem Frame.setPc {s s' : Sys} {x : U64} {p : Pc} (h : Frame s s') (hx : s.pc x ≠ .init)
     (hp : p ≠ .init) : Frame s (s'.setPc x p) := by
-  refine ⟨h.clock, h.begin, h.endTs, fun y => ?_⟩
+  refine ⟨h.clock, h.begin, h.end_ts, fun y => ?_⟩
   by_cases hxy : y = x
   · subst hxy; simp [Sys.setPc, hp, hx]
   · simpa [Sys.setPc, hxy] using h.pc y
 
 theorem Frame.modTx {s s' : Sys} {x : U64} {f : Tx → Tx} (h : Frame s s')
-    (hf : ∀ t, (f t).begin = t.begin ∧ (f t).endTs = t.endTs) : Frame s (s'.modTx x f) := by
+    (hf : ∀ t, (f t).begin = t.begin ∧ (f t).end_ts = t.end_ts) : Frame s (s'.modTx x f) := by
   refine ⟨h.clock, fun y => ?_, fun y => ?_, h.pc⟩ <;>
   · by_cases hxy : y = x
-    · subst hxy; simp [Sys.modTx, (hf _).1, (hf _).2, h.begin, h.endTs]
-    · simp [Sys.modTx, hxy, h.begin, h.endTs]
+    · subst hxy; simp [Sys.modTx, (hf _).1, (hf _).2, h.begin, h.end_ts]
+    · simp [Sys.modTx, hxy, h.begin, h.end_ts]
 
 theorem runVerdict_frame {s s' : Sys} {x : U64} {vd : mvcc_visibility.Verdict} {b : Bool}
     (h : runVerdict s x vd = .go (s', b)) : Frame s s' := by
@@ -289,7 +289,7 @@ theorem endVisible_frame {s s' : Sys} {x : U64} {v : Ver} {b : Bool}
   · cases h
 
 theorem Frame.note {s s' : Sys} (h : Frame s s') (e : Ev) : Frame s (s'.note e) :=
-  ⟨h.clock, h.begin, h.endTs, h.pc⟩
+  ⟨h.clock, h.begin, h.end_ts, h.pc⟩
 
 theorem frame_base {s s' : Sys} (hc : s'.clock = s.clock) (ht : s'.tx = s.tx)
     (hpc : s'.pc = s.pc) : Frame s s' :=
@@ -297,7 +297,7 @@ theorem frame_base {s s' : Sys} (hc : s'.clock = s.clock) (ht : s'.tx = s.tx)
 
 theorem removeTx_frame {s : Sys} {x : U64} (hx : s.pc x ≠ .init) : Frame s (removeTx s x) :=
   have h := (Frame.rfl' s).setPc (p := .gone) hx (by simp)
-  ⟨h.clock, h.begin, h.endTs, h.pc⟩
+  ⟨h.clock, h.begin, h.end_ts, h.pc⟩
 
 macro "frame_tac" hx:ident : tactic => `(tactic| first
   | exact removeTx_frame $hx
@@ -309,14 +309,14 @@ macro "frame_tac" hx:ident : tactic => `(tactic| first
      | exact (Frame.rfl' _).modTx (fun _ => ⟨rfl, rfl⟩)
      | exact (frame_base (by rfl) (by rfl) (by rfl)).modTx (fun _ => ⟨rfl, rfl⟩)
      | exact (frame_base (by rfl) (by rfl) (by rfl)).modTx
-         (fun t => ⟨addKey_begin t _, addKey_endTs t _⟩)
+         (fun t => ⟨addKey_begin t _, addKey_end_ts t _⟩)
      | exact beginVisible_frame ‹_›
      | exact (endVisible_frame ‹_›).note _
      | exact endVisible_frame ‹_›))
 
 theorem Frame.xeq {s t u : Sys} (h : Frame s t) (e : XEq t u) : Frame s u :=
   ⟨e.clock ▸ h.clock, fun y => by rw [e.tx]; exact h.begin y,
-    fun y => by rw [e.tx]; exact h.endTs y, fun y => by rw [e.pc]; exact h.pc y⟩
+    fun y => by rw [e.tx]; exact h.end_ts y, fun y => by rw [e.pc]; exact h.pc y⟩
 
 theorem tick_frame {s s' : Sys} {x : U64} {p : Pc} (hp : s.pc x = p)
     (h : tick s x p = .go s') : Frame s s' := by
@@ -350,12 +350,12 @@ theorem tick_frame {s s' : Sys} {x : U64} {p : Pc} (hp : s.pc x = p)
 
 /-- The invariant of the timestamps. -/
 structure TU (s : Sys) : Prop where
-  initEnd : ∀ x, s.pc x = .init → (s.tx x).endTs = none
+  initEnd : ∀ x, s.pc x = .init → (s.tx x).end_ts = none
   beginLt : ∀ x, s.pc x ≠ .init → (s.tx x).begin.val < s.clock.val
-  endLt : ∀ x e, (s.tx x).endTs = some e → (s.tx x).begin.val < e.val ∧ e.val < s.clock.val
+  endLt : ∀ x e, (s.tx x).end_ts = some e → (s.tx x).begin.val < e.val ∧ e.val < s.clock.val
   beginNe : ∀ x y, x ≠ y → s.pc x ≠ .init → s.pc y ≠ .init → (s.tx x).begin ≠ (s.tx y).begin
-  endBegin : ∀ x y e, s.pc y ≠ .init → (s.tx x).endTs = some e → (s.tx y).begin ≠ e
-  endNe : ∀ x y e, x ≠ y → (s.tx x).endTs = some e → (s.tx y).endTs ≠ some e
+  endBegin : ∀ x y e, s.pc y ≠ .init → (s.tx x).end_ts = some e → (s.tx y).begin ≠ e
+  endNe : ∀ x y e, x ≠ y → (s.tx x).end_ts = some e → (s.tx y).end_ts ≠ some e
 
 theorem u64_ne {a b : U64} (h : a.val ≠ b.val) : a ≠ b := fun e => h (e ▸ rfl)
 
@@ -368,18 +368,18 @@ theorem TU.init : TU Sys.init where
   endNe _ _ _ _ h := by cases h
 
 theorem TU.frame {s s' : Sys} (h : TU s) (f : Frame s s') : TU s' where
-  initEnd x hx := by rw [f.endTs]; exact h.initEnd x ((f.pc x).1 hx)
+  initEnd x hx := by rw [f.end_ts]; exact h.initEnd x ((f.pc x).1 hx)
   beginLt x hx := by
     rw [f.begin]; have := h.beginLt x (fun h0 => hx ((f.pc x).2 h0)); have := f.clock; omega
   endLt x e he := by
-    rw [f.endTs] at he; rw [f.begin]; have := h.endLt x e he; have := f.clock; omega
+    rw [f.end_ts] at he; rw [f.begin]; have := h.endLt x e he; have := f.clock; omega
   beginNe x y hxy hx hy := by
     rw [f.begin, f.begin]
     exact h.beginNe x y hxy (fun h0 => hx ((f.pc x).2 h0)) (fun h0 => hy ((f.pc y).2 h0))
   endBegin x y e hy he := by
-    rw [f.endTs] at he; rw [f.begin]; exact h.endBegin x y e (fun h0 => hy ((f.pc y).2 h0)) he
+    rw [f.end_ts] at he; rw [f.begin]; exact h.endBegin x y e (fun h0 => hy ((f.pc y).2 h0)) he
   endNe x y e hxy he := by
-    rw [f.endTs] at he; rw [f.endTs]; exact h.endNe x y e hxy he
+    rw [f.end_ts] at he; rw [f.end_ts]; exact h.endNe x y e hxy he
 
 theorem u64_val_ne {a b : U64} (h : a ≠ b) : a.val ≠ b.val :=
   fun e => h (UScalar.val_eq_imp a b e)
@@ -439,7 +439,7 @@ theorem TU.prepare {s : Sys} {x next : U64} (h : TU s) (hx : s.pc x = .idle)
   have hb : (s.tx x).begin.val < s.clock.val := by
     simp only [not_le] at hb; exact hb
   have hxi : s.pc x ≠ .init := by rw [hx]; simp
-  have hpc : ∀ y, (({ (s.modTx x fun t => { t with endTs := some s.clock, state := .Preparing s.clock }) with clock := next } : Sys).setPc x q).pc y = .init ↔ s.pc y = .init := by
+  have hpc : ∀ y, (({ (s.modTx x fun t => { t with end_ts := some s.clock, state := .Preparing s.clock }) with clock := next } : Sys).setPc x q).pc y = .init ↔ s.pc y = .init := by
     intro y
     by_cases hyx : y = x
     · subst hyx; simp [Sys.setPc, hxi, hqi]

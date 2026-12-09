@@ -15,6 +15,19 @@
 
 use crate::mvcc_visibility::TxState;
 
+/// The shared memory of one transaction (core/mvcc/database/mod.rs:1306-1310,
+/// 1342-1349, 1374-1375): its state, the abort flag, the counter of commit
+/// dependencies, the set of dependents and the lock of that set. `S` is the
+/// type of the set. The entry reference keeps the memory alive after the
+/// transaction leaves the map. The Lean model holds this memory in this type.
+pub struct Cell<S> {
+    pub state: TxState,
+    pub abort_now: bool,
+    pub counter: u64,
+    pub dep_set: S,
+    pub locked: bool,
+}
+
 /// A dependency that the shell must never register. The shell panics.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DepViolation {

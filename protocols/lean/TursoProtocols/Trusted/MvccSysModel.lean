@@ -108,24 +108,13 @@ abbrev Out := MvccTxn.Out
 
 /-- A row version of the chain. `id` is the ID of the version; the read logs
 it. -/
-@[rust "core/mvcc/database/mod.rs:760"]
-structure Ver where
-  id : Nat
-  begin : Option Mvcc.Field
-  «end» : Option Mvcc.Field
+abbrev Ver := mvcc_versions.Ver Nat Mvcc.Field
 
 /-- The begin and end fields as the visibility model reads them. -/
 def Ver.rv (v : Ver) : Mvcc.RowVersion := ⟨v.begin, v.end⟩
 
-/-- The memory of one transaction. `endTs` is the timestamp that prepare took;
-the commit state machine holds it. `ws` is the write set: the keys that the
-transaction wrote, in the order of the first write, each one time. -/
-@[rust "core/mvcc/database/mod.rs:1280" "core/mvcc/database/mod.rs:1236-1238"]
-structure Tx where
-  begin : U64
-  endTs : Option U64
-  state : TxState
-  ws : List Nat
+/-- The memory of one transaction. Its write set holds the keys. -/
+abbrev Tx := mvcc_versions.Tx (List Nat)
 
 def Tx.empty : Tx := ⟨0#u64, none, .Active, []⟩
 
@@ -380,7 +369,7 @@ leaf prepareTx (rust := "core/mvcc/database/mod.rs:3401-3468" "core/mvcc/databas
   else match mvcc_exclusive.commit_conflict s.excl x |>.match with
   | .ok c =>
     if c ∧ (s.tx x).ws ≠ [] then .go ({ s with clock := next }.setPc x .idle)
-    else .go ({ (s.modTx x fun t => { t with endTs := some s.clock, state := .Preparing s.clock })
+    else .go ({ (s.modTx x fun t => { t with end_ts := some s.clock, state := .Preparing s.clock })
       with clock := next, exclPrep := Function.update s.exclPrep x (decide (s.excl = x)) }.setPc x
       (if (s.tx x).ws = [] then .waitDeps else .prepared))
   | _ => .panic
@@ -541,7 +530,7 @@ def chkFrom (s : Sys) : List Nat → Pc
 
 /-- The committer that the conflict check gives to the core. -/
 def committer (s : Sys) (x : U64) : mvcc_versions.Committer :=
-  ⟨x, (s.tx x).begin, ((s.tx x).endTs.getD 0#u64)⟩
+  ⟨x, (s.tx x).begin, ((s.tx x).end_ts.getD 0#u64)⟩
 
 /-- One effect of the transaction `x` at a scan or at the end of a commit or a
 rollback. It gives the next system, waits for the lock, or panics. -/

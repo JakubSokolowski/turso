@@ -426,7 +426,7 @@ theorem XInv.prep {ids : List U64} {s t : Sys} {x : U64} {q : Pc} (g : XInv ids 
         rw [hts] at hPy
         have hey : s.clock = ey := by rcases hPy with h | h <;> simp at h; exact h
         rw [← hey]
-        have hend : (s.tx w).endTs = some ew := by
+        have hend : (s.tx w).end_ts = some ew := by
           rcases hPw with h | h
           · exact (I.b4 w).2.1 ew h
           · exact (I.b4 w).2.2 ew h

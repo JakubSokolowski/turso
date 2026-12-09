@@ -18,18 +18,18 @@ namespace TursoProtocols.Proofs.MvccSys
 def Late (s : Sys) (x : U64) (f : Option Mvcc.Field) : Prop :=
   f = none ∨ (∃ t, f = some (.ts t) ∧ (s.tx x).begin.val < t.val) ∨
   ∃ d, f = some (.tx d) ∧ ((s.tx d).state = .Aborted ∨ (s.tx d).state = .Terminated ∨
-    ∀ ed, (s.tx d).endTs = some ed → (s.tx x).begin.val < ed.val)
+    ∀ ed, (s.tx d).end_ts = some ed → (s.tx x).begin.val < ed.val)
 
 /-- The end field `f` takes effect at or before the begin of `x`. -/
 def Ee (s : Sys) (x : U64) (f : Option Mvcc.Field) : Prop :=
   (∃ e, f = some (.ts e) ∧ e.val ≤ (s.tx x).begin.val) ∨
   ∃ d ed, f = some (.tx d) ∧ (s.deps x d = true ∨ isCommitted s d) ∧
-    (s.tx d).endTs = some ed ∧ ed.val ≤ (s.tx x).begin.val
+    (s.tx d).end_ts = some ed ∧ ed.val ≤ (s.tx x).begin.val
 
 /-- What one step keeps about the memory of transactions. -/
 structure SM (s t : Sys) : Prop where
   mo : Mono s t
-  endNew : ∀ d ed, (t.tx d).endTs = some ed → (s.tx d).endTs = some ed ∨ s.clock.val ≤ ed.val
+  endNew : ∀ d ed, (t.tx d).end_ts = some ed → (s.tx d).end_ts = some ed ∨ s.clock.val ≤ ed.val
   wr : ∀ y k, k ∈ (s.tx y).ws → k ∈ (t.tx y).ws
   dc : ∀ y c, (t.tx y).state = .Committed c → ∀ a, t.deps y a = true →
     ((s.tx y).state = .Committed c ∧ s.deps y a = true) ∨ isCommitted s a
@@ -37,8 +37,8 @@ structure SM (s t : Sys) : Prop where
 theorem SM.modX {s t : Sys} {x : U64}
     (htx : ∀ y, y ≠ x → t.tx y = s.tx y) (hd : t.deps = s.deps)
     (hb : s.pc x ≠ .init → (t.tx x).begin = (s.tx x).begin)
-    (he : ∀ e, (s.tx x).endTs = some e → (t.tx x).endTs = some e)
-    (hen : ∀ ed, (t.tx x).endTs = some ed → (s.tx x).endTs = some ed ∨ s.clock.val ≤ ed.val)
+    (he : ∀ e, (s.tx x).end_ts = some e → (t.tx x).end_ts = some e)
+    (hen : ∀ ed, (t.tx x).end_ts = some ed → (s.tx x).end_ts = some ed ∨ s.clock.val ≤ ed.val)
     (hc : ∀ c, (s.tx x).state = .Committed c → (t.tx x).state = .Committed c)
     (ha : (s.tx x).state = .Aborted ∨ (s.tx x).state = .Terminated →
       (t.tx x).state = .Aborted ∨ (t.tx x).state = .Terminated)
@@ -109,7 +109,7 @@ theorem Ee.mono {s t : Sys} {x : U64} {f : Option Mvcc.Field} (mo : Mono s t)
   unfold Ee at *; rw [mo.begin x hx]
   rcases h with h | ⟨d, ed, h1, h2, h3, h4⟩
   · exact Or.inl h
-  · exact Or.inr ⟨d, ed, h1, h2.imp (mo.dg _ _) mo.isC, mo.endTs _ _ h3, h4⟩
+  · exact Or.inr ⟨d, ed, h1, h2.imp (mo.dg _ _) mo.isC, mo.end_ts _ _ h3, h4⟩
 
 theorem bv_ee {s : Sys} {x : U64} {f : Option Mvcc.Field} (h : BeginVis s x f)
     (hne : f ≠ some (.tx x)) : EndEarly s x f := by
@@ -120,9 +120,9 @@ theorem bv_ee {s : Sys} {x : U64} {f : Option Mvcc.Field} (h : BeginVis s x f)
 
 theorem bv_false {s s' : Sys} {x : U64} {v : Ver} (hb : beginVisible s x v = .go (s', false))
     (hlive : ∀ d, v.begin = some (.tx d) → s.live d = true)
-    (hb4 : ∀ a, (s.tx a).state = .Active → (s.tx a).endTs = none)
-    (hb4p : ∀ a e, (s.tx a).state = .Preparing e → (s.tx a).endTs = some e)
-    (hb4c : ∀ a e, (s.tx a).state = .Committed e → (s.tx a).endTs = some e) :
+    (hb4 : ∀ a, (s.tx a).state = .Active → (s.tx a).end_ts = none)
+    (hb4p : ∀ a e, (s.tx a).state = .Preparing e → (s.tx a).end_ts = some e)
+    (hb4c : ∀ a e, (s.tx a).state = .Committed e → (s.tx a).end_ts = some e) :
     Late s x v.begin := by
   unfold beginVisible at hb
   rcases hv : v.begin with _ | ⟨t⟩ | ⟨d⟩
@@ -158,9 +158,9 @@ theorem bv_false {s s' : Sys} {x : U64} {v : Ver} (hb : beginVisible s x v = .go
 
 theorem ev_late {s s' : Sys} {x : U64} {v : Ver} (hb : endVisible s x v = .go (s', true))
     (hlive : ∀ d, v.end = some (.tx d) → s.live d = true)
-    (hb4 : ∀ a, (s.tx a).state = .Active → (s.tx a).endTs = none)
-    (hb4p : ∀ a e, (s.tx a).state = .Preparing e → (s.tx a).endTs = some e)
-    (hb4c : ∀ a e, (s.tx a).state = .Committed e → (s.tx a).endTs = some e) :
+    (hb4 : ∀ a, (s.tx a).state = .Active → (s.tx a).end_ts = none)
+    (hb4p : ∀ a e, (s.tx a).state = .Preparing e → (s.tx a).end_ts = some e)
+    (hb4c : ∀ a e, (s.tx a).state = .Committed e → (s.tx a).end_ts = some e) :
     Late s x v.end := by
   have hts := ev_true hb
   unfold endVisible at hb
@@ -192,8 +192,8 @@ theorem ev_late {s s' : Sys} {x : U64} {v : Ver} (hb : endVisible s x v = .go (s
 
 theorem ev_ee {s s' : Sys} {x : U64} {v : Ver} (hb : endVisible s x v = .go (s', false))
     (hlive : ∀ d, v.end = some (.tx d) → s.live d = true)
-    (hb4p : ∀ a e, (s.tx a).state = .Preparing e → (s.tx a).endTs = some e)
-    (hb4c : ∀ a e, (s.tx a).state = .Committed e → (s.tx a).endTs = some e)
+    (hb4p : ∀ a e, (s.tx a).state = .Preparing e → (s.tx a).end_ts = some e)
+    (hb4c : ∀ a e, (s.tx a).state = .Committed e → (s.tx a).end_ts = some e)
     (hne : v.end ≠ some (.tx x)) : Ee s' x v.end := by
   unfold endVisible at hb
   rcases hv : v.end with _ | ⟨t⟩ | ⟨d⟩
@@ -595,7 +595,7 @@ theorem Snap.mark {t : Sys} {ch ch' dr : List Ver} {x z : U64} {i : Nat} {v : Ve
       · exact absurd h1 hnee
 
 theorem late_rwF {t : Sys} {x e z : U64} (hst : (t.tx x).state = .Committed e)
-    (hen : (t.tx x).endTs = some e) {f : Option Mvcc.Field} (h : Late t z f) :
+    (hen : (t.tx x).end_ts = some e) {f : Option Mvcc.Field} (h : Late t z f) :
     Late t z (rwF x e f) := by
   rcases f with _ | ⟨c⟩ | ⟨y⟩
   · exact h
@@ -614,7 +614,7 @@ theorem late_rwF {t : Sys} {x e z : U64} (hst : (t.tx x).state = .Committed e)
     · exact h
 
 theorem ee_rwF {t : Sys} {x e z : U64} (hst : (t.tx x).state = .Committed e)
-    (hen : (t.tx x).endTs = some e) {f : Option Mvcc.Field} (h : Ee t z f) :
+    (hen : (t.tx x).end_ts = some e) {f : Option Mvcc.Field} (h : Ee t z f) :
     Ee t z (rwF x e f) := by
   rcases f with _ | ⟨c⟩ | ⟨y⟩
   · exact h
@@ -630,7 +630,7 @@ theorem ee_rwF {t : Sys} {x e z : U64} (hst : (t.tx x).state = .Committed e)
     · exact h
 
 theorem endEarly_rwF {t : Sys} {x e z : U64} (hst : (t.tx x).state = .Committed e)
-    (hen : (t.tx x).endTs = some e) {f : Option Mvcc.Field} (h : EndEarly t z f) :
+    (hen : (t.tx x).end_ts = some e) {f : Option Mvcc.Field} (h : EndEarly t z f) :
     EndEarly t z (rwF x e f) := by
   rcases f with _ | ⟨c⟩ | ⟨y⟩
   · exact h
@@ -646,7 +646,7 @@ theorem endEarly_rwF {t : Sys} {x e z : U64} (hst : (t.tx x).state = .Committed 
     · exact h
 
 theorem Snap.rw {t : Sys} {ch dr : List Ver} {x e z : U64} {r : Option Nat}
-    (hst : (t.tx x).state = .Committed e) (hen : (t.tx x).endTs = some e)
+    (hst : (t.tx x).state = .Committed e) (hen : (t.tx x).end_ts = some e)
     (h : Snap t ch dr z r) : Snap t (rwC x e ch) dr z r :=
   ⟨fun i hi => by
      obtain ⟨v, hv, h1, h2, h3⟩ := h.1 i hi
@@ -880,12 +880,12 @@ theorem RInv.mark {s t : Sys} {x : U64} {k0 i : Nat} {v : Ver} (h : RInv s) (hi 
       fun t => addKey t k0).setPc x .idle) = t) : RInv t := by
   have hvm := mem_of_get hv
   have hact : (s.tx x).state = .Active := by have := hi.pcst x; rw [hp] at this; exact this
-  have hen : (s.tx x).endTs = none := (hi.b4 x).1 hact
+  have hen : (s.tx x).end_ts = none := (hi.b4 x).1 hact
   have hds : DsAt s x (.delDecide k0 i true) := hp ▸ hi.ds x
   obtain ⟨w0, hv0, _, hts⟩ := hds
   rw [hv, Option.some_inj] at hv0; subst hv0
   have hcf := conflict_false hc (fun d hd => (hi.fo k0 v hvm d (Or.inr hd)).1) hts
-  have htxx : (t.tx x).endTs = none := by subst ht; simp [Sys.setPc, Sys.modTx, hen]
+  have htxx : (t.tx x).end_ts = none := by subst ht; simp [Sys.setPc, Sys.modTx, hen]
   have htxd : ∀ d, d ≠ x → t.tx d = s.tx d := fun d hd => by
     subst ht; simp [Sys.setPc, Sys.modTx, hd]
   refine h.chg (x := x) (k0 := k0) hi sm hpcI (by subst ht; rfl)
@@ -994,7 +994,7 @@ theorem RInv.step {ids : List U64} {s t : Sys} (hi : Inv s) (h : RInv s) (hs : S
   | delStart x k _ _ _ => exact h.setPc hi sm hpcI fun _ _ => ⟨by simp, by simp⟩
   | insert _ x k hx0 hact hl _ hi' =>
     obtain ⟨j, hj, rfl⟩ := insertVer_eq hi'
-    have hen : (s.tx x).endTs = none := (hi.b4 x).1 hact
+    have hen : (s.tx x).end_ts = none := (hi.b4 x).1 hact
     refine h.chg (x := x) (k0 := k) hi sm hpcI rfl
       (fun k' hk => by
         change Function.update s.chain k _ k' = s.chain k'; rw [Function.update_of_ne hk])

@@ -39,6 +39,28 @@ pub struct Committer {
     pub end_ts: u64,
 }
 
+/// A row version of a chain, as the shell keeps it
+/// (core/mvcc/database/mod.rs:760). `I` is the type of the version ID, and `F`
+/// is the type of a set begin or end field. `None` is an unset field. The Lean
+/// model holds its chains in this type.
+pub struct Ver<I, F> {
+    pub id: I,
+    pub begin: Option<F>,
+    pub end: Option<F>,
+}
+
+/// The memory of one transaction that the version store uses
+/// (core/mvcc/database/mod.rs:1280, 1236-1238): the begin timestamp, the end
+/// timestamp that prepare took, the state, and the write set `ws`. `K` is the
+/// type of the write set: the keys that the transaction wrote, in the order of
+/// the first write, each one time.
+pub struct Tx<K> {
+    pub begin: u64,
+    pub end_ts: Option<u64>,
+    pub state: TxState,
+    pub ws: K,
+}
+
 /// The decision about the end field of a version that the committer wrote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EndCheck {

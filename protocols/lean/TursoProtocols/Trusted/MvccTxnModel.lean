@@ -44,18 +44,8 @@ namespace TursoProtocols.MvccTxn
 
 abbrev TxState := mvcc_visibility.TxState
 
-/-- The shared memory of one transaction: its state, the abort flag, the
-counter of commit dependencies, the set of dependents and the lock of that
-set. The entry reference keeps the memory alive after the transaction leaves
-the map. -/
-@[rust "core/mvcc/database/mod.rs:1306-1310" "core/mvcc/database/mod.rs:1342-1349"
-  "core/mvcc/database/mod.rs:1374-1375"]
-structure Cell where
-  state : TxState
-  abortNow : Bool
-  counter : U64
-  depSet : List U64
-  locked : Bool
+/-- The shared memory of one transaction. Its set of dependents is a list. -/
+abbrev Cell := mvcc_txn.Cell (List U64)
 
 /-- The memory of a new transaction. -/
 def Cell.empty : Cell := ⟨.Active, false, 0#u64, [], false⟩
@@ -157,7 +147,7 @@ leaf storeState (rust := "core/mvcc/database/mod.rs:3520" "core/mvcc/database/mo
 /-- The value that the wait loads. -/
 leaf waitInput (rust := "core/mvcc/database/mod.rs:11464-11469")
     (s : Sys) (x : U64) : mvcc_txn.WaitEffect → mvcc_txn.WaitInput
-  | .LoadAbortNow => .AbortNow (s.cell x).abortNow
+  | .LoadAbortNow => .AbortNow (s.cell x).abort_now
   | .LoadCounter => .Counter (s.cell x).counter
 
 /-- The state that `register_commit_dependency` gives to the core: the state of
@@ -174,10 +164,10 @@ leaf applyDep (rust := "core/mvcc/database/mod.rs:11490-11526")
   | .Resolved => .go s
   | .Register =>
     if !found then .panic
-    else if x ∈ (s.cell a).depSet then .go s
-    else .go ((s.modCell a fun c => { c with depSet := c.depSet ++ [x] }).modCell x
+    else if x ∈ (s.cell a).dep_set then .go s
+    else .go ((s.modCell a fun c => { c with dep_set := c.dep_set ++ [x] }).modCell x
       fun c => { c with counter := UScalar.wrapping_add c.counter 1#u64 })
-  | .CascadeAbort => .go (s.modCell x fun c => { c with abortNow := true })
+  | .CascadeAbort => .go (s.modCell x fun c => { c with abort_now := true })
   | .Impossible _ => .panic
 
 /-- The visibility checks and the conflict checks of `x` call
@@ -217,7 +207,7 @@ leaf drainEffect (rust := "core/mvcc/database/mod.rs:7614-7682")
   | .TakeDependents => match m with
     | .locked =>
       if ab ∧ x ∈ l then .panic
-      else .go (s.modCell x fun c => { c with depSet := [] }, .Taken n, .walk l 0 true)
+      else .go (s.modCell x fun c => { c with dep_set := [] }, .Taken n, .walk l 0 true)
     | _ => .panic
   | .SetAbortNow idx => match m with
     | .walk t pos h =>
@@ -225,7 +215,7 @@ leaf drainEffect (rust := "core/mvcc/database/mod.rs:7614-7682")
       match t[p]? with
       | none => .panic
       | some b =>
-        .go (if s.live b then s.modCell b fun c => { c with abortNow := true } else s, .Ok,
+        .go (if s.live b then s.modCell b fun c => { c with abort_now := true } else s, .Ok,
           .walk t (p + 1) h)
     | _ => .panic
   | .StoreAborted => match m with
@@ -265,7 +255,7 @@ leaf removeEffect (rust := "core/mvcc/database/mod.rs:7014-7095")
   | .TakeDepSet =>
     if !s.live x then .panic
     else if (s.cell x).locked then .block
-    else .go (s.modCell x fun c => { c with depSet := [] }, .Taken n)
+    else .go (s.modCell x fun c => { c with dep_set := [] }, .Taken n)
   | .RemoveTx => .go ({ s with live := Function.update s.live x false }, .Ok)
   | .UnlockCheckpointRead => .go (s, .Ok)
 
@@ -392,18 +382,18 @@ inductive Step (ids : List U64) : Sys → Sys → Prop where
   | drain (s s1 : Sys) (x : U64) (c c' : mvcc_txn.DrainCore) (m m' : DrainMem) (l : List U64)
       (e : mvcc_txn.DrainEffect) (n : Usize) (inp : mvcc_txn.DrainInput)
       (r : mvcc_txn.DrainStep) :
-      s.pc x = .drain c m e → l.Perm (s.cell x).depSet → n.val = l.length →
+      s.pc x = .drain c m e → l.Perm (s.cell x).dep_set → n.val = l.length →
       drainEffect s x c.aborted m l n e = .go (s1, inp, m') →
       mvcc_txn.DrainCore.step c inp = ok (r, c') →
       Step ids s ((noteAbort s1 x e).setPc x (drainNext c' m' r))
   | drainPanic (s : Sys) (x : U64) (c : mvcc_txn.DrainCore) (m : DrainMem) (l : List U64)
       (e : mvcc_txn.DrainEffect) (n : Usize) :
-      s.pc x = .drain c m e → l.Perm (s.cell x).depSet → n.val = l.length →
+      s.pc x = .drain c m e → l.Perm (s.cell x).dep_set → n.val = l.length →
       drainEffect s x c.aborted m l n e = .panic →
       Step ids s (s.setPc x .panicked)
   | drainFail (s s1 : Sys) (x : U64) (c : mvcc_txn.DrainCore) (m m' : DrainMem) (l : List U64)
       (e : mvcc_txn.DrainEffect) (n : Usize) (inp : mvcc_txn.DrainInput) :
-      s.pc x = .drain c m e → l.Perm (s.cell x).depSet → n.val = l.length →
+      s.pc x = .drain c m e → l.Perm (s.cell x).dep_set → n.val = l.length →
       drainEffect s x c.aborted m l n e = .go (s1, inp, m') →
       Fails (mvcc_txn.DrainCore.step c inp) →
       Step ids s (s1.setPc x .panicked)
@@ -420,18 +410,18 @@ inductive Step (ids : List U64) : Sys → Sys → Prop where
       Step ids s (s.setPc x .panicked)
   | remove (s s1 : Sys) (x : U64) (c c' : mvcc_txn.RemoveCore) (e : mvcc_txn.RemoveEffect)
       (b : Bool) (n : Usize) (inp : mvcc_txn.RemoveInput) (r : mvcc_txn.RemoveStep) :
-      s.pc x = .remove c e → n.val = (s.cell x).depSet.length →
+      s.pc x = .remove c e → n.val = (s.cell x).dep_set.length →
       removeEffect s x b n e = .go (s1, inp) →
       mvcc_txn.RemoveCore.step c inp = ok (r, c') →
       Step ids s (s1.setPc x (removeNext c' r))
   | removePanic (s : Sys) (x : U64) (c : mvcc_txn.RemoveCore) (e : mvcc_txn.RemoveEffect)
       (b : Bool) (n : Usize) :
-      s.pc x = .remove c e → n.val = (s.cell x).depSet.length →
+      s.pc x = .remove c e → n.val = (s.cell x).dep_set.length →
       removeEffect s x b n e = .panic →
       Step ids s (s.setPc x .panicked)
   | removeFail (s s1 : Sys) (x : U64) (c : mvcc_txn.RemoveCore) (e : mvcc_txn.RemoveEffect)
       (b : Bool) (n : Usize) (inp : mvcc_txn.RemoveInput) :
-      s.pc x = .remove c e → n.val = (s.cell x).depSet.length →
+      s.pc x = .remove c e → n.val = (s.cell x).dep_set.length →
       removeEffect s x b n e = .go (s1, inp) →
       Fails (mvcc_txn.RemoveCore.step c inp) →
       Step ids s (s1.setPc x .panicked)
@@ -450,6 +440,6 @@ def pendTaken : Pc → List U64
 /-- `b` waits for `a`: `b` is in the set of `a`, or `a` took `b` from the set
 and did not decrement the counter of `b` yet. -/
 abbrev pending (s : Sys) (a b : U64) : Prop :=
-  b ∈ (s.cell a).depSet ∨ b ∈ pendTaken (s.pc a)
+  b ∈ (s.cell a).dep_set ∨ b ∈ pendTaken (s.pc a)
 
 end TursoProtocols.MvccTxn

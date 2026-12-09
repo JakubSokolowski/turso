@@ -32,8 +32,18 @@ inductive mvcc_visibility.TxState where
 | Terminated : mvcc_visibility.TxState
 | Committed : Std.U64 → mvcc_visibility.TxState
 
+/-- [turso_protocols::mvcc_txn::Cell]
+    Source: 'protocols/src/mvcc_txn.rs', lines 23:0-29:1
+    Visibility: public -/
+structure mvcc_txn.Cell (S : Type _) where
+  state : mvcc_visibility.TxState
+  abort_now : Bool
+  counter : Std.U64
+  dep_set : S
+  locked : Bool
+
 /-- [turso_protocols::mvcc_txn::DepViolation]
-    Source: 'protocols/src/mvcc_txn.rs', lines 20:0-26:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 33:0-39:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_txn.DepViolation where
@@ -41,7 +51,7 @@ inductive mvcc_txn.DepViolation where
 | ActiveDependency : mvcc_txn.DepViolation
 
 /-- [turso_protocols::mvcc_txn::DepAction]
-    Source: 'protocols/src/mvcc_txn.rs', lines 30:0-41:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 43:0-54:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_txn.DepAction where
@@ -51,7 +61,7 @@ inductive mvcc_txn.DepAction where
 | Impossible : mvcc_txn.DepViolation → mvcc_txn.DepAction
 
 /-- [turso_protocols::mvcc_txn::WaitEffect]
-    Source: 'protocols/src/mvcc_txn.rs', lines 68:0-73:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 81:0-86:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_txn.WaitEffect where
@@ -59,7 +69,7 @@ inductive mvcc_txn.WaitEffect where
 | LoadCounter : mvcc_txn.WaitEffect
 
 /-- [turso_protocols::mvcc_txn::WaitInput]
-    Source: 'protocols/src/mvcc_txn.rs', lines 77:0-81:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 90:0-94:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_txn.WaitInput where
@@ -68,7 +78,7 @@ inductive mvcc_txn.WaitInput where
 | Counter : Std.U64 → mvcc_txn.WaitInput
 
 /-- [turso_protocols::mvcc_txn::WaitOutcome]
-    Source: 'protocols/src/mvcc_txn.rs', lines 84:0-91:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 97:0-104:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_txn.WaitOutcome where
@@ -77,7 +87,7 @@ inductive mvcc_txn.WaitOutcome where
 | Proceed : mvcc_txn.WaitOutcome
 
 /-- [turso_protocols::mvcc_txn::WaitStep]
-    Source: 'protocols/src/mvcc_txn.rs', lines 94:0-97:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 107:0-110:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_txn.WaitStep where
@@ -85,7 +95,7 @@ inductive mvcc_txn.WaitStep where
 | Done : mvcc_txn.WaitOutcome → mvcc_txn.WaitStep
 
 /-- [turso_protocols::mvcc_txn::WaitPhase]
-    Source: 'protocols/src/mvcc_txn.rs', lines 101:0-107:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 114:0-120:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_txn.WaitPhase where
@@ -96,13 +106,13 @@ inductive mvcc_txn.WaitPhase where
 | Done : mvcc_txn.WaitOutcome → mvcc_txn.WaitPhase
 
 /-- [turso_protocols::mvcc_txn::WaitCore]
-    Source: 'protocols/src/mvcc_txn.rs', lines 112:0-114:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 125:0-127:1
     Visibility: public -/
 structure mvcc_txn.WaitCore where
   phase : mvcc_txn.WaitPhase
 
 /-- [turso_protocols::mvcc_txn::DrainEffect]
-    Source: 'protocols/src/mvcc_txn.rs', lines 194:0-209:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 207:0-222:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_txn.DrainEffect where
@@ -115,7 +125,7 @@ inductive mvcc_txn.DrainEffect where
 | DecrementCounter : Std.Usize → mvcc_txn.DrainEffect
 
 /-- [turso_protocols::mvcc_txn::DrainInput]
-    Source: 'protocols/src/mvcc_txn.rs', lines 212:0-218:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 225:0-231:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_txn.DrainInput where
@@ -124,14 +134,14 @@ inductive mvcc_txn.DrainInput where
 | Taken : Std.Usize → mvcc_txn.DrainInput
 
 /-- [turso_protocols::mvcc_txn::DrainViolation]
-    Source: 'protocols/src/mvcc_txn.rs', lines 222:0-225:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 235:0-238:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_txn.DrainViolation where
 | RollbackNotActiveOrPreparing : mvcc_txn.DrainViolation
 
 /-- [turso_protocols::mvcc_txn::DrainStep]
-    Source: 'protocols/src/mvcc_txn.rs', lines 228:0-232:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 241:0-245:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_txn.DrainStep where
@@ -140,7 +150,7 @@ inductive mvcc_txn.DrainStep where
 | Impossible : mvcc_txn.DrainViolation → mvcc_txn.DrainStep
 
 /-- [turso_protocols::mvcc_txn::DrainPhase]
-    Source: 'protocols/src/mvcc_txn.rs', lines 236:0-246:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 249:0-259:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_txn.DrainPhase where
@@ -155,7 +165,7 @@ inductive mvcc_txn.DrainPhase where
 | Done : mvcc_txn.DrainPhase
 
 /-- [turso_protocols::mvcc_txn::DrainCore]
-    Source: 'protocols/src/mvcc_txn.rs', lines 263:0-273:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 276:0-286:1
     Visibility: public -/
 structure mvcc_txn.DrainCore where
   phase : mvcc_txn.DrainPhase
@@ -165,7 +175,7 @@ structure mvcc_txn.DrainCore where
   i : Std.Usize
 
 /-- [turso_protocols::mvcc_txn::RemoveEffect]
-    Source: 'protocols/src/mvcc_txn.rs', lines 411:0-432:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 424:0-445:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_txn.RemoveEffect where
@@ -180,7 +190,7 @@ inductive mvcc_txn.RemoveEffect where
 | UnlockCheckpointRead : mvcc_txn.RemoveEffect
 
 /-- [turso_protocols::mvcc_txn::RemoveInput]
-    Source: 'protocols/src/mvcc_txn.rs', lines 435:0-441:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 448:0-454:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_txn.RemoveInput where
@@ -191,14 +201,14 @@ inductive mvcc_txn.RemoveInput where
 | Taken : Std.Usize → mvcc_txn.RemoveInput
 
 /-- [turso_protocols::mvcc_txn::RemoveViolation]
-    Source: 'protocols/src/mvcc_txn.rs', lines 445:0-448:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 458:0-461:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_txn.RemoveViolation where
 | DepSetNotEmpty : mvcc_txn.RemoveViolation
 
 /-- [turso_protocols::mvcc_txn::RemoveStep]
-    Source: 'protocols/src/mvcc_txn.rs', lines 451:0-455:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 464:0-468:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_txn.RemoveStep where
@@ -207,7 +217,7 @@ inductive mvcc_txn.RemoveStep where
 | Impossible : mvcc_txn.RemoveViolation → mvcc_txn.RemoveStep
 
 /-- [turso_protocols::mvcc_txn::RemovePhase]
-    Source: 'protocols/src/mvcc_txn.rs', lines 459:0-471:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 472:0-484:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_txn.RemovePhase where
@@ -224,7 +234,7 @@ inductive mvcc_txn.RemovePhase where
 | Done : mvcc_txn.RemovePhase
 
 /-- [turso_protocols::mvcc_txn::RemoveCore]
-    Source: 'protocols/src/mvcc_txn.rs', lines 482:0-490:1
+    Source: 'protocols/src/mvcc_txn.rs', lines 495:0-503:1
     Visibility: public -/
 structure mvcc_txn.RemoveCore where
   phase : mvcc_txn.RemovePhase
@@ -249,6 +259,23 @@ structure mvcc_versions.Committer where
   begin_ts : Std.U64
   end_ts : Std.U64
 
+/-- [turso_protocols::mvcc_versions::Ver]
+    Source: 'protocols/src/mvcc_versions.rs', lines 46:0-50:1
+    Visibility: public -/
+structure mvcc_versions.Ver (I : Type _) (F : Type _) where
+  id : I
+  begin : Option F
+  «end» : Option F
+
+/-- [turso_protocols::mvcc_versions::Tx]
+    Source: 'protocols/src/mvcc_versions.rs', lines 57:0-62:1
+    Visibility: public -/
+structure mvcc_versions.Tx (K : Type _) where
+  begin : Std.U64
+  end_ts : Option Std.U64
+  state : mvcc_visibility.TxState
+  ws : K
+
 /-- [turso_protocols::mvcc_visibility::Violation]
     Source: 'protocols/src/mvcc_visibility.rs', lines 57:0-65:1
     Visibility: public -/
@@ -259,7 +286,7 @@ inductive mvcc_visibility.Violation where
 | LiveStateInFinalizedCache : mvcc_visibility.Violation
 
 /-- [turso_protocols::mvcc_versions::EndCheck]
-    Source: 'protocols/src/mvcc_versions.rs', lines 44:0-56:1
+    Source: 'protocols/src/mvcc_versions.rs', lines 66:0-78:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_versions.EndCheck where
@@ -288,7 +315,7 @@ inductive mvcc_visibility.Mark where
 | Tx : Std.U64 → mvcc_visibility.Owner → mvcc_visibility.Mark
 
 /-- [turso_protocols::mvcc_versions::BeginCheck]
-    Source: 'protocols/src/mvcc_versions.rs', lines 117:0-122:1
+    Source: 'protocols/src/mvcc_versions.rs', lines 139:0-144:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_versions.BeginCheck where
@@ -296,7 +323,7 @@ inductive mvcc_versions.BeginCheck where
 | Ok : mvcc_versions.BeginCheck
 
 /-- [turso_protocols::mvcc_versions::DeleteStep]
-    Source: 'protocols/src/mvcc_versions.rs', lines 165:0-173:1
+    Source: 'protocols/src/mvcc_versions.rs', lines 187:0-195:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_versions.DeleteStep where
@@ -305,7 +332,7 @@ inductive mvcc_versions.DeleteStep where
 | Next : mvcc_versions.DeleteStep
 
 /-- [turso_protocols::mvcc_versions::RollbackAction]
-    Source: 'protocols/src/mvcc_versions.rs', lines 198:0-206:1
+    Source: 'protocols/src/mvcc_versions.rs', lines 220:0-228:1
     Visibility: public -/
 structure mvcc_versions.RollbackAction where
   keep : Bool
@@ -313,7 +340,7 @@ structure mvcc_versions.RollbackAction where
   restores_rowid : Bool
 
 /-- [turso_protocols::mvcc_versions::InsertScan]
-    Source: 'protocols/src/mvcc_versions.rs', lines 242:0-249:1
+    Source: 'protocols/src/mvcc_versions.rs', lines 264:0-271:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_versions.InsertScan where

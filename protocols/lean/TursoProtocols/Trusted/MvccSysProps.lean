@@ -99,8 +99,8 @@ property timestamps_unique (ids : List U64) (s : Sys) (x y : U64)
     s.pc y ≠ .init
   ensures
     x ≠ y → (s.tx x).begin ≠ (s.tx y).begin
-    ∀ e, (s.tx x).endTs = some e → (s.tx y).begin ≠ e
-    x ≠ y → ∀ e, (s.tx x).endTs = some e → (s.tx y).endTs ≠ some e
+    ∀ e, (s.tx x).end_ts = some e → (s.tx y).begin ≠ e
+    x ≠ y → ∀ e, (s.tx x).end_ts = some e → (s.tx y).end_ts ≠ some e
 
 /-- Each chain is well formed in each state. -/
 property chain_well_formed (ids : List U64) (s : Sys)

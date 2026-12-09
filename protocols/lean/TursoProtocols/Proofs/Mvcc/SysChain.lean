@@ -104,19 +104,19 @@ def blocked (s : Sys) (w : U64) : Prop :=
 def BeginVis (s : Sys) (x : U64) (f : Option Mvcc.Field) : Prop :=
   f = some (.tx x) ∨ (∃ t, f = some (.ts t) ∧ t.val < (s.tx x).begin.val) ∨
   ∃ a ea, f = some (.tx a) ∧ a ≠ x ∧ (s.deps x a = true ∨ isCommitted s a) ∧
-    (s.tx a).endTs = some ea ∧ ea.val < (s.tx x).begin.val
+    (s.tx a).end_ts = some ea ∧ ea.val < (s.tx x).begin.val
 
 /-- The end field `f` takes effect before `w` began. -/
 def EndEarly (s : Sys) (w : U64) (f : Option Mvcc.Field) : Prop :=
   (∃ e, f = some (.ts e) ∧ e.val < (s.tx w).begin.val) ∨
   ∃ d ed, f = some (.tx d) ∧ (s.deps w d = true ∨ isCommitted s d) ∧
-    (s.tx d).endTs = some ed ∧ ed.val < (s.tx w).begin.val
+    (s.tx d).end_ts = some ed ∧ ed.val < (s.tx w).begin.val
 
 /-- The begin field `f` names a transaction that commits after `w`, or not at all. -/
 def BeginLater (s : Sys) (w : U64) (f : Option Mvcc.Field) : Prop :=
   ∃ a, f = some (.tx a) ∧ a ≠ w ∧ ((s.tx a).state = .Active ∨ (s.tx a).state = .Aborted ∨
     (s.tx a).state = .Terminated ∨
-    ∃ ea ew, (s.tx a).state = .Preparing ea ∧ (s.tx w).endTs = some ew ∧ ew.val < ea.val)
+    ∃ ea ew, (s.tx a).state = .Preparing ea ∧ (s.tx w).end_ts = some ew ∧ ew.val < ea.val)
 
 /-- The conflict check of `w` passed the version `v`. -/
 def OK (s : Sys) (w : U64) (v : Ver) : Prop :=
@@ -178,9 +178,9 @@ structure Inv (s : Sys) : Prop where
   initTx : ∀ x, s.pc x = .init → s.tx x = Tx.empty
   fo : ∀ k, ∀ v ∈ s.chain k, ∀ d, mentions v d →
     s.live d = true ∧ k ∈ (s.tx d).ws ∧ neutral (s.pc d) ∧ keyPend (s.pc d) k
-  b4 : ∀ x, ((s.tx x).state = .Active → (s.tx x).endTs = none) ∧
-    (∀ e, (s.tx x).state = .Preparing e → (s.tx x).endTs = some e) ∧
-    (∀ e, (s.tx x).state = .Committed e → (s.tx x).endTs = some e)
+  b4 : ∀ x, ((s.tx x).state = .Active → (s.tx x).end_ts = none) ∧
+    (∀ e, (s.tx x).state = .Preparing e → (s.tx x).end_ts = some e) ∧
+    (∀ e, (s.tx x).state = .Committed e → (s.tx x).end_ts = some e)
   pcst : ∀ x, PcSt (s.pc x) (s.tx x).state
   vb : ∀ k, ∀ v ∈ s.chain k, v.begin ≠ none
   vinv : ∀ k, ∀ v ∈ s.chain k, ∀ d, v.end = some (.tx d) → BeginVis s d v.begin
@@ -449,8 +449,8 @@ theorem endVisible_move {s s' : Sys} {x : U64} {v : Ver} {b : Bool}
 
 theorem bv_true {s s' : Sys} {x : U64} {v : Ver} (hb : beginVisible s x v = .go (s', true))
     (hlive : ∀ d, v.begin = some (.tx d) → s.live d = true)
-    (hb4 : ∀ a e, (s.tx a).state = .Preparing e → (s.tx a).endTs = some e)
-    (hb4' : ∀ a e, (s.tx a).state = .Committed e → (s.tx a).endTs = some e) :
+    (hb4 : ∀ a e, (s.tx a).state = .Preparing e → (s.tx a).end_ts = some e)
+    (hb4' : ∀ a e, (s.tx a).state = .Committed e → (s.tx a).end_ts = some e) :
     BeginVis s' x v.begin := by
   have hm := (beginVisible_move hb .idle).grow
   have htx : s'.tx = s.tx := hm.tx
@@ -501,7 +501,7 @@ theorem commitMark_tx {s : Sys} {w d : U64} (hd : d ≠ w) (hl : s.live d = true
 theorem ce_skip {s : Sys} {w : U64} {v : Ver}
     (hce : mvcc_versions.check_end (committer s w) (commitMark s w v.end) v.begin.isNone = ok .Skip)
     (hlive : ∀ d, v.end = some (.tx d) → s.live d = true)
-    (hb4' : ∀ a e, (s.tx a).state = .Committed e → (s.tx a).endTs = some e) :
+    (hb4' : ∀ a e, (s.tx a).state = .Committed e → (s.tx a).end_ts = some e) :
     mentions v w ∨ EndEarly s w v.end := by
   rcases hv : v.end with _ | ⟨t⟩ | ⟨d⟩ <;> rw [hv] at hce
   · simp [commitMark, mvcc_versions.check_end] at hce
@@ -555,9 +555,9 @@ theorem ce_swd {s : Sys} {w a : U64} {v : Ver}
 theorem cb_ok {s : Sys} {w ew : U64} {v : Ver}
     (hcb : mvcc_versions.check_begin (committer s w) (commitMark s w v.begin) = ok .Ok)
     (hvb : v.begin ≠ none) (hlive : ∀ d, v.begin = some (.tx d) → s.live d = true)
-    (hew : (s.tx w).endTs = some ew)
-    (hb4 : ∀ a e, (s.tx a).state = .Preparing e → (s.tx a).endTs = some e)
-    (hne : ∀ x y e, x ≠ y → (s.tx x).endTs = some e → (s.tx y).endTs ≠ some e) :
+    (hew : (s.tx w).end_ts = some ew)
+    (hb4 : ∀ a e, (s.tx a).state = .Preparing e → (s.tx a).end_ts = some e)
+    (hne : ∀ x y e, x ≠ y → (s.tx x).end_ts = some e → (s.tx y).end_ts ≠ some e) :
     mentions v w ∨ BeginLater s w v.begin := by
   rcases hv : v.begin with _ | ⟨t⟩ | ⟨d⟩ <;> rw [hv] at hcb
   · exact absurd hv hvb
@@ -845,7 +845,7 @@ each set end timestamp, adds dependencies, and keeps each commit and each
 rollback. -/
 structure Mono (s t : Sys) : Prop where
   begin : ∀ y, s.pc y ≠ .init → (t.tx y).begin = (s.tx y).begin
-  endTs : ∀ y e, (s.tx y).endTs = some e → (t.tx y).endTs = some e
+  end_ts : ∀ y e, (s.tx y).end_ts = some e → (t.tx y).end_ts = some e
   dg : ∀ y a, s.deps y a = true → t.deps y a = true
   com : ∀ a c, (s.tx a).state = .Committed c → (t.tx a).state = .Committed c
   ab : ∀ a, (s.tx a).state = .Aborted ∨ (s.tx a).state = .Terminated →
@@ -860,14 +860,14 @@ theorem Mono.beginVis {s t : Sys} (mo : Mono s t) {y : U64} {f : Option Mvcc.Fie
   rcases h with h | h | ⟨a, ea, h1, h2, h3, h4, h5⟩
   · exact Or.inl h
   · exact Or.inr (Or.inl h)
-  · exact Or.inr (Or.inr ⟨a, ea, h1, h2, h3.imp (mo.dg _ _) mo.isC, mo.endTs _ _ h4, h5⟩)
+  · exact Or.inr (Or.inr ⟨a, ea, h1, h2, h3.imp (mo.dg _ _) mo.isC, mo.end_ts _ _ h4, h5⟩)
 
 theorem Mono.endEarly {s t : Sys} (mo : Mono s t) {w : U64} {f : Option Mvcc.Field}
     (hw : s.pc w ≠ .init) (h : EndEarly s w f) : EndEarly t w f := by
   unfold EndEarly at *; rw [mo.begin w hw]
   rcases h with h | ⟨d, ed, h1, h2, h3, h4⟩
   · exact Or.inl h
-  · exact Or.inr ⟨d, ed, h1, h2.imp (mo.dg _ _) mo.isC, mo.endTs _ _ h3, h4⟩
+  · exact Or.inr ⟨d, ed, h1, h2.imp (mo.dg _ _) mo.isC, mo.end_ts _ _ h3, h4⟩
 
 theorem Mono.blocked {s t : Sys} (mo : Mono s t) {w : U64} (h : blocked s w) : blocked t w :=
   let ⟨d, h1, h2⟩ := h; ⟨d, mo.dg _ _ h1, mo.ab d h2⟩
@@ -973,9 +973,9 @@ theorem Inv.one {s t : Sys} {x : U64} {p : Pc} (h : Inv s) (o : One s t x p) (ht
     (hp0 : p ≠ .init) (hrp : ∀ k, readerAt k p = false) (hwp : ∀ k, writerAt k p = false)
     (hfo : ∀ k, ∀ v ∈ s.chain k, mentions v x →
       t.live x = true ∧ k ∈ (t.tx x).ws ∧ neutral p ∧ keyPend p k)
-    (hb4 : ((t.tx x).state = .Active → (t.tx x).endTs = none) ∧
-      (∀ e, (t.tx x).state = .Preparing e → (t.tx x).endTs = some e) ∧
-      (∀ e, (t.tx x).state = .Committed e → (t.tx x).endTs = some e))
+    (hb4 : ((t.tx x).state = .Active → (t.tx x).end_ts = none) ∧
+      (∀ e, (t.tx x).state = .Preparing e → (t.tx x).end_ts = some e) ∧
+      (∀ e, (t.tx x).state = .Committed e → (t.tx x).end_ts = some e))
     (hpcst : PcSt p (t.tx x).state)
     (hown : (t.tx x).state = .Active → ∀ k, ∀ v ∈ s.chain k, v.begin = some (.tx x) →
       v.end = none ∨ v.end = some (.tx x))
@@ -1106,15 +1106,15 @@ theorem Inv.begin {s : Sys} {x next : U64} (h : Inv s) (hx : s.pc x = .init)
 theorem Inv.prepareP {s : Sys} {x next : U64} {p : Pc} (h : Inv s) (hx : s.pc x = .idle)
     (hact : (s.tx x).state = .Active)
     (hp : p = .prepared ∨ (p = .waitDeps ∧ (s.tx x).ws = []))
-    (htu : TU ({ (s.modTx x fun t => { t with endTs := some s.clock, state := .Preparing s.clock })
+    (htu : TU ({ (s.modTx x fun t => { t with end_ts := some s.clock, state := .Preparing s.clock })
       with clock := next }.setPc x p)) :
-    Inv ({ (s.modTx x fun t => { t with endTs := some s.clock, state := .Preparing s.clock })
+    Inv ({ (s.modTx x fun t => { t with end_ts := some s.clock, state := .Preparing s.clock })
       with clock := next }.setPc x p) := by
-  generalize ht : ({ (s.modTx x fun t => { t with endTs := some s.clock, state := .Preparing s.clock })
+  generalize ht : ({ (s.modTx x fun t => { t with end_ts := some s.clock, state := .Preparing s.clock })
       with clock := next }.setPc x p) = t at htu ⊢
   have htx : ∀ y, y ≠ x → t.tx y = s.tx y := fun y hy => by
     subst ht; simp [Sys.setPc, Sys.modTx, Function.update_apply, hy]
-  have hxx : t.tx x = { s.tx x with endTs := some s.clock, state := .Preparing s.clock } := by
+  have hxx : t.tx x = { s.tx x with end_ts := some s.clock, state := .Preparing s.clock } := by
     subst ht; simp [Sys.setPc, Sys.modTx]
   have hen := (h.b4 x).1 hact
   have mo : Mono s t := by
@@ -1346,7 +1346,7 @@ theorem commit_blocked {s : Sys} {x w e ew : U64} (h : Inv s) (hx : s.pc x = .wa
         rw [hmw] at this; simp [resolve, hwe] at this
       · rw [hd] at hmw; simp at hmw; subst hmw; rw [hwe] at hc; cases hc
   · obtain ⟨a, ha, hax, hst⟩ := hbl
-    have hwb : ∀ ea ex, (s.tx a).state = .Preparing ea → (s.tx x).endTs = some ex →
+    have hwb : ∀ ea ex, (s.tx a).state = .Preparing ea → (s.tx x).end_ts = some ex →
         ex.val < ea.val → e.val < ea.val := by
       intro ea ex _ h2 h3; rw [hxE] at h2; simp at h2; subst h2; exact h3
     rcases hmu with hmw | hmw
@@ -1906,7 +1906,7 @@ theorem Inv.mark {s t : Sys} {x : U64} {k0 i : Nat} {v : Ver} (h : Inv s)
     by_cases hy : y = x
     · subst hy; rw [htxx]; simp
     · rw [htx y hy]
-  have hend : ∀ y, (t.tx y).endTs = (s.tx y).endTs := fun y => by
+  have hend : ∀ y, (t.tx y).end_ts = (s.tx y).end_ts := fun y => by
     by_cases hy : y = x
     · subst hy; rw [htxx]; simp
     · rw [htx y hy]
@@ -2538,7 +2538,7 @@ theorem Inv.insert {s t : Sys} {x : U64} {k : Nat} (h : Inv s) (hx : s.pc x = .i
     by_cases hy : y = x
     · subst hy; rw [htxx]; simp
     · rw [htx y hy]
-  have hend : ∀ y, (t.tx y).endTs = (s.tx y).endTs := fun y => by
+  have hend : ∀ y, (t.tx y).end_ts = (s.tx y).end_ts := fun y => by
     by_cases hy : y = x
     · subst hy; rw [htxx]; simp
     · rw [htx y hy]

@@ -60,7 +60,7 @@ theorem usize_add_one {x z : Usize} (h : x + 1#usize = ok z) : z.val = x.val + 1
 /-! ## The invariant -/
 
 /-- `b` cannot proceed: its abort flag is set, or it left the map. -/
-def Flagged (s : Sys) (b : U64) : Prop := (s.cell b).abortNow = true ∨ s.live b = false
+def Flagged (s : Sys) (b : U64) : Prop := (s.cell b).abort_now = true ∨ s.live b = false
 
 /-- A transaction that did not end: it is active or preparing. -/
 def Open (s : Sys) (x : U64) : Prop :=
@@ -85,17 +85,17 @@ def WalkOk (s : Sys) (x : U64) (c : mvcc_txn.DrainCore) (t : List U64) (pos : Na
   | .TakeDependents => False
   | .SetAbortNow idx => h = true ∧ c.phase = .SetAbortNow ∧ c.aborted = true ∧ idx = c.i ∧
       c.i.val < c.n.val ∧ (idx.val = 0 ∨ pos = idx.val) ∧ t.length = c.n.val ∧
-      (s.cell x).locked = true ∧ (s.cell x).depSet = [] ∧ Open s x ∧
+      (s.cell x).locked = true ∧ (s.cell x).dep_set = [] ∧ Open s x ∧
       ∀ j b, j < c.i.val → t[j]? = some b → Flagged s b
   | .StoreAborted => h = true ∧ c.phase = .StoreAborted ∧ c.aborted = true ∧ t.length = c.n.val ∧
-      (s.cell x).locked = true ∧ (s.cell x).depSet = [] ∧ Open s x ∧ AllFlagged s t
+      (s.cell x).locked = true ∧ (s.cell x).dep_set = [] ∧ Open s x ∧ AllFlagged s t
   | .UnlockDepSet => h = true ∧ c.phase = .UnlockDepSet ∧ t.length = c.n.val ∧
-      (s.cell x).locked = true ∧ (s.cell x).depSet = [] ∧
+      (s.cell x).locked = true ∧ (s.cell x).dep_set = [] ∧
       (c.aborted = true → PostAbort s x ∧ AllFlagged s t)
   | .ReleaseCommitLock => c.phase = .ReleaseCommitLock ∧ c.aborted = true ∧
-      t.length = c.n.val ∧ (s.cell x).depSet = [] ∧ PostAbort s x ∧ AllFlagged s t
+      t.length = c.n.val ∧ (s.cell x).dep_set = [] ∧ PostAbort s x ∧ AllFlagged s t
   | .DecrementCounter idx => c.phase = .DecrementCounter ∧ idx = c.i ∧ c.i.val < c.n.val ∧
-      (idx.val = 0 ∨ pos = idx.val) ∧ t.length = c.n.val ∧ (s.cell x).depSet = [] ∧
+      (idx.val = 0 ∨ pos = idx.val) ∧ t.length = c.n.val ∧ (s.cell x).dep_set = [] ∧
       (c.aborted = true → PostAbort s x ∧ AllFlagged s t)
 
 /-- What holds at each effect of a drain. -/
@@ -110,7 +110,7 @@ def DrainOk (s : Sys) (x : U64) (c : mvcc_txn.DrainCore) : DrainMem → mvcc_txn
 committed, or the abort flag of `x` is set. -/
 def WaitOk (s : Sys) (x : U64) (c : mvcc_txn.WaitCore) : Prop :=
   c.phase = .LoadAbortNowAgain → ∀ a, s.regs x a = true →
-    (∃ ts, (s.cell a).state = .Committed ts) ∨ (s.cell x).abortNow = true
+    (∃ ts, (s.cell a).state = .Committed ts) ∨ (s.cell x).abort_now = true
 
 /-- The phase of the wait core matches the effect it emitted. -/
 def WaitPh (c : mvcc_txn.WaitCore) (e : mvcc_txn.WaitEffect) : Prop :=
@@ -140,7 +140,7 @@ def remLive : mvcc_txn.RemoveEffect → Bool
 
 /-- The drain of `x` ended: its set is empty and it does not prepare. -/
 def Ended (s : Sys) (x : U64) : Prop :=
-  (s.cell x).depSet = [] ∧
+  (s.cell x).dep_set = [] ∧
   ((∃ ts, (s.cell x).state = .Committed ts) ∨ (s.cell x).state = .Aborted ∨
     (s.cell x).state = .Terminated)
 
@@ -155,7 +155,7 @@ def LocAt (s : Sys) (x : U64) : Pc → Prop
   | .drain c m e => s.fin x = none ∧ (memT m).Nodup ∧ (∀ b ∈ memT m, s.pc b ≠ .init ∧ b ≠ x) ∧
       (c.aborted = false → (∃ ts, (s.cell x).state = .Committed ts) ∧ s.everAborted x = false) ∧
       DrainOk s x c m e
-  | .terminate => s.fin x = none ∧ PostAbort s x ∧ (s.cell x).depSet = []
+  | .terminate => s.fin x = none ∧ PostAbort s x ∧ (s.cell x).dep_set = []
   | .finishing => Ended s x
   | .remove c e => Ended s x ∧ c.phase = remPh e ∧ (remLive e = true → s.live x = true) ∧
       (c.phase = .LoadHasWrites → (s.cell x).state = .Committed c.commit_ts) ∧
@@ -166,8 +166,8 @@ def LocAt (s : Sys) (x : U64) : Pc → Prop
 structure Inv (ids : List U64) (s : Sys) : Prop where
   loc : ∀ x, LocAt s x (s.pc x)
   inIds : ∀ x, s.pc x ≠ .init → x ∈ ids
-  nodup : ∀ a, (s.cell a).depSet.Nodup
-  dep : ∀ a b, b ∈ (s.cell a).depSet → s.pc b ≠ .init ∧ b ≠ a
+  nodup : ∀ a, (s.cell a).dep_set.Nodup
+  dep : ∀ a b, b ∈ (s.cell a).dep_set → s.pc b ≠ .init ∧ b ≠ a
   aborted : ∀ x, s.everAborted x = true →
     (s.cell x).state = .Aborted ∨ (s.cell x).state = .Terminated
   fin : ∀ x st, s.fin x = some st → (s.cell x).state = st ∧ ∃ ts, st = .Committed ts
@@ -219,7 +219,7 @@ structure Frame (s s' : Sys) (x : U64) : Prop where
   init : ∀ y, y ≠ x → s.pc y = .init → s'.cell y = s.cell y
   began : s.pc x ≠ .init → s'.pc x ≠ .init
   committed : ∀ ts, (s.cell x).state = .Committed ts → (s'.cell x).state = .Committed ts
-  abortNow : ∀ y, (s.cell y).abortNow = true → (s'.cell y).abortNow = true
+  abort_now : ∀ y, (s.cell y).abort_now = true → (s'.cell y).abort_now = true
   dead : s.pc x ≠ .init → s.live x = false → s'.live x = false
   nact : (s.cell x).state ≠ .Active → (s'.cell x).state ≠ .Active
 
@@ -245,7 +245,7 @@ theorem committed_ex (y : U64) (hy : ∃ ts, (s.cell y).state = .Committed ts) :
 
 theorem flagged (y : U64) (hy : s.pc y ≠ .init) (hf : Flagged s y) : Flagged s' y := by
   rcases hf with hf | hf
-  · exact .inl (F.abortNow y hf)
+  · exact .inl (F.abort_now y hf)
   · right
     by_cases h : y = x
     · subst h; exact F.dead hy hf
@@ -261,7 +261,7 @@ theorem nact_all (y : U64) (hy : (s.cell y).state ≠ .Active) : (s'.cell y).sta
   · rw [F.state y h]; exact hy
 
 theorem loc (y : U64) (hy : y ≠ x)
-    (hd : (s'.cell y).depSet = (s.cell y).depSet ∨
+    (hd : (s'.cell y).dep_set = (s.cell y).dep_set ∨
       ((s.cell y).locked = false ∧ ∃ ts, (s.cell y).state = .Preparing ts))
     (hl : LocAt s y (s.pc y)) : LocAt s' y (s'.pc y) := by
   rw [F.pc y hy]
@@ -276,7 +276,7 @@ theorem loc (y : U64) (hy : y ≠ x)
   have hopen : Open s y → Open s' y := by simp only [Open]; rw [hst, hab]; exact id
   have hpost : PostAbort s y → PostAbort s' y := by simp only [PostAbort]; rw [hst, hab]; exact id
   have hdep : ((s.cell y).locked = true ∨ ¬∃ ts, (s.cell y).state = .Preparing ts) →
-      (s'.cell y).depSet = (s.cell y).depSet := by
+      (s'.cell y).dep_set = (s.cell y).dep_set := by
     intro h
     rcases hd with hd | ⟨hl0, ts, hts⟩
     · exact hd
@@ -284,7 +284,7 @@ theorem loc (y : U64) (hy : y ≠ x)
       · simp [h] at hl0
       · exact absurd ⟨ts, hts⟩ h
   have hnp : ∀ st, (s.cell y).state = st → (∀ ts, st ≠ .Preparing ts) →
-      (s'.cell y).depSet = (s.cell y).depSet :=
+      (s'.cell y).dep_set = (s.cell y).dep_set :=
     fun st h hne => hdep (.inr fun ⟨ts, h'⟩ => hne ts (h.symm.trans h'))
   have hend : Ended s y → Ended s' y := by
     rintro ⟨h1, h2⟩
@@ -301,7 +301,7 @@ theorem loc (y : U64) (hy : y ≠ x)
   · exact ⟨hrun hl.1, hl.2.1, F.nact_all a hl.2.2⟩
   · refine ⟨hrun hl.1, fun hph a hr => ?_, hl.2.2⟩
     rw [hrg] at hr
-    exact (hl.2.1 hph a hr).imp (F.committed_ex a) (F.abortNow y)
+    exact (hl.2.1 hph a hr).imp (F.committed_ex a) (F.abort_now y)
   · exact hrun hl
   · obtain ⟨h1, h2, h3, h4, h5⟩ := hl
     refine ⟨hfn.trans h1, h2, fun b hb => ⟨F.began_all b (h3 b hb).1, (h3 b hb).2⟩,
@@ -378,10 +378,10 @@ and change the counters. -/
 theorem inv_gen {ids : List U64} {s s' : Sys} {x : U64} (h : Inv ids s) (F : Frame s s' x)
     (hxids : s'.pc x ≠ .init → x ∈ ids)
     (hloc : LocAt s' x (s'.pc x))
-    (hdy : ∀ y, y ≠ x → (s'.cell y).depSet = (s.cell y).depSet ∨
+    (hdy : ∀ y, y ≠ x → (s'.cell y).dep_set = (s.cell y).dep_set ∨
       ((s.cell y).locked = false ∧ ∃ ts, (s.cell y).state = .Preparing ts))
-    (hnodup : ∀ a, (s'.cell a).depSet.Nodup)
-    (hdep : ∀ a b, b ∈ (s'.cell a).depSet → b ∈ (s.cell a).depSet ∨ (s'.pc b ≠ .init ∧ b ≠ a))
+    (hnodup : ∀ a, (s'.cell a).dep_set.Nodup)
+    (hdep : ∀ a b, b ∈ (s'.cell a).dep_set → b ∈ (s.cell a).dep_set ∨ (s'.pc b ≠ .init ∧ b ≠ a))
     (hregsP : ∀ a b, pending s a b → s.regs b a = true →
       pending s' a b ∨ (∃ ts, (s'.cell a).state = .Committed ts) ∨ Flagged s' b)
     (hcounter : ∀ b, s'.live b = true →
@@ -444,8 +444,8 @@ theorem inv_gen {ids : List U64} {s s' : Sys} {x : U64} (h : Inv ids s) (F : Fra
 theorem inv_simple {ids : List U64} {s s' : Sys} {x : U64} (h : Inv ids s) (F : Frame s s' x)
     (hxids : s'.pc x ≠ .init → x ∈ ids)
     (hloc : LocAt s' x (s'.pc x))
-    (hdy : ∀ y, y ≠ x → (s'.cell y).depSet = (s.cell y).depSet)
-    (hdx : (s'.cell x).depSet = (s.cell x).depSet ∨ (s'.cell x).depSet = [])
+    (hdy : ∀ y, y ≠ x → (s'.cell y).dep_set = (s.cell y).dep_set)
+    (hdx : (s'.cell x).dep_set = (s.cell x).dep_set ∨ (s'.cell x).dep_set = [])
     (hpend : ∀ a b, pending s' a b ↔ pending s a b)
     (hcnt : ∀ b, (s'.cell b).counter = (s.cell b).counter)
     (hlivex : s'.live x = true → s.live x = true ∨
@@ -509,7 +509,7 @@ theorem wsub1 (c : U64) (h : c.val ≠ 0) :
     omega
   rw [this, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
 
-theorem pending_eq {s s' : Sys} (hd : ∀ a, (s'.cell a).depSet = (s.cell a).depSet)
+theorem pending_eq {s s' : Sys} (hd : ∀ a, (s'.cell a).dep_set = (s.cell a).dep_set)
     (hp : ∀ a, pendTaken (s'.pc a) = pendTaken (s.pc a)) : ∀ a b, pending s' a b ↔ pending s a b := by
   intro a b; simp only [pending, hd a, hp a]
 
@@ -549,7 +549,7 @@ theorem inv_prepare {ids : List U64} {s : Sys} {x ts : U64} (h : Inv ids s) (hi 
   have hl := h.loc x; rw [hi] at hl; simp only [LocAt, Running, Open] at hl
   have F : Frame s (storeState s x (.Preparing ts)) x := by
     constructor <;> intros <;> simp_all [storeState, Function.update_apply] <;> split_ifs <;> simp_all
-  have hd : ∀ a, ((storeState s x (.Preparing ts)).cell a).depSet = (s.cell a).depSet := by
+  have hd : ∀ a, ((storeState s x (.Preparing ts)).cell a).dep_set = (s.cell a).dep_set := by
     intro a; by_cases hax : a = x
     · subst hax; simp [storeState]
     · simp [storeState, hax]
@@ -610,11 +610,11 @@ theorem pt_preparing {ids : List U64} {s : Sys} (h : Inv ids s) {a ts : U64}
 
 theorem inv_register_new {ids : List U64} {s : Sys} {x a : U64} {found : Bool} (h : Inv ids s)
     (hpc : s.pc x = .lookup a found) (hlk : (s.cell a).locked = false) (hxa : x ≠ a)
-    (tsa : U64) (hsta : (s.cell a).state = .Preparing tsa) (hin : x ∉ (s.cell a).depSet) :
-    Inv ids ((noteDep ((s.modCell a fun c => { c with depSet := c.depSet ++ [x] }).modCell x
+    (tsa : U64) (hsta : (s.cell a).state = .Preparing tsa) (hin : x ∉ (s.cell a).dep_set) :
+    Inv ids ((noteDep ((s.modCell a fun c => { c with dep_set := c.dep_set ++ [x] }).modCell x
       fun c => { c with counter := UScalar.wrapping_add c.counter 1#u64 }) x a .Register).setPc
       x .idle) := by
-  set s' := (noteDep ((s.modCell a fun c => { c with depSet := c.depSet ++ [x] }).modCell x
+  set s' := (noteDep ((s.modCell a fun c => { c with dep_set := c.dep_set ++ [x] }).modCell x
       fun c => { c with counter := UScalar.wrapping_add c.counter 1#u64 }) x a .Register).setPc
       x .idle with hs'
   have hl := h.loc x; rw [hpc] at hl; simp only [LocAt, Running, Open] at hl
@@ -622,15 +622,15 @@ theorem inv_register_new {ids : List U64} {s : Sys} {x a : U64} {found : Bool} (
   have hax : a ≠ x := fun e => hxa e.symm
   have hcell : ∀ y, s'.cell y = if y = x then
       { s.cell x with counter := UScalar.wrapping_add (s.cell x).counter 1#u64 } else
-      if y = a then { s.cell a with depSet := (s.cell a).depSet ++ [x] } else s.cell y := by
+      if y = a then { s.cell a with dep_set := (s.cell a).dep_set ++ [x] } else s.cell y := by
     intro y
     by_cases hyx : y = x
     · subst hyx; simp [hs', noteDep, Sys.modCell, hxa]
     · by_cases hya : y = a
       · subst hya; simp [hs', noteDep, Sys.modCell, hyx]
       · simp [hs', noteDep, Sys.modCell, hyx, hya]
-  have hdS : ∀ y, (s'.cell y).depSet =
-      if y = a then (s.cell a).depSet ++ [x] else (s.cell y).depSet := by
+  have hdS : ∀ y, (s'.cell y).dep_set =
+      if y = a then (s.cell a).dep_set ++ [x] else (s.cell y).dep_set := by
     intro y; rw [hcell y]
     by_cases hyx : y = x
     · subst hyx; simp [hxa]
@@ -638,7 +638,7 @@ theorem inv_register_new {ids : List U64} {s : Sys} {x a : U64} {found : Bool} (
       · subst hya; simp [hyx]
       · simp [hyx, hya]
   have hstS : ∀ y, (s'.cell y).state = (s.cell y).state ∧ (s'.cell y).locked = (s.cell y).locked ∧
-      (s'.cell y).abortNow = (s.cell y).abortNow := by
+      (s'.cell y).abort_now = (s.cell y).abort_now := by
     intro y; rw [hcell y]; split_ifs <;> simp_all
   have hcS : ∀ y, y ≠ x → (s'.cell y).counter = (s.cell y).counter := by
     intro y hy; rw [hcell y]; split_ifs <;> simp_all
@@ -744,11 +744,11 @@ theorem inv_register {ids : List U64} {s s1 : Sys} {x a : U64} {found : Bool}
     exact inv_move h .idle hx (by simp) hpt (by simp [noteDep, LocAt, Running, Open, hl])
   | CascadeAbort =>
     simp only [applyDep, Out.go.injEq] at hap; subst hap
-    have F : Frame s ((noteDep (s.modCell x fun c => { c with abortNow := true }) x a
+    have F : Frame s ((noteDep (s.modCell x fun c => { c with abort_now := true }) x a
         .CascadeAbort).setPc x .idle) x := by
       constructor <;> intros <;> simp_all [noteDep, Function.update_apply] <;> split_ifs <;> simp_all
-    have hd : ∀ y, (((noteDep (s.modCell x fun c => { c with abortNow := true }) x a
-        .CascadeAbort).setPc x .idle).cell y).depSet = (s.cell y).depSet := by
+    have hd : ∀ y, (((noteDep (s.modCell x fun c => { c with abort_now := true }) x a
+        .CascadeAbort).setPc x .idle).cell y).dep_set = (s.cell y).dep_set := by
       intro y; by_cases hy : y = x
       · subst hy; simp [noteDep]
       · simp [noteDep, hy]
@@ -778,7 +778,7 @@ theorem inv_register {ids : List U64} {s s1 : Sys} {x a : U64} {found : Bool}
         · cases hst : (s.cell a).state <;>
             simp_all [mvcc_txn.register_dependency, depState]
     obtain ⟨hxa, rfl, tsa, hsta⟩ := hreg
-    by_cases hin : x ∈ (s.cell a).depSet
+    by_cases hin : x ∈ (s.cell a).dep_set
     · simp only [applyDep, hin, if_true, Bool.not_true, Bool.false_eq_true, if_false,
         Out.go.injEq] at hap; subst hap
       have F : Frame s ((noteDep s x a .Register).setPc x .idle) x := by
@@ -806,7 +806,7 @@ theorem wait_cases {s : Sys} {x : U64} {c c' : mvcc_txn.WaitCore} {e : mvcc_txn.
     {r : mvcc_txn.WaitStep} (hs : mvcc_txn.WaitCore.step c (waitInput s x e) = ok (r, c')) :
     (∃ e', r = .Emit e' ∧ WaitPh c' e' ∧
       (c'.phase = .LoadAbortNowAgain → (s.cell x).counter.val = 0)) ∨
-    (r = .Done .Proceed ∧ c.phase = .LoadAbortNowAgain ∧ (s.cell x).abortNow = false) ∨
+    (r = .Done .Proceed ∧ c.phase = .LoadAbortNowAgain ∧ (s.cell x).abort_now = false) ∨
     r = .Done .Abort ∨ r = .Done .Yield := by
   rcases c with ⟨ph⟩
   cases ph <;> cases e <;>
@@ -883,7 +883,7 @@ theorem inv_commit {ids : List U64} {s : Sys} {x ts : U64} {c0 c : mvcc_txn.Drai
   have F : Frame s ((storeState s x (.Committed ts)).setPc x (.drain c .start .LockDepSet)) x := by
     constructor <;> intros <;> simp_all [storeState, Function.update_apply] <;> split_ifs <;> simp_all
   have hd : ∀ a, (((storeState s x (.Committed ts)).setPc x (.drain c .start .LockDepSet)).cell
-      a).depSet = (s.cell a).depSet := by
+      a).dep_set = (s.cell a).dep_set := by
     intro a; by_cases hax : a = x
     · subst hax; simp [storeState]
     · simp [storeState, hax]
@@ -934,8 +934,8 @@ theorem inv_terminate {ids : List U64} {s : Sys} {x : U64} (h : Inv ids s)
   have hx : s.pc x ≠ .init := by simp [hpc]
   have F : Frame s ((storeState s x .Terminated).setPc x .finishing) x := by
     constructor <;> intros <;> simp_all [storeState, Function.update_apply] <;> split_ifs <;> simp_all
-  have hd : ∀ a, (((storeState s x .Terminated).setPc x .finishing).cell a).depSet =
-      (s.cell a).depSet := by
+  have hd : ∀ a, (((storeState s x .Terminated).setPc x .finishing).cell a).dep_set =
+      (s.cell a).dep_set := by
     intro a; by_cases hax : a = x
     · subst hax; simp [storeState]
     · simp [storeState, hax]
@@ -1006,7 +1006,7 @@ theorem inv_drain_lock {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.
     constructor <;> intros <;> simp_all [noteAbort, Function.update_apply] <;> split_ifs <;> simp_all
   have hd : ∀ a, (((noteAbort (s.modCell x fun c => { c with locked := true }) x .LockDepSet).setPc
       x (.drain { phase := .TakeDependents, aborted := ab, state := st, n := nn, i := ii } .locked
-        .TakeDependents)).cell a).depSet = (s.cell a).depSet := by
+        .TakeDependents)).cell a).dep_set = (s.cell a).dep_set := by
     intro a; by_cases hax : a = x
     · subst hax; simp [noteAbort]
     · simp [noteAbort, hax]
@@ -1031,7 +1031,7 @@ theorem inv_drain_lock {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.
 theorem inv_drain_take {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.DrainCore}
     {m m' : DrainMem} {l : List U64} {n : Usize} {inp : mvcc_txn.DrainInput}
     {r : mvcc_txn.DrainStep} {p : Pc} (h : Inv ids s)
-    (hpc : s.pc x = .drain c m .TakeDependents) (hperm : l.Perm (s.cell x).depSet)
+    (hpc : s.pc x = .drain c m .TakeDependents) (hperm : l.Perm (s.cell x).dep_set)
     (hn : n.val = l.length)
     (heff : drainEffect s x c.aborted m l n .TakeDependents = .go (s1, inp, m'))
     (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' m' r = p) :
@@ -1061,13 +1061,13 @@ theorem inv_drain_take {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.
         simp [drainNext] at hnext <;> subst hnext <;> simp <;> scalar_tac
   obtain ⟨e', rfl, hab, hcn, hci, hcases⟩ := hcore
   have hlnd : l.Nodup := hperm.nodup_iff.mpr (h.nodup x)
-  set s' := (noteAbort (s.modCell x fun c => { c with depSet := [] }) x .TakeDependents).setPc
+  set s' := (noteAbort (s.modCell x fun c => { c with dep_set := [] }) x .TakeDependents).setPc
       x (.drain c' (.walk l 0 true) e') with hs'
   have F : Frame s s' x := by
     constructor <;> intros <;> simp_all [noteAbort, Function.update_apply] <;> split_ifs <;> simp_all
-  have hdy : ∀ y, y ≠ x → (s'.cell y).depSet = (s.cell y).depSet := by
+  have hdy : ∀ y, y ≠ x → (s'.cell y).dep_set = (s.cell y).dep_set := by
     intro y hy; simp [hs', noteAbort, hy]
-  have hdx : (s'.cell x).depSet = [] := by simp [hs', noteAbort]
+  have hdx : (s'.cell x).dep_set = [] := by simp [hs', noteAbort]
   have hcx : ∀ y, (s'.cell y).state = (s.cell y).state ∧ (s'.cell y).locked = (s.cell y).locked ∧
       (s'.cell y).counter = (s.cell y).counter := by
     intro y; by_cases hy : y = x
@@ -1139,7 +1139,7 @@ theorem inv_drain_store {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn
   have F : Frame s s' x := by
     constructor <;> intros <;> simp_all [noteAbort, storeState, Function.update_apply] <;>
       split_ifs <;> simp_all
-  have hd : ∀ a, (s'.cell a).depSet = (s.cell a).depSet := by
+  have hd : ∀ a, (s'.cell a).dep_set = (s.cell a).dep_set := by
     intro a; by_cases hax : a = x
     · subst hax; simp [hs', noteAbort, storeState]
     · simp [hs', noteAbort, storeState, hax]
@@ -1205,7 +1205,7 @@ theorem inv_drain_unlock {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_tx
   have F : Frame s s' x := by
     constructor <;> intros <;> simp_all [Function.update_apply] <;> split_ifs <;> simp_all
   have hpx : s'.pc x = p := by simp [hs']
-  have hd : ∀ a, (s'.cell a).depSet = (s.cell a).depSet := by
+  have hd : ∀ a, (s'.cell a).dep_set = (s.cell a).dep_set := by
     intro a; by_cases hax : a = x
     · subst hax; simp [hs']
     · simp [hs', hax]
@@ -1342,9 +1342,9 @@ theorem inv_drain_abortnow {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_
   obtain ⟨i', hi', hcases⟩ := hcore
   simp only [noteAbort]
   have hx : s.pc x ≠ .init := by simp [hpc]
-  have hd1 : ∀ y, (s1.cell y).depSet = (s.cell y).depSet ∧ (s1.cell y).state = (s.cell y).state ∧
+  have hd1 : ∀ y, (s1.cell y).dep_set = (s.cell y).dep_set ∧ (s1.cell y).state = (s.cell y).state ∧
       (s1.cell y).locked = (s.cell y).locked ∧ (s1.cell y).counter = (s.cell y).counter ∧
-      ((s.cell y).abortNow = true → (s1.cell y).abortNow = true) := by
+      ((s.cell y).abort_now = true → (s1.cell y).abort_now = true) := by
     intro y
     by_cases hy : y = b
     · subst hy
@@ -1372,7 +1372,7 @@ theorem inv_drain_abortnow {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_
       simp only [hs', setPc_cell]; exact ho1 y (fun e => by subst e; exact hbi hy)
     began := fun _ => by rcases hcases with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp [hs']
     committed := fun ts h => by simp [hs', (hd1 x).2.1, h]
-    abortNow := fun y h => by simp [hs', (hd1 y).2.2.2.2 h]
+    abort_now := fun y h => by simp [hs', (hd1 y).2.2.2.2 h]
     dead := fun _ h => by simp [hs', hl1, h]
     nact := fun hn => by simpa [hs', (hd1 x).2.1] using hn }
   have hpx : s'.pc x = p := by simp [hs']
@@ -1465,8 +1465,8 @@ theorem inv_drain_decrement {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc
   obtain ⟨i', hi', hcases⟩ := hcore
   simp only [noteAbort]
   have hx : s.pc x ≠ .init := by simp [hpc]
-  have hd1 : ∀ y, (s1.cell y).depSet = (s.cell y).depSet ∧ (s1.cell y).state = (s.cell y).state ∧
-      (s1.cell y).locked = (s.cell y).locked ∧ (s1.cell y).abortNow = (s.cell y).abortNow := by
+  have hd1 : ∀ y, (s1.cell y).dep_set = (s.cell y).dep_set ∧ (s1.cell y).state = (s.cell y).state ∧
+      (s1.cell y).locked = (s.cell y).locked ∧ (s1.cell y).abort_now = (s.cell y).abort_now := by
     intro y
     by_cases hy : y = b
     · subst hy
@@ -1493,7 +1493,7 @@ theorem inv_drain_decrement {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc
       simp only [hs', setPc_cell]; exact ho1 y (fun e => by subst e; exact hbi hy)
     began := fun _ => by simp [hs', hpi]
     committed := fun ts h => by simp [hs', (hd1 x).2.1, h]
-    abortNow := fun y h => by simp [hs', (hd1 y).2.2.2, h]
+    abort_now := fun y h => by simp [hs', (hd1 y).2.2.2, h]
     dead := fun _ h => by simp [hs', hl1, h]
     nact := fun hn => by simpa [hs', (hd1 x).2.1] using hn }
   have hpx : s'.pc x = p := by simp [hs']
@@ -1501,12 +1501,12 @@ theorem inv_drain_decrement {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc
     intro a b'
     by_cases hax : a = x
     · subst hax
-      have hc : (s'.cell a).depSet = [] := by simp [hs', (hd1 a).1, hdx0]
+      have hc : (s'.cell a).dep_set = [] := by simp [hs', (hd1 a).1, hdx0]
       simp only [pending]; rw [hc, hpx, hpt, hpc, hdx0]
       simp only [pendTaken, List.not_mem_nil, false_or, true_and]
       exact drop_succ_mem hnd hb b'
     · have hpa : s'.pc a = s.pc a := by simp [hs', hax, hp1]
-      have hc : (s'.cell a).depSet = (s.cell a).depSet := by simp [hs', (hd1 a).1]
+      have hc : (s'.cell a).dep_set = (s.cell a).dep_set := by simp [hs', (hd1 a).1]
       simp only [pending]; rw [hc, hpa]; simp [hax]
   have hht : ∀ b' ∈ t, s'.pc b' ≠ .init ∧ b' ≠ x := fun b' hb' =>
     ⟨F.began_all b' (ht b' hb').1, (ht b' hb').2⟩
@@ -1568,7 +1568,7 @@ theorem inv_drain_decrement {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc
 theorem inv_drain {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.DrainCore}
     {m m' : DrainMem} {l : List U64} {e : mvcc_txn.DrainEffect} {n : Usize}
     {inp : mvcc_txn.DrainInput} {r : mvcc_txn.DrainStep} {p : Pc} (h : Inv ids s)
-    (hpc : s.pc x = .drain c m e) (hperm : l.Perm (s.cell x).depSet) (hn : n.val = l.length)
+    (hpc : s.pc x = .drain c m e) (hperm : l.Perm (s.cell x).dep_set) (hn : n.val = l.length)
     (heff : drainEffect s x c.aborted m l n e = .go (s1, inp, m'))
     (hstep : mvcc_txn.DrainCore.step c inp = ok (r, c')) (hnext : drainNext c' m' r = p) :
     Inv ids ((noteAbort s1 x e).setPc x p) := by
@@ -1686,7 +1686,7 @@ theorem remove_loc {s s1 : Sys} {x : U64} {c c' : mvcc_txn.RemoveCore}
     {r : mvcc_txn.RemoveStep} {p : Pc} (hl : LocAt s x (.remove c e))
     (hs : mvcc_txn.RemoveCore.step c inp = ok (r, c')) (hnext : removeNext c' r = p)
     (hr : ∀ v, r ≠ .Impossible v)
-    (hst : (s1.cell x).state = (s.cell x).state) (hdep : (s1.cell x).depSet = (s.cell x).depSet)
+    (hst : (s1.cell x).state = (s.cell x).state) (hdep : (s1.cell x).dep_set = (s.cell x).dep_set)
     (hliv : (e = .LookupTx ∧ inp = .Flag true) ∨ remLive e = true → s1.live x = true)
     (hstate : ∀ st, inp = .State st → st = (s.cell x).state) :
     LocAt (s1.setPc x p) x p := by
@@ -1732,13 +1732,13 @@ theorem inv_remove_gen {ids : List U64} {s s1 : Sys} {x : U64} {p : Pc} (h : Inv
 theorem inv_remove {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.RemoveCore}
     {e : mvcc_txn.RemoveEffect} {b : Bool} {n : Usize} {inp : mvcc_txn.RemoveInput}
     {r : mvcc_txn.RemoveStep} {p : Pc} (h : Inv ids s) (hpc : s.pc x = .remove c e)
-    (hn : n.val = (s.cell x).depSet.length) (heff : removeEffect s x b n e = .go (s1, inp))
+    (hn : n.val = (s.cell x).dep_set.length) (heff : removeEffect s x b n e = .go (s1, inp))
     (hs : mvcc_txn.RemoveCore.step c inp = ok (r, c')) (hnext : removeNext c' r = p) :
     Inv ids (s1.setPc x p) := by
   have hl := h.loc x; rw [hpc] at hl
   have hx : s.pc x ≠ .init := by simp [hpc]
   have hpx : pendTaken (s.pc x) = [] := by simp [hpc, pendTaken]
-  have hd0 : (s.cell x).depSet = [] := hl.1.1
+  have hd0 : (s.cell x).dep_set = [] := hl.1.1
   have hlv : remLive e = true → s.live x = true := hl.2.2.1
   have hn0 : n = 0#usize := by
     have : n.val = 0 := by rw [hn, hd0]; rfl
@@ -1773,8 +1773,8 @@ theorem inv_remove {ids : List U64} {s s1 : Sys} {x : U64} {c c' : mvcc_txn.Remo
         (remove_loc hl hs hnext hr rfl rfl
           (fun hh => hh.elim (fun ⟨he, _⟩ => by cases he) (fun hh => by simp [remLive] at hh))
           (fun st hi => by cases hi)))
-    | (have hs1 : s.modCell x (fun c => { c with depSet := [] }) = s := by
-         have hc : { s.cell x with depSet := [] } = s.cell x := by
+    | (have hs1 : s.modCell x (fun c => { c with dep_set := [] }) = s := by
+         have hc : { s.cell x with dep_set := [] } = s.cell x := by
            rw [← hd0]
          simp only [Sys.modCell, hc, Function.update_eq_self]
        rw [hs1]
@@ -1822,7 +1822,7 @@ theorem next_abort_ok (c : mvcc_txn.DrainCore) :
 
 theorem drain_no_panic {ids : List U64} {s : Sys} {x : U64} {c : mvcc_txn.DrainCore}
     {m : DrainMem} {l : List U64} {e : mvcc_txn.DrainEffect} {n : Usize} (h : Inv ids s)
-    (hpc : s.pc x = .drain c m e) (hperm : l.Perm (s.cell x).depSet)
+    (hpc : s.pc x = .drain c m e) (hperm : l.Perm (s.cell x).dep_set)
     (heff : drainEffect s x c.aborted m l n e = .panic) : False := by
   have hl := h.loc x; rw [hpc] at hl; simp only [LocAt] at hl
   obtain ⟨-, -, -, -, hok⟩ := hl

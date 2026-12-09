@@ -22,7 +22,7 @@ scheduler picks one actor and runs one effect. The step is atomic.
 - The model has only the blocking checkpoint: the default mode, without
   `experimental_mvcc_passive_checkpoint`. Each transaction holds the read lock
   of `blocking_checkpoint_lock` from its begin to its end
-  (core/mvcc/database/mod.rs:6944, 7007), and the checkpoint takes the write
+  (core/mvcc/database/mod.rs:6948, 7011), and the checkpoint takes the write
   lock before it takes the snapshot (core/mvcc/database/checkpoint.rs:2494-2504).
 - Group commit: a leader writes the records of other transactions and does one
   sync for all of them. The model lets each transaction append its own record.
@@ -139,7 +139,7 @@ def preparingAt : TPc → Option U64
 /-- `f` is the minimum of the `Preparing` timestamps, or `u64::MAX` when no
 transaction prepares: the scan of `checkpoint_snapshot_ts`, under the clock
 lock. -/
-@[rust "core/mvcc/database/mod.rs:8243-8259"]
+@[rust "core/mvcc/database/mod.rs:8247-8263"]
 def floorOf (ids : List U64) (s : Sys) (f : U64) : Prop :=
   (∀ x ∈ ids, ∀ e, preparingAt (s.pc x) = some e → f ≤ e) ∧
   (f.val = U64.max ∨ ∃ x ∈ ids, preparingAt (s.pc x) = some f)
@@ -150,8 +150,8 @@ def floorOf (ids : List U64) (s : Sys) (f : U64) : Prop :=
 lock. An exclusive transaction also takes the commit lock. Under the clock
 lock, it takes the clock as its begin timestamp. So each commit timestamp is
 above 0, the initial `persistent_tx_ts_max`. -/
-leaf beginTx (rust := "core/mvcc/database/mod.rs:6960-6963" "core/mvcc/database/mod.rs:6991-7020"
-    "core/mvcc/database/mod.rs:6714-6720" "core/mvcc/database/mod.rs:6828-6846" "core/mvcc/clock.rs:101-107")
+leaf beginTx (rust := "core/mvcc/database/mod.rs:6964-6967" "core/mvcc/database/mod.rs:6995-7024"
+    "core/mvcc/database/mod.rs:6718-6724" "core/mvcc/database/mod.rs:6832-6850" "core/mvcc/clock.rs:101-107")
     (s : Sys) (x : U64) (excl : Bool) (next ck cm : U64) : Sys :=
   { s.setPc x (.active excl) with clock := next, ckLock := ck, cmLock := cm }
 
@@ -180,31 +180,31 @@ leaf syncLog (rust := "core/mvcc/database/mod.rs:3895-3903")
   { s with durable := s.log.length, olds := [] }
 
 /-- `unlock_commit_lock_if_held` after the log write. -/
-leaf unlockCommit (rust := "core/mvcc/database/mod.rs:3909-3916" "core/mvcc/database/mod.rs:7766-7772")
+leaf unlockCommit (rust := "core/mvcc/database/mod.rs:3909-3916" "core/mvcc/database/mod.rs:7770-7776")
     (s : Sys) (x e cm : U64) : Sys :=
   { s.setPc x (.logged e) with cmLock := cm }
 
 /-- The end of the commit stores `Committed` and raises
 `last_committed_tx_ts`. -/
-leaf commitEnd (rust := "core/mvcc/database/mod.rs:3982-3984" "core/mvcc/database/mod.rs:7645-7660")
+leaf commitEnd (rust := "core/mvcc/database/mod.rs:3982-3984" "core/mvcc/database/mod.rs:7649-7664")
     (s : Sys) (x e : U64) : Sys :=
   { s.setPc x (.committed e) with
     lastCommitted := if s.lastCommitted.val < e.val then e else s.lastCommitted }
 
 /-- The transaction gives back the read lock of the checkpoint lock. -/
-leaf finishTx (rust := "core/mvcc/database/mod.rs:7117-7120")
+leaf finishTx (rust := "core/mvcc/database/mod.rs:7121-7124")
     (s : Sys) (x e ck : U64) : Sys :=
   { s.setPc x (.done e) with ckLock := ck }
 
 /-- A rollback before the log write. It gives back the commit lock that an
 exclusive transaction holds and the read lock. -/
-leaf abortTx (rust := "core/mvcc/database/mod.rs:7451-7455" "core/mvcc/database/mod.rs:7508-7508" "core/mvcc/database/mod.rs:7720-7723")
+leaf abortTx (rust := "core/mvcc/database/mod.rs:7455-7459" "core/mvcc/database/mod.rs:7512-7512" "core/mvcc/database/mod.rs:7724-7727")
     (s : Sys) (x ck cm : U64) : Sys :=
   { s.setPc x .aborted with ckLock := ck, cmLock := cm }
 
 /-- The checkpoint takes the write lock, and then the snapshot under the clock
 lock. -/
-leaf ckStart (rust := "core/mvcc/database/checkpoint.rs:2500-2510" "core/mvcc/database/mod.rs:8243-8259")
+leaf ckStart (rust := "core/mvcc/database/checkpoint.rs:2500-2510" "core/mvcc/database/mod.rs:8247-8263")
     (s : Sys) (trunc : Bool) (snap ck : U64) : Sys :=
   { s with ck := .locked trunc snap, ckLock := ck }
 
@@ -267,7 +267,7 @@ def okTrue (r : Result Bool) : Bool :=
 
 /-- The recovery: it replays each record that the core accepts, in the order of
 the log. A replayed value replaces the value of the B-tree. -/
-leaf recovered (rust := "core/mvcc/database/mod.rs:9817-9821" "core/mvcc/database/mod.rs:10184-10192")
+leaf recovered (rust := "core/mvcc/database/mod.rs:9821-9825" "core/mvcc/database/mod.rs:10188-10196")
     (W : U64 → Nat → Option Nat) (s : Sys) (surv : List Rec) : Nat → Option Nat := fun k =>
   let replay := image W (surv.filter fun r => okTrue (mvcc_durability.replay_frame r.2 s.metaTs))
   match replay k with

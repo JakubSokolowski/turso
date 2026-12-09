@@ -280,7 +280,7 @@ theorem tick_deps {s t : Sys} {x : U64} {p : Pc} (hst : PcSt p (s.tx x).state)
     (h : tick s x p = .go t) :
     (∀ y a, s.deps y a = true → t.deps y a = true) ∧
     ∀ y, t.deps y = s.deps y ∨ ∀ c, (s.tx y).state ≠ .Committed c := by
-  cases p <;> simp only [tick] at h
+  cases p <;> simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
   all_goals (repeat' split at h)
   all_goals cases h
   all_goals (try (first | contradiction | (injections; done)))
@@ -300,7 +300,7 @@ theorem tick_deps {s t : Sys} {x : U64} {p : Pc} (hst : PcSt p (s.tx x).state)
 theorem SM.tickDelDecide {s t : Sys} {x : U64} {k i : Nat} {vis : Bool}
     (ht : tick s x (.delDecide k i vis) = .go t) : SM s t := by
   have same : SM s (s.setPc x .idle) := SM.same rfl (fun _ _ h => h) (fun _ => Or.inl rfl)
-  simp only [tick] at ht
+  simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
   rcases hv : (s.chain k)[i]? with _ | v <;> simp only [hv] at ht
   · cases ht
   split at ht
@@ -373,16 +373,16 @@ theorem SM.step {ids : List U64} {s t : Sys} (hi : Inv s) (hs : Step ids s t) : 
         exact SM.same rfl (fun _ _ h => h) (fun _ => Or.inl rfl)
       | cons k0 ks =>
         obtain ⟨e, he⟩ := hst
-        simp only [tick, he, rewriteChain_eq] at ht
+        simp only [tick, he, rewriteChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
         cases ht; exact SM.same rfl (fun _ _ h => h) (fun _ => Or.inl rfl)
     | rbChain ks =>
       cases ks with
-      | nil => simp only [tick] at ht; cases ht; exact triv _ _
+      | nil => simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht; exact triv _ _
       | cons k0 ks =>
-        simp only [tick, rollbackChain_eq] at ht
+        simp only [tick, rollbackChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
         cases ht; exact SM.same rfl (fun _ _ h => h) (fun _ => Or.inl rfl)
     | terminate =>
-      simp only [tick] at ht; cases ht
+      simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
       have hab : (s.tx x).state = .Aborted := hst
       refine SM.modX (x := x) (fun y hy => by simp [Sys.setPc, Sys.modTx, hy]) rfl
         (fun _ => by simp [Sys.setPc, Sys.modTx]) (fun e h => by simp [Sys.setPc, Sys.modTx]; exact h)
@@ -391,7 +391,7 @@ theorem SM.step {ids : List U64} {s t : Sys} (hi : Inv s) (hs : Step ids s t) : 
         (fun _ h => by simpa [Sys.setPc, Sys.modTx] using h)
         (fun c h => by simp [Sys.setPc, Sys.modTx] at h)
     | finishing =>
-      simp only [tick] at ht; cases ht
+      simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
       exact SM.same rfl (fun _ _ h => h) (fun _ => Or.inl rfl)
     | _ =>
       obtain ⟨h1, -⟩ := tick_same ht (by simp) (by simp) (by simp) (by simp)
@@ -717,7 +717,7 @@ theorem tick_lp {s t : Sys} {x : U64} {p : Pc} (h : tick s x p = .go t) :
     (∀ z k r w, Ev.read z k r w ∈ t.log → Ev.read z k r w ∈ s.log ∨
       (z = x ∧ (p = .read k 0 ∨ ∃ i, p = .readEnd k i))) ∧
     (∀ k n, t.pc x = .read k n ∨ t.pc x = .readEnd k n → ∃ m, p = .read k m ∨ p = .readEnd k m) := by
-  cases p <;> simp only [tick] at h
+  cases p <;> simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
   all_goals (repeat' split at h)
   all_goals cases h
   all_goals (try (first | contradiction | (injections; done)))
@@ -765,7 +765,7 @@ theorem RInv.tickRead {s t : Sys} {x : U64} {k n : Nat} (h : RInv s) (hi : Inv s
   have hb4c := fun a => (hi.b4 a).2.2
   cases n with
   | zero =>
-    simp only [tick] at ht; cases ht
+    simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
     refine h.quiet hi sm hpcI hc hpc (fun z k' r w hm => ?_) (fun _ => by simp [Sys.setPc, Scan]) hd
     simp only [Sys.setPc, Sys.note, List.mem_append, List.mem_singleton, Ev.read.injEq] at hm
     rcases hm with hm | ⟨hz, rfl, rfl, rfl⟩
@@ -778,7 +778,7 @@ theorem RInv.tickRead {s t : Sys} {x : U64} {k n : Nat} (h : RInv s) (hi : Inv s
     exact (hsc (by simpa using hw) j v (Nat.zero_le _) hj).imp
       (Late.mono sm hi.tu hxI) (Ee.mono sm.mo hxI)
   | succ i =>
-    simp only [tick] at ht
+    simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     rcases hv : (s.chain k)[i]? with _ | v <;> simp only [hv] at ht
     · cases ht
     have hvm := mem_of_get hv
@@ -830,7 +830,7 @@ theorem RInv.tickReadEnd {s t : Sys} {x : U64} {k i : Nat} (h : RInv s) (hi : In
   have hb4 := fun a => (hi.b4 a).1
   have hb4p := fun a => (hi.b4 a).2.1
   have hb4c := fun a => (hi.b4 a).2.2
-  simp only [tick] at ht
+  simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
   rcases hv : (s.chain k)[i]? with _ | v <;> simp only [hv] at ht
   · cases ht
   have hvm := mem_of_get hv
@@ -912,7 +912,7 @@ theorem RInv.mark {s t : Sys} {x : U64} {k0 i : Nat} {v : Ver} (h : RInv s) (hi 
 theorem RInv.tickDelDecide {s t : Sys} {x : U64} {k i : Nat} {vis : Bool} (h : RInv s)
     (hi : Inv s) (sm : SM s t) (hpcI : ∀ z, s.pc z ≠ .init → t.pc z ≠ .init)
     (hp : s.pc x = .delDecide k i vis) (ht : tick s x (.delDecide k i vis) = .go t) : RInv t := by
-  simp only [tick] at ht
+  simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
   rcases hv : (s.chain k)[i]? with _ | v <;> simp only [hv] at ht
   · cases ht
   split at ht
@@ -1063,7 +1063,7 @@ theorem RInv.step {ids : List U64} {s t : Sys} (hi : Inv s) (h : RInv s) (hs : S
           fun _ _ => ⟨by simp, by simp⟩).xeq he
       | cons k0 ks =>
         obtain ⟨e, he⟩ := hst
-        simp only [tick, he, rewriteChain_eq] at ht
+        simp only [tick, he, rewriteChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
         cases ht
         refine h.chg (x := x) (k0 := k0) hi sm hpcI rfl
           (fun k hk => by simp [Sys.setPc, Function.update_apply, hk])
@@ -1074,10 +1074,10 @@ theorem RInv.step {ids : List U64} {s t : Sys} (hi : Inv s) (h : RInv s) (hs : S
     | rbChain ks =>
       cases ks with
       | nil =>
-        simp only [tick] at ht; cases ht
+        simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
         exact h.setPc hi sm hpcI fun _ _ => ⟨by simp, by simp⟩
       | cons k0 ks =>
-        simp only [tick, rollbackChain_eq] at ht
+        simp only [tick, rollbackChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
         cases ht
         refine h.chg (x := x) (k0 := k0) hi sm hpcI rfl
           (fun k hk => by simp [Sys.setPc, Function.update_apply, hk])
@@ -1086,7 +1086,7 @@ theorem RInv.step {ids : List U64} {s t : Sys} (hi : Inv s) (h : RInv s) (hs : S
           (fun z r hb hS => by
             simp only [Sys.setPc, Function.update_self]; exact Snap.rb hst hb hS)
     | terminate =>
-      simp only [tick] at ht; cases ht
+      simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
       refine h.quiet (x := x) hi sm hpcI rfl
         (fun z hz => by simp [Sys.setPc, Sys.modTx, Function.update_of_ne hz])
         (fun _ _ _ _ hm => Or.inl hm) (fun _ => by simp [Sys.setPc, Scan])

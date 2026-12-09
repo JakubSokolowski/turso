@@ -171,7 +171,7 @@ theorem rewrite_step {ids : List U64} {s : Sys} {x e : U64} {k : Nat} {ks : List
     (hst : (s.tx x).state = .Committed e) (hl : lockFree s k) :
     Step ids s ({ s with chain := Function.update s.chain k (rwC x e (s.chain k)) }.setPc x
       (.rewrite ks)) :=
-  tick_step (.rewrite (k :: ks)) hp hl (by simp [tick, hst, rewriteChain_eq])
+  tick_step (.rewrite (k :: ks)) hp hl (by simp [tick, hst, rewriteChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true])
 
 theorem delMark_step {ids : List U64} {s : Sys} {x : U64} {k i : Nat} {v : Ver}
     (hp : s.pc x = .delDecide k i true) (hv : (s.chain k)[i]? = some v)
@@ -180,15 +180,14 @@ theorem delMark_step {ids : List U64} {s : Sys} {x : U64} {k i : Nat} {v : Ver}
       chain := Function.update s.chain k ((s.chain k).set i { v with «end» := some (.tx x) }) }.modTx x
       fun t => addKey t k).setPc x .idle) :=
   tick_step (.delDecide k i true) hp trivial (by
-    simp [tick, hv, hc, mvcc_versions.delete_checks_conflict, mvcc_versions.delete_step,
-      Result.match.ok])
+    simp [tick, hv, hc, mvcc_versions.delete_checks_conflict, mvcc_versions.delete_step, Result.match.ok, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end])
 
 theorem tick_rewriteNil {s t : Sys} {x : U64} (hp : s.pc x = .rewrite [])
     (h : tick s x (s.pc x) = .go t) :
     ∃ e, (s.tx x).state = .Committed e ∧ XEq (s.setPc x .finishing) t ∧
       t.excl = (if s.excl = x then mvcc_exclusive.NO_EXCLUSIVE_TX else s.excl) ∧
       t.lastCommitted = (publishTx s x e).lastCommitted ∧ t.exclPrep = s.exclPrep := by
-  rw [hp] at h; simp only [tick] at h
+  rw [hp] at h; simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
   split at h
   · rename_i e he
     rw [releaseIfHolder_eq] at h; simp only at h; cases h
@@ -204,7 +203,7 @@ theorem tick_rewriteNil {s t : Sys} {x : U64} (hp : s.pc x = .rewrite [])
 theorem tick_exclBusy {s t : Sys} {x : U64} (hp : s.pc x = .exclBusy)
     (h : tick s x (s.pc x) = .go t) :
     s.excl = x ∧ t = ({ s with excl := mvcc_exclusive.NO_EXCLUSIVE_TX }).setPc x .idle := by
-  rw [hp] at h; simp only [tick] at h
+  rw [hp] at h; simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
   split at h
   · rename_i s' hs; cases h; obtain ⟨h1, rfl⟩ := releaseExcl_go hs; exact ⟨h1, rfl⟩
   · cases h
@@ -212,7 +211,7 @@ theorem tick_exclBusy {s t : Sys} {x : U64} (hp : s.pc x = .exclBusy)
 theorem tick_exclScanNil {s t : Sys} {x : U64} (hp : s.pc x = .exclScan [])
     (h : tick s x (s.pc x) = .go t) :
     t = s.setPc x (if (s.tx x).begin < s.lastCommitted then .exclBusy else .idle) := by
-  rw [hp] at h; simp only [tick, mvcc_exclusive.committed_since_begin, Result.match.ok] at h
+  rw [hp] at h; simp only [tick, mvcc_exclusive.committed_since_begin, Result.match.ok, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end] at h
   cases h; congr 1; simp
 
 theorem releaseIfHolder_xeq {s s' : Sys} {x : U64} (h : releaseIfHolder s x = .go s') :
@@ -328,7 +327,7 @@ theorem tick_frame {s s' : Sys} {x : U64} {p : Pc} (hp : s.pc x = p)
       obtain ⟨e, -, hq, -⟩ := tick_rewriteNil hp (by rw [hp]; exact h)
       exact ((Frame.rfl' s).setPc hx (by simp)).xeq hq
     | cons k ks =>
-      simp only [tick] at h
+      simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
       repeat' split at h
       all_goals cases h
       all_goals frame_tac hx
@@ -340,9 +339,9 @@ theorem tick_frame {s s' : Sys} {x : U64} {p : Pc} (hp : s.pc x = p)
     | nil =>
       rw [tick_exclScanNil (t := s') hp (by rw [hp]; exact h)]
       exact (Frame.rfl' s).setPc hx (by split <;> simp)
-    | cons => simp [tick] at h
+    | cons => simp [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
   | _ =>
-    simp only [tick] at h
+    simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
     repeat' split at h
     all_goals (try (exfalso; simp_all; done))
     all_goals cases h

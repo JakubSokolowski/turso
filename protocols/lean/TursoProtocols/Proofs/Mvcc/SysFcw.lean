@@ -189,7 +189,7 @@ theorem tick_same {s t : Sys} {x : U64} {p : Pc} (h : tick s x p = .go t)
   all_goals try first
     | exact absurd rfl (h1 _) | exact absurd rfl (h2 _) | exact absurd rfl h3
     | exact absurd rfl (h4 _ _ _)
-  all_goals simp only [tick] at h
+  all_goals simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
   all_goals (repeat' split at h)
   all_goals (try (exfalso; simp_all; done))
   all_goals cases h
@@ -255,7 +255,7 @@ theorem FInv.mark {s : Sys} {x : U64} {k0 i : Nat} {v : Ver} (hi : Inv s) (h : F
 theorem FInv.tickDelDecide {s t : Sys} {x : U64} {k i : Nat} {vis : Bool} (hi : Inv s)
     (h : FInv s) (hp : s.pc x = .delDecide k i vis) (ht : tick s x (.delDecide k i vis) = .go t) :
     FInv t := by
-  simp only [tick] at ht
+  simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
   rcases hv : (s.chain k)[i]? with _ | v <;> simp only [hv] at ht
   · cases ht
   split at ht
@@ -399,16 +399,16 @@ theorem FInv.step {ids : List U64} {s s' : Sys} (hi : Inv s) (h : FInv s)
       | cons k0 ks =>
         have hst := hi.pcst x; rw [hq] at hst
         obtain ⟨e, he⟩ := hst
-        simp only [tick, he, rewriteChain_eq] at ht
+        simp only [tick, he, rewriteChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
         cases ht; exact h.rewrite he
     | rbChain ks =>
       cases ks with
-      | nil => simp only [tick] at ht; cases ht; exact h.txEq rfl same
+      | nil => simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht; exact h.txEq rfl same
       | cons k0 ks =>
-        simp only [tick, rollbackChain_eq] at ht
+        simp only [tick, rollbackChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
         cases ht; exact h.rbChain hi hq
     | terminate =>
-      simp only [tick] at ht; cases ht
+      simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
       have hab : (s.tx x).state = .Aborted := by have := hi.pcst x; rw [hq] at this; exact this
       exact h.modX (x := x) (fun y hy => by simp [Sys.setPc, Sys.modTx, hy]) (by rw [hab]; simp)
         (by simp [Sys.setPc, Sys.modTx]) (wit_sub same)

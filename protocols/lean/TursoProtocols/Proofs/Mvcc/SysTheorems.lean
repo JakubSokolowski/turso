@@ -93,7 +93,7 @@ theorem tick_delMark (s : Sys) (x : U64) (k i : Nat) (v : Ver) (hv : (s.chain k)
     tick s x (.delDecide k i true) =
       .go (({ s with chain := Function.update s.chain k ((s.chain k).set i { v with «end» := some (.tx x) }) }.modTx x
             fun t => addKey t k).setPc x .idle) := by
-  simp [tick, hv, hc, mvcc_versions.delete_checks_conflict, mvcc_versions.delete_step, Result.match.ok]
+  simp [tick, hv, hc, mvcc_versions.delete_checks_conflict, mvcc_versions.delete_step, Result.match.ok, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end]
 
 /-- The collection at the mark `u64::MAX` drops the deleted version of the
 run of `nonvacuous_gc_holds` and keeps the new version. -/
@@ -162,7 +162,7 @@ theorem rewriteNil_step {ids : List U64} {s : Sys} {x e : U64} (hp : s.pc x = .r
     Step ids s ({ s with lastCommitted := e, excl := mvcc_exclusive.NO_EXCLUSIVE_TX }.setPc x .finishing) := by
   have h1 : publishTx s x e = { s with lastCommitted := e } := by
     unfold publishTx; rw [if_neg (by tauto)]
-  exact tick_step (.rewrite []) hp trivial (by simp [tick, hst, h1, releaseIfHolder_eq, hex])
+  exact tick_step (.rewrite []) hp trivial (by simp [tick, hst, h1, releaseIfHolder_eq, hex, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true])
 
 /-- 1 takes `exclusive_tx`, inserts the key 0, commits and releases
 `exclusive_tx`. Then 2 inserts the key 1 and commits. -/

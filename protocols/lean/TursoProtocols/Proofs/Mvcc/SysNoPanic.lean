@@ -54,7 +54,7 @@ theorem tick_begSub {s t : Sys} {x : U64} (hi : Inv s) (ht : tick s x (s.pc x) =
     | cons k0 ks =>
       obtain ⟨e0, he0⟩ : ∃ e, (s.tx x).state = .Committed e := by
         have := hi.pcst x; rw [hq] at this; exact this
-      simp only [tick, he0, rewriteChain_eq] at ht; cases ht
+      simp only [tick, he0, rewriteChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
       intro k v hv c hb
       simp only [Sys.setPc, Function.update_apply] at hv
       split_ifs at hv with hk
@@ -70,9 +70,9 @@ theorem tick_begSub {s t : Sys} {x : U64} (hi : Inv s) (ht : tick s x (s.pc x) =
       · exact Or.inl ⟨k, v, hv, hb⟩
   | rbChain ks =>
     cases ks with
-    | nil => simp only [tick] at ht; cases ht; exact BegSub.same rfl
+    | nil => simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht; exact BegSub.same rfl
     | cons k0 ks =>
-      simp only [tick, rollbackChain_eq] at ht; cases ht
+      simp only [tick, rollbackChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
       intro k v hv c hb
       simp only [Sys.setPc, Function.update_apply] at hv
       split_ifs at hv with hk
@@ -82,7 +82,7 @@ theorem tick_begSub {s t : Sys} {x : U64} (hi : Inv s) (ht : tick s x (s.pc x) =
         exact Or.inl ⟨_, u, hu, hb⟩
       · exact Or.inl ⟨k, v, hv, hb⟩
   | delDecide k0 i vis =>
-    simp only [tick] at ht
+    simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     rcases hv0 : (s.chain k0)[i]? with _ | u <;> simp only [hv0] at ht
     · cases ht
     repeat' split at ht
@@ -97,7 +97,7 @@ theorem tick_begSub {s t : Sys} {x : U64} (hi : Inv s) (ht : tick s x (s.pc x) =
            · exact Or.inl ⟨_, v, h, hb⟩
            · exact Or.inl ⟨_, u, mem_of_get hv0, hb⟩
          · exact Or.inl ⟨k, v, hv, hb⟩)
-  | terminate => simp only [tick] at ht; cases ht; exact BegSub.same rfl
+  | terminate => simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht; exact BegSub.same rfl
   | _ =>
     exact BegSub.same (tick_same ht (by simp) (by simp) (by simp) (by simp)).2.1
 

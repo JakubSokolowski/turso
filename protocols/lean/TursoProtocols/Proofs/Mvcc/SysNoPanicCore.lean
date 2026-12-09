@@ -128,7 +128,7 @@ theorem tick_tsEnd {s t : Sys} {x : U64} (hi : Inv s)
       obtain ⟨e0, he0⟩ : ∃ e, (s.tx x).state = .Committed e := by
         have := hi.pcst x; rw [hq] at this; exact this
       have hend : (s.tx x).end_ts = some e0 := (hi.b4 x).2.2 e0 he0
-      simp only [tick, he0, rewriteChain_eq] at ht; cases ht
+      simp only [tick, he0, rewriteChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
       intro k v hv e he
       simp only [Sys.setPc, Function.update_apply] at hv
       split_ifs at hv with hk
@@ -144,9 +144,9 @@ theorem tick_tsEnd {s t : Sys} {x : U64} (hi : Inv s)
       · exact old k v hv e he
   | rbChain ks =>
     cases ks with
-    | nil => simp only [tick] at ht; cases ht; exact old
+    | nil => simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht; exact old
     | cons k0 ks =>
-      simp only [tick, rollbackChain_eq] at ht; cases ht
+      simp only [tick, rollbackChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
       intro k v hv e he
       simp only [Sys.setPc, Function.update_apply] at hv
       split_ifs at hv with hk
@@ -157,7 +157,7 @@ theorem tick_tsEnd {s t : Sys} {x : U64} (hi : Inv s)
         · cases he
       · exact old k v hv e he
   | delDecide k0 i vis =>
-    simp only [tick] at ht
+    simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     rcases hv0 : (s.chain k0)[i]? with _ | u <;> simp only [hv0] at ht
     · cases ht
     repeat' split at ht
@@ -172,7 +172,7 @@ theorem tick_tsEnd {s t : Sys} {x : U64} (hi : Inv s)
            · exact old _ v h e he
            · cases he
          · exact old k v hv e he)
-  | terminate => simp only [tick] at ht; cases ht; exact old
+  | terminate => simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht; exact old
   | _ =>
     have hc := (tick_same ht (by simp) (by simp) (by simp) (by simp)).2.1
     intro k v hv
@@ -297,50 +297,50 @@ theorem tick_panic_core {ids : List U64} {s : Sys} {x : U64} (h : Reach ids s)
     · exact Or.inr ⟨k, i, hv, Or.inl ⟨vis, hq⟩⟩
     · exfalso
       obtain ⟨c, hc⟩ := write_write_conflict_ok (s.reader x) (Mvcc.wwMarkOf s.table v.rv.end)
-      simp only [tick, hv, mvcc_versions.delete_checks_conflict, Mvcc.conflict, hc] at hp
+      simp only [tick, hv, mvcc_versions.delete_checks_conflict, Mvcc.conflict, hc, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at hp
       rcases hb : v.begin with _ | f <;> cases vis <;> cases c <;>
         simp [hb, mvcc_versions.delete_step, mvcc_versions.delete_checks_conflict,
           Result.match.ok] at hp
   | chk ks n =>
     rcases ks with _ | ⟨k, ks⟩
-    · simp [tick] at hp
+    · simp [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at hp
     rcases n with _ | i
-    · simp [tick] at hp
+    · simp [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at hp
     rcases hv : (s.chain k)[i]? with _ | v
     · exact Or.inr ⟨k, i, hv, Or.inr (Or.inl ⟨ks, hq⟩)⟩
     · exfalso
       obtain ⟨r, hr, hne⟩ := check_end_good hi g hx (mem_of_get hv) v.begin.isNone
-      simp only [tick, hv, hr, Result.match.ok] at hp
+      simp only [tick, hv, hr, Result.match.ok, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end] at hp
       cases r <;> first | exact hne _ rfl | simp at hp
   | chkBegin ks i =>
     rcases ks with _ | ⟨k, ks⟩
-    · simp [tick] at hp
+    · simp [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at hp
     rcases hv : (s.chain k)[i]? with _ | v
     · exact Or.inr ⟨k, i, hv, Or.inr (Or.inr ⟨ks, hq⟩)⟩
     · exfalso
       obtain ⟨r, hr⟩ := check_begin_ok (committer s x) (commitMark s x v.begin)
-      simp only [tick, hv, hr, Result.match.ok] at hp
+      simp only [tick, hv, hr, Result.match.ok, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end] at hp
       cases r <;> simp at hp
   | rewrite ks =>
     exfalso
     obtain ⟨e, he⟩ : ∃ e, (s.tx x).state = .Committed e := by
       have := hi.pcst x; rw [hq] at this; exact this
     rcases ks with _ | ⟨k, ks⟩
-    · simp only [tick, he] at hp
+    · simp only [tick, he, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at hp
       rw [releaseIfHolder_eq] at hp; cases hp
-    simp [tick, he, rewriteChain_eq] at hp
+    simp [tick, he, rewriteChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at hp
   | exclBusy =>
     exfalso
     have hsx := (EInv.reach h x (by rw [hq]; trivial)).1
-    simp [tick, releaseExcl, hsx] at hp
+    simp [tick, releaseExcl, hsx, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at hp
   | exclScan r =>
     exfalso
-    rcases r with _ | ⟨y, r⟩ <;> simp [tick, mvcc_exclusive.committed_since_begin] at hp
+    rcases r with _ | ⟨y, r⟩ <;> simp [tick, mvcc_exclusive.committed_since_begin, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at hp
   | rbChain ks =>
     exfalso
     rcases ks with _ | ⟨k, ks⟩
-    · simp [tick] at hp
-    simp [tick, rollbackChain_eq] at hp
-  | _ => exfalso; simp [tick] at hp
+    · simp [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at hp
+    simp [tick, rollbackChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at hp
+  | _ => exfalso; simp [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at hp
 
 end TursoProtocols.Proofs.MvccSys

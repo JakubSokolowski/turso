@@ -105,10 +105,10 @@ theorem ScanInv.tick {s t : Sys} {x : U64} (h : ScanInv s) (hlk : lockOk s x (s.
   | read k n =>
     cases n with
     | zero =>
-      simp only [MvccSys.tick] at ht; cases ht
+      simp only [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
       exact h.keep (fun _ => rfl) (pc_update_or rfl trivial)
     | succ i =>
-      simp only [MvccSys.tick] at ht
+      simp only [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
       split at ht
       · cases ht
       · rename_i v hv
@@ -118,7 +118,7 @@ theorem ScanInv.tick {s t : Sys} {x : U64} (h : ScanInv s) (hlk : lockOk s x (s.
         · exact h.move (beginVisible_move (by assumption) _) (by simp [ScanIn]; omega)
   | readEnd k i =>
     simp only [ScanIn] at hx
-    simp only [MvccSys.tick] at ht
+    simp only [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     split at ht
     · cases ht
     · split at ht <;> cases ht
@@ -127,10 +127,10 @@ theorem ScanInv.tick {s t : Sys} {x : U64} (h : ScanInv s) (hlk : lockOk s x (s.
   | delBegin k n =>
     cases n with
     | zero =>
-      simp only [MvccSys.tick] at ht; cases ht
+      simp only [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
       exact h.keep (fun _ => rfl) (pc_update_or rfl trivial)
     | succ i =>
-      simp only [MvccSys.tick] at ht
+      simp only [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
       split at ht
       · cases ht
       · rename_i v hv
@@ -140,14 +140,14 @@ theorem ScanInv.tick {s t : Sys} {x : U64} (h : ScanInv s) (hlk : lockOk s x (s.
         · exact h.move (beginVisible_move (by assumption) _) (by simp [ScanIn]; omega)
   | delEnd k i =>
     simp only [ScanIn] at hx
-    simp only [MvccSys.tick] at ht
+    simp only [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     split at ht
     · cases ht
     · split at ht <;> cases ht
       exact h.move ((endVisible_move (by assumption) _).1) (by simp [ScanIn]; omega)
   | delDecide k i vis =>
     simp only [ScanIn] at hx
-    simp only [MvccSys.tick] at ht
+    simp only [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     split at ht
     · cases ht
     · split at ht
@@ -161,17 +161,17 @@ theorem ScanInv.tick {s t : Sys} {x : U64} (h : ScanInv s) (hlk : lockOk s x (s.
         · exact h.keep (fun _ => rfl) (pc_update_or rfl (by simp [ScanIn]; omega))
       · cases ht
   | prepared =>
-    simp only [MvccSys.tick] at ht; cases ht
+    simp only [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
     exact h.keep (fun _ => rfl) (pc_update_or rfl (scanIn_chkFrom s _))
   | chk ks n =>
     rcases ks with _ | ⟨k, ks⟩
-    · simp [MvccSys.tick] at ht
+    · simp [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     · cases n with
       | zero =>
-        simp only [MvccSys.tick] at ht; cases ht
+        simp only [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
         exact h.keep (fun _ => rfl) (pc_update_or rfl (scanIn_chkFrom s _))
       | succ i =>
-        simp only [MvccSys.tick] at ht
+        simp only [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
         split at ht
         · cases ht
         · rename_i v hv
@@ -183,9 +183,9 @@ theorem ScanInv.tick {s t : Sys} {x : U64} (h : ScanInv s) (hlk : lockOk s x (s.
           · exact h.keep (fun _ => rfl) (pc_update_or rfl (by simp [ScanIn]; omega))
   | chkBegin ks i =>
     rcases ks with _ | ⟨k, ks⟩
-    · simp [MvccSys.tick] at ht
+    · simp [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     · simp only [ScanIn] at hx
-      simp only [MvccSys.tick] at ht
+      simp only [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
       split at ht
       · cases ht
       · split at ht <;> cases ht
@@ -195,7 +195,7 @@ theorem ScanInv.tick {s t : Sys} {x : U64} (h : ScanInv s) (hlk : lockOk s x (s.
     rcases ks with _ | ⟨k, ks⟩
     · obtain ⟨e, -, he, -⟩ := tick_rewriteNil hq (by rw [hq]; exact ht)
       exact (h.keep (t := s.setPc x .finishing) (fun _ => rfl) (pc_update_or rfl trivial)).xeq he
-    · simp only [MvccSys.tick] at ht
+    · simp only [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
       split at ht
       · simp only [rewriteChain_eq] at ht; cases ht
         refine h.keep (fun k' => ?_) (pc_update_or rfl trivial)
@@ -206,16 +206,16 @@ theorem ScanInv.tick {s t : Sys} {x : U64} (h : ScanInv s) (hlk : lockOk s x (s.
       · cases ht
   | rbChain ks =>
     rcases ks with _ | ⟨k, ks⟩
-    · simp only [MvccSys.tick] at ht; cases ht
+    · simp only [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
       exact h.keep (fun _ => rfl) (pc_update_or rfl trivial)
-    · simp only [MvccSys.tick, rollbackChain_eq] at ht; cases ht
+    · simp only [MvccSys.tick, rollbackChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
       exact h.free (k := k) hlk (fun k' hk => by simp [Sys.setPc, Function.update_of_ne hk])
         (pc_update_or rfl trivial)
   | terminate =>
-    simp only [MvccSys.tick] at ht; cases ht
+    simp only [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
     exact h.keep (fun _ => rfl) (pc_update_or rfl trivial)
   | finishing =>
-    simp only [MvccSys.tick] at ht; cases ht
+    simp only [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
     exact h.keep (fun _ => rfl) (pc_update_or rfl trivial)
   | exclBusy =>
     obtain ⟨-, rfl⟩ := tick_exclBusy hq (by rw [hq]; exact ht)
@@ -225,8 +225,8 @@ theorem ScanInv.tick {s t : Sys} {x : U64} (h : ScanInv s) (hlk : lockOk s x (s.
     rcases r with _ | _
     · rw [tick_exclScanNil (t := t) hq (by rw [hq]; exact ht)]
       exact h.keep (fun _ => rfl) (pc_update_or rfl (by split <;> trivial))
-    · simp [MvccSys.tick] at ht
-  | _ => simp [MvccSys.tick] at ht
+    · simp [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
+  | _ => simp [MvccSys.tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
 
 theorem ScanInv.step {ids : List U64} {s t : Sys} (h : ScanInv s) (hs : Step ids s t) :
     ScanInv t := by

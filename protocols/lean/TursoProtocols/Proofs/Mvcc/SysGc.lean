@@ -33,7 +33,7 @@ theorem GInv.init : GInv Sys.init where
 
 theorem tick_live {s t : Sys} {x : U64} {p : Pc} (h : tick s x p = .go t) (y : U64)
     (hy : t.live y = true) : s.live y = true := by
-  cases p <;> simp only [tick] at h
+  cases p <;> simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
   all_goals (repeat' split at h)
   all_goals cases h
   all_goals (try (first | contradiction | (injections; done)))
@@ -49,7 +49,7 @@ theorem tick_live {s t : Sys} {x : U64} {p : Pc} (h : tick s x p = .go t) (y : U
 
 theorem tick_gc {s t : Sys} {x : U64} {p : Pc} (h : tick s x p = .go t) :
     t.gc = s.gc ∧ t.dropped = s.dropped := by
-  cases p <;> simp only [tick] at h
+  cases p <;> simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
   all_goals (repeat' split at h)
   all_goals cases h
   all_goals (try (first | contradiction | (injections; done)))
@@ -159,7 +159,7 @@ theorem tick_tsLt {s t : Sys} {x : U64} (hi : Inv s) (g : GInv s)
     | cons k0 ks =>
       obtain ⟨e0, he0⟩ : ∃ e, (s.tx x).state = .Committed e := by
         have := hi.pcst x; rw [hq] at this; exact this
-      simp only [tick, he0, rewriteChain_eq] at ht; cases ht
+      simp only [tick, he0, rewriteChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
       intro k v hv e he
       simp only [Sys.setPc, Function.update_apply] at hv
       split_ifs at hv with hk
@@ -177,9 +177,9 @@ theorem tick_tsLt {s t : Sys} {x : U64} (hi : Inv s) (g : GInv s)
       · exact old k v hv e he
   | rbChain ks =>
     cases ks with
-    | nil => simp only [tick] at ht; cases ht; exact old
+    | nil => simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht; exact old
     | cons k0 ks =>
-      simp only [tick, rollbackChain_eq] at ht; cases ht
+      simp only [tick, rollbackChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
       intro k v hv e he
       simp only [Sys.setPc, Function.update_apply] at hv
       split_ifs at hv with hk
@@ -190,7 +190,7 @@ theorem tick_tsLt {s t : Sys} {x : U64} (hi : Inv s) (g : GInv s)
         · cases he
       · exact old k v hv e he
   | delDecide k0 i vis =>
-    simp only [tick] at ht
+    simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     rcases hv0 : (s.chain k0)[i]? with _ | u <;> simp only [hv0] at ht
     · cases ht
     repeat' split at ht
@@ -205,7 +205,7 @@ theorem tick_tsLt {s t : Sys} {x : U64} (hi : Inv s) (g : GInv s)
            · exact old _ v h e he
            · cases he
          · exact old k v hv e he)
-  | terminate => simp only [tick] at ht; cases ht; exact old
+  | terminate => simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht; exact old
   | _ =>
     rw [(tick_same ht (by simp) (by simp) (by simp) (by simp)).2.1]
     exact old
@@ -392,7 +392,7 @@ theorem EInv.ofTick {s t : Sys} {x : U64} (g : EInv s) (h : tick s x (s.pc x) = 
         rw [hex, if_neg (by rw [h1]; exact hyx)]
         exact ⟨h1, h2⟩
     | cons k ks =>
-      simp only [tick] at h
+      simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
       repeat' split at h
       all_goals (try cases h)
       exact g.upd rfl (Or.inl rfl) (by simp [ES])
@@ -407,9 +407,9 @@ theorem EInv.ofTick {s t : Sys} {x : U64} (g : EInv s) (h : tick s x (s.pc x) = 
       by_cases hyx : y = x
       · subst hyx; exact g y (by rw [hq]; trivial)
       · simp only [Sys.setPc, Function.update_of_ne hyx] at hy; exact g y hy
-    | cons => simp [tick] at h
+    | cons => simp [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
   | _ =>
-    simp only [tick] at h
+    simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
     repeat' split at h
     all_goals (try cases h)
     all_goals (try (first | contradiction | (injections; done)))

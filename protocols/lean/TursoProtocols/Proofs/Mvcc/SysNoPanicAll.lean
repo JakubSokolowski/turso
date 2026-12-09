@@ -62,7 +62,7 @@ theorem NoPanicked.visibleNote {s s' : Sys} {x : U64} {p : Pc} {e : Ev} (hs : No
 `panicked`. -/
 theorem tick_noPanicked {s t : Sys} {x : U64} {p : Pc} (hs : NoPanicked s)
     (h : tick s x p = .go t) : NoPanicked t := by
-  cases p <;> simp only [tick] at h
+  cases p <;> simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
   all_goals (repeat' split at h)
   all_goals cases h
   all_goals first
@@ -80,24 +80,24 @@ theorem tick_ne_panic {ids : List U64} {s : Sys} {x : U64} (hr : Reach ids s) :
   intro ht
   rcases tick_panic_core hr ht with ⟨k, i, hq | hq | hq | hq⟩ | ⟨k, i, hn, ⟨vis, hq⟩ | ⟨ks, hq⟩ | ⟨ks, hq⟩⟩
   · rcases i with _ | i
-    · rw [hq] at ht; simp [tick] at ht
+    · rw [hq] at ht; simp [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     obtain ⟨v, hv⟩ := scan_read_some hr hq
     have hb := read_begin_no_panic hr hq hv
-    rw [hq] at ht; simp only [tick, hv] at ht
+    rw [hq] at ht; simp only [tick, hv, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     rcases hvis : beginVisible s x v with ⟨s', _ | _⟩ | _ | _ <;> simp_all
   · obtain ⟨v, hv⟩ := scan_readEnd_some hr hq
     have hb := read_end_no_panic hr hq hv
-    rw [hq] at ht; simp only [tick, hv] at ht
+    rw [hq] at ht; simp only [tick, hv, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     rcases hvis : endVisible s x v with ⟨s', _ | _⟩ | _ | _ <;> simp_all
   · rcases i with _ | i
-    · rw [hq] at ht; simp [tick] at ht
+    · rw [hq] at ht; simp [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     obtain ⟨v, hv⟩ := scan_delBegin_some hr hq
     have hb := del_begin_no_panic hr hq hv
-    rw [hq] at ht; simp only [tick, hv] at ht
+    rw [hq] at ht; simp only [tick, hv, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     rcases hvis : beginVisible s x v with ⟨s', _ | _⟩ | _ | _ <;> simp_all
   · obtain ⟨v, hv⟩ := scan_delEnd_some hr hq
     have hb := del_end_no_panic hr hq hv
-    rw [hq] at ht; simp only [tick, hv] at ht
+    rw [hq] at ht; simp only [tick, hv, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     rcases hvis : endVisible s x v with ⟨s', _⟩ | _ | _ <;> simp_all
   · obtain ⟨v, hv⟩ := scan_delDecide_some hr hq; rw [hn] at hv; cases hv
   · obtain ⟨v, hv⟩ := scan_chk_some hr hq; rw [hn] at hv; cases hv
@@ -597,7 +597,7 @@ theorem XInv.ofTick {ids : List U64} {s t : Sys} {x : U64} (g : XInv ids s) (I :
         (by rw [hlc]; exact hge.1) (by rw [hep]) (fun y _ => by rw [hxe.tx]; rfl)
         (Or.inl (by rw [hxe.tx]; rfl))
     | cons k ks =>
-      simp only [tick] at h
+      simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
       repeat' split at h
       all_goals (try cases h)
       exact g.upd rfl (Or.inl (by rw [hq]; simp)) (Or.inl (by rw [hq]; simp [ES])) (by xnp)
@@ -607,27 +607,27 @@ theorem XInv.ofTick {ids : List U64} {s t : Sys} {x : U64} (g : XInv ids s) (I :
     | nil =>
       rw [tick_exclScanNil (t := t) hq (by rw [hq]; exact h)]
       exact g.scanEnd hq
-    | cons => simp [tick] at h
+    | cons => simp [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
   | exclBusy =>
     obtain ⟨-, rfl⟩ := tick_exclBusy hq (by rw [hq]; exact h)
     exact g.upd (p := .idle) rfl (Or.inl (by rw [hq]; simp)) (Or.inr rfl) (by simp [ES])
       (by xlcp) (Or.inr rfl) le_rfl rfl (fun _ _ => rfl) (Or.inl rfl)
   | terminate =>
-    simp only [tick] at h; cases h
+    simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h; cases h
     exact g.upd rfl (Or.inl (by rw [hq]; simp)) (Or.inl (by rw [hq]; simp [ES])) (by simp [ES])
       (fun _ => Or.inl (by simp [Sys.setPc, Sys.modTx])) (Or.inl rfl) le_rfl rfl
       (fun y hy => by simp [Sys.setPc, Sys.modTx, Function.update_of_ne hy])
       (Or.inr (Or.inl ⟨by simp [Sys.setPc, Sys.modTx],
         Or.inr (Or.inr (by simp [Sys.setPc, Sys.modTx]))⟩))
   | finishing =>
-    simp only [tick] at h; cases h
+    simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h; cases h
     exact g.upd (p := .gone) rfl (Or.inl (by rw [hq]; simp)) (Or.inl (by rw [hq]; simp [ES]))
       (by simp [ES]) (fun _ => g.lcP x (Or.inl hq)) (Or.inl rfl) le_rfl rfl (fun _ _ => rfl)
       (Or.inl rfl)
   | _ =>
     have hpc := I.pcst x
     rw [hq] at hpc
-    simp only [tick] at h
+    simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
     repeat' split at h
     all_goals (try cases h)
     all_goals (try (first | contradiction | (injections; done)))

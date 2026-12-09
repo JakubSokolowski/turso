@@ -6108,7 +6108,11 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
             // A transaction cannot delete a version that it cannot see.
             // B-tree deletion markers are not visible versions, but their
             // end fields can still indicate a write-write conflict.
-            let visible = rv.is_visible_to(tx, &self.txs, &self.finalized_tx_states);
+            let visible =
+                match rv.walk_step(vers::Walk::Delete, tx, &self.txs, &self.finalized_tx_states) {
+                    vers::WalkStep::Decide(visible) => visible,
+                    step => unreachable!("the delete walk cannot give {step:?}"),
+                };
             let begin_unset = rv.begin().is_none();
             let conflict = vers::delete_checks_conflict(visible, begin_unset)
                 && is_write_write_conflict(&self.txs, &self.finalized_tx_states, tx, rv);
@@ -6198,7 +6202,7 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                     if let Some(rv) = row_versions
                         .iter()
                         .rev()
-                        .find(|rv| rv.is_visible_to(tx, &self.txs, &self.finalized_tx_states))
+                        .find(|rv| rv.read_finds(tx, &self.txs, &self.finalized_tx_states))
                     {
                         return Ok(Some(rv.row(id)));
                     }
@@ -6233,7 +6237,7 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
         versions
             .iter()
             .rev()
-            .find(|rv| rv.is_visible_to(tx, &self.txs, &self.finalized_tx_states))
+            .find(|rv| rv.read_finds(tx, &self.txs, &self.finalized_tx_states))
             .map(|rv| rv.row(id))
     }
 
@@ -11413,6 +11417,37 @@ impl RowVersion {
         let new_end = vers::rewrite_field(tx_id, end_ts, end);
         if new_end != end {
             self.end = crate::mvcc::database::PackedTs::pack(shell_field(new_end));
+        }
+    }
+
+    /// The step of `walk` at this version, as the core of the walk decides it
+    /// from the visibility checks of the begin and end fields.
+    fn walk_step<A: ConcurrentAllocator>(
+        &self,
+        walk: vers::Walk,
+        tx: &Transaction<A>,
+        txs: &SkipMap<TxID, Transaction<A>, BasicComparator, A>,
+        finalized_tx_states: &SkipMap<TxID, TransactionState, BasicComparator, A>,
+    ) -> vers::WalkStep {
+        match vers::walk_begin(walk, is_begin_visible(txs, finalized_tx_states, tx, self)) {
+            vers::WalkStep::CheckEnd => {
+                vers::walk_end(walk, is_end_visible(txs, finalized_tx_states, tx, self))
+            }
+            step => step,
+        }
+    }
+
+    /// True when the read walk of `tx` gives this version.
+    fn read_finds<A: ConcurrentAllocator>(
+        &self,
+        tx: &Transaction<A>,
+        txs: &SkipMap<TxID, Transaction<A>, BasicComparator, A>,
+        finalized_tx_states: &SkipMap<TxID, TransactionState, BasicComparator, A>,
+    ) -> bool {
+        match self.walk_step(vers::Walk::Read, tx, txs, finalized_tx_states) {
+            vers::WalkStep::Found => true,
+            vers::WalkStep::Next => false,
+            step => unreachable!("the read walk cannot give {step:?}"),
         }
     }
 

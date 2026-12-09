@@ -607,11 +607,11 @@ theorem Inv.tickRead {s t : Sys} {x : U64} {k n : Nat} (h : Inv s) (hp : s.pc x 
   have hx : neutral (s.pc x) := by rw [hp]; simp [neutral]
   cases n with
   | zero =>
-    simp only [tick] at ht; cases ht
+    simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
     exact h.move (Move.noteSetPc _ _ _ _) hx (by simp [neutral]) trivial (by simp [writerAt])
       (by simp [readerAt]) trivial trivial
   | succ i =>
-    simp only [tick] at ht
+    simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     rcases hv : (s.chain k)[i]? with _ | v <;> simp only [hv] at ht
     · cases ht
     rcases hb : beginVisible s x v with ⟨⟨s', _ | _⟩⟩ | _ | _ <;> simp only [hb] at ht <;>
@@ -625,7 +625,7 @@ theorem Inv.tickReadEnd {s t : Sys} {x : U64} {k i : Nat} (h : Inv s) (hp : s.pc
     (ht : tick s x (.readEnd k i) = .go t) : Inv t := by
   have hst : PcSt (.readEnd k i) (s.tx x).state := hp ▸ h.pcst x
   have hx : neutral (s.pc x) := by rw [hp]; simp [neutral]
-  simp only [tick] at ht
+  simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
   rcases hv : (s.chain k)[i]? with _ | v <;> simp only [hv] at ht
   · cases ht
   rcases hb : endVisible s x v with ⟨⟨s', _ | _⟩⟩ | _ | _ <;> simp only [hb] at ht <;>
@@ -641,11 +641,11 @@ theorem Inv.tickDelBegin {s t : Sys} {x : U64} {k n : Nat} (h : Inv s)
   have hx : neutral (s.pc x) := by rw [hp]; simp [neutral]
   cases n with
   | zero =>
-    simp only [tick] at ht; cases ht
+    simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
     exact h.move (Move.setPc' _ _ _) hx (by simp [neutral]) trivial (by simp [writerAt])
       (by simp [readerAt]) trivial trivial
   | succ i =>
-    simp only [tick] at ht
+    simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     rcases hv : (s.chain k)[i]? with _ | v <;> simp only [hv] at ht
     · cases ht
     rcases hb : beginVisible s x v with ⟨⟨s', _ | _⟩⟩ | _ | _ <;> simp only [hb] at ht <;>
@@ -665,7 +665,7 @@ theorem Inv.tickDelEnd {s t : Sys} {x : U64} {k i : Nat} (h : Inv s) (hp : s.pc 
   have hx : neutral (s.pc x) := by rw [hp]; simp [neutral]
   have hd : DsAt s x (.delEnd k i) := hp ▸ h.ds x
   obtain ⟨v0, hv0, hbv⟩ := hd
-  simp only [tick] at ht
+  simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
   rcases hv : (s.chain k)[i]? with _ | v <;> simp only [hv] at ht
   · cases ht
   rw [hv0, Option.some_inj] at hv; subst hv
@@ -720,7 +720,7 @@ theorem Inv.tickPrepared {s t : Sys} {x : U64} (h : Inv s) (hp : s.pc x = .prepa
     (hl : lockOk s x .prepared) (ht : tick s x .prepared = .go t) : Inv t := by
   have hst : PcSt .prepared (s.tx x).state := hp ▸ h.pcst x
   have hx : neutral (s.pc x) := by rw [hp]; simp [neutral]
-  simp only [tick] at ht; cases ht
+  simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
   refine h.move (Move.setPc' _ _ _) hx (by cases (s.tx x).ws <;> simp [chkFrom, neutral])
     (by cases (s.tx x).ws <;> exact hst) (fun k h' => by rw [writerAt_chkFrom] at h'; cases h') ?_
     (dsAt_chkFrom _ _ _ _) (okc_chkFrom (s := s.setPc x _) (fun _ h => h) (fun _ h1 h2 => absurd h1 h2))
@@ -740,10 +740,10 @@ theorem Inv.tickChk {s t : Sys} {x : U64} {ks : List Nat} {n : Nat} (h : Inv s)
   have hx : neutral (s.pc x) := by rw [hp]; simp [neutral]
   have hok : OkcAt s x (.chk ks n) := hp ▸ h.okc x
   rcases ks with _ | ⟨k, ks⟩
-  · cases n <;> simp [tick] at ht
+  · cases n <;> simp [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
   cases n with
   | zero =>
-    simp only [tick] at ht; cases ht
+    simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht
     have hm := Move.setPc' s x (chkFrom s ks)
     have hall : ∀ v ∈ s.chain k, OK s x v := fun v hv => by
       obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 hv
@@ -758,7 +758,7 @@ theorem Inv.tickChk {s t : Sys} {x : U64} {ks : List Nat} {n : Nat} (h : Inv s)
     · rw [readerAt_chkFrom_nil] at h'; cases h'
     · rw [← readerAt_chkFrom h']; exact hl
   | succ i =>
-    simp only [tick] at ht
+    simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
     rcases hv : (s.chain k)[i]? with _ | v <;> simp only [hv] at ht
     · cases ht
     have hvm := mem_of_get hv
@@ -811,8 +811,8 @@ theorem Inv.tickChkBegin {s t : Sys} {x : U64} {ks : List Nat} {i : Nat} (h : In
   have hx : neutral (s.pc x) := by rw [hp]; simp [neutral]
   have hok : OkcAt s x (.chkBegin ks i) := hp ▸ h.okc x
   rcases ks with _ | ⟨k, ks⟩
-  · simp [tick] at ht
-  simp only [tick] at ht
+  · simp [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
+  simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
   rcases hv : (s.chain k)[i]? with _ | v <;> simp only [hv] at ht
   · cases ht
   have hvm := mem_of_get hv
@@ -2174,7 +2174,7 @@ theorem Inv.tickDelDecide {s t : Sys} {x : U64} {k i : Nat} {vis : Bool} (h : In
     Inv t := by
   have hst : (s.tx x).state = .Active := by have := h.pcst x; rw [hp] at this; exact this
   have hx : neutral (s.pc x) := by rw [hp]; simp [neutral]
-  simp only [tick] at ht
+  simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
   rcases hv : (s.chain k)[i]? with _ | v <;> simp only [hv] at ht
   · cases ht
   split at ht
@@ -2882,7 +2882,7 @@ theorem Inv.gcChain {s : Sys} {l : U64} {k : Nat} {kept gone : List Ver} {dr : N
 theorem tick_panic_neutral {s : Sys} {x : U64} (h : tick s x (s.pc x) = .panic) :
     neutral (s.pc x) := by
   generalize s.pc x = p at h
-  refine ⟨?_, ?_, ?_, ?_⟩ <;> rintro rfl <;> simp [tick] at h
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> rintro rfl <;> simp [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at h
 
 theorem Inv.panic {s : Sys} {x : U64} (h : Inv s) (hx : neutral (s.pc x)) :
     Inv (s.setPc x .panicked) :=
@@ -2959,16 +2959,16 @@ theorem Inv.step {ids : List U64} {s s' : Sys} (h : Inv s) (hs : Step ids s s') 
       | cons k0 ks =>
         have hst := h.pcst x; rw [hq] at hst
         obtain ⟨e, he⟩ := hst
-        simp only [tick, he, rewriteChain_eq] at ht
+        simp only [tick, he, rewriteChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
         cases ht; exact h.rewrite hq he hlk htu
     | rbChain ks =>
       cases ks with
-      | nil => simp only [tick] at ht; cases ht; exact h.rbNil hq htu
+      | nil => simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht; exact h.rbNil hq htu
       | cons k0 ks =>
-        simp only [tick, rollbackChain_eq] at ht
+        simp only [tick, rollbackChain_eq, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
         cases ht; exact h.rbChain hq hlk htu
-    | terminate => simp only [tick] at ht; cases ht; exact h.terminate hq htu
-    | finishing => simp only [tick] at ht; cases ht; exact h.finishing hq htu
+    | terminate => simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht; exact h.terminate hq htu
+    | finishing => simp only [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht; cases ht; exact h.finishing hq htu
     | exclBusy =>
       obtain ⟨-, rfl⟩ := tick_exclBusy hq (by rw [hq]; exact ht)
       have h1 : Inv { s with excl := mvcc_exclusive.NO_EXCLUSIVE_TX } := h.xeq rfl
@@ -2981,8 +2981,8 @@ theorem Inv.step {ids : List U64} {s s' : Sys} (h : Inv s) (hs : Step ids s s') 
         exact h.move (Move.setPc' _ x _) (by simp [hq, neutral]) (by split <;> simp [neutral])
           (by split <;> simp [PcSt]) (by split <;> simp [writerAt]) (by split <;> simp [readerAt])
           (by split <;> trivial) (by split <;> trivial) (fun _ _ => by split <;> trivial)
-      | cons => simp [tick] at ht
-    | _ => simp [tick] at ht
+      | cons => simp [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
+    | _ => simp [tick, walkTo, mvcc_versions.walk_begin, mvcc_versions.walk_end, Result.match.ok, ite_true, ite_false, Bool.false_eq_true] at ht
   | tickPanic x _ ht => exact h.panic (tick_panic_neutral ht)
   | gcStart => exact { h with tu := htu }
   | gcChain _ l _ k _ _ kept gone _ hlf _ hg =>

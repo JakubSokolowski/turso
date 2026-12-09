@@ -27,9 +27,9 @@ shell, and each failure of a core function, is a step to `Pc.panicked`.
   free choices of the step.
 - The read-only commit fast path (core/mvcc/database/mod.rs:3624-3636) and the
   abandoned commit paths (core/mvcc/database/mod.rs:2285-2307,
-  core/mvcc/database/mod.rs:7520-7549). Each commit drains its dependents.
+  core/mvcc/database/mod.rs:7524-7553). Each commit drains its dependents.
 - The assertion of `remove_tx` that a committed writer is in the finalized
-  cache before it leaves the map (core/mvcc/database/mod.rs:7055-7073). The
+  cache before it leaves the map (core/mvcc/database/mod.rs:7059-7077). The
   model does not hold the write set.
 - The entry reference of `remove_tx` that `LookupTx` takes: the model reads the
   map at each effect instead. Only `remove_tx` of `x` removes `x` from the map.
@@ -54,7 +54,7 @@ def Cell.empty : Cell := ⟨.Active, false, 0#u64, [], false⟩
 (the first loop), or after the take (the second loop). In `walk t pos held`,
 `t` is the list of dependents that the drain took, `pos` is the position of the
 walk over `t`, and `held` is true while the drain holds the guard of the set. -/
-@[rust "core/mvcc/database/mod.rs:7615-7644"]
+@[rust "core/mvcc/database/mod.rs:7619-7648"]
 inductive DrainMem where
   | start
   | locked
@@ -108,7 +108,7 @@ inductive Ev where
 `proceeded` and `log` are ghost history: `regs b a` when `b` registered on `a`
 or saw that `a` aborted, `everAborted a` when `a` stored `Aborted`, and
 `proceeded b a` when the wait of `b` gave `Proceed` while `regs b a`. -/
-@[rust "core/mvcc/database/mod.rs:7098-7114"]
+@[rust "core/mvcc/database/mod.rs:7102-7118"]
 structure Sys where
   cell : U64 → Cell
   live : U64 → Bool
@@ -141,25 +141,25 @@ leaf beginTx (rust := "core/mvcc/database/mod.rs:1306-1375") (s : Sys) (x : U64)
 
 /-- Prepare stores `Preparing ts`. -/
 leaf storeState (rust := "core/mvcc/database/mod.rs:3520" "core/mvcc/database/mod.rs:3975-3978"
-    "core/mvcc/database/mod.rs:7469") (s : Sys) (x : U64) (st : TxState) : Sys :=
+    "core/mvcc/database/mod.rs:7473") (s : Sys) (x : U64) (st : TxState) : Sys :=
   s.modCell x fun c => { c with state := st }
 
 /-- The value that the wait loads. -/
-leaf waitInput (rust := "core/mvcc/database/mod.rs:11464-11469")
+leaf waitInput (rust := "core/mvcc/database/mod.rs:11499-11504")
     (s : Sys) (x : U64) : mvcc_txn.WaitEffect → mvcc_txn.WaitInput
   | .LoadAbortNow => .AbortNow (s.cell x).abort_now
   | .LoadCounter => .Counter (s.cell x).counter
 
 /-- The state that `register_commit_dependency` gives to the core: the state of
 `a` when the lookup found `a`. -/
-leaf depState (rust := "core/mvcc/database/mod.rs:11483-11488")
+leaf depState (rust := "core/mvcc/database/mod.rs:11518-11523")
     (s : Sys) (a : U64) (found : Bool) : Option TxState :=
   if found then some (s.cell a).state else none
 
 /-- The action of `register_commit_dependency`, under the lock of the set of
 `a`. `Register` inserts `x` and adds 1 to the counter of `x` only when `x` is
 new in the set. `Register` without the entry of `a` and `Impossible` panic. -/
-leaf applyDep (rust := "core/mvcc/database/mod.rs:11490-11526")
+leaf applyDep (rust := "core/mvcc/database/mod.rs:11525-11561")
     (s : Sys) (x a : U64) (found : Bool) : mvcc_txn.DepAction → Out Sys
   | .Resolved => .go s
   | .Register =>
@@ -175,9 +175,9 @@ leaf applyDep (rust := "core/mvcc/database/mod.rs:11490-11526")
 verdict with a dependency on `a` for a begin or end field, or the state of the
 deleter `a ≠ x` of a version is `Preparing ets` with `ets` before the snapshot
 of `x`. `bt` is the begin timestamp of `x`. -/
-leaf specDep (rust := "core/mvcc/database/mod.rs:11556-11586" "core/mvcc/database/mod.rs:11612-11642"
-    "core/mvcc/database/mod.rs:11414-11443" "core/mvcc/database/mod.rs:2539-2568"
-    "core/mvcc/database/mod.rs:11644-11649")
+leaf specDep (rust := "core/mvcc/database/mod.rs:11591-11621" "core/mvcc/database/mod.rs:11647-11677"
+    "core/mvcc/database/mod.rs:11418-11478" "core/mvcc/database/mod.rs:2539-2568"
+    "core/mvcc/database/mod.rs:11679-11684")
     (s : Sys) (x a : U64) : Prop :=
   ∃ bt : U64,
     (∃ f eu, mvcc_visibility.begin_visible ⟨x, bt⟩ (Mvcc.markOf s.table f) eu =
@@ -188,8 +188,8 @@ leaf specDep (rust := "core/mvcc/database/mod.rs:11556-11586" "core/mvcc/databas
 
 /-- The walk over the taken dependents: index 0 starts the walk again, and each
 effect takes the next dependent. -/
-leaf walk (rust := "core/mvcc/database/mod.rs:7644" "core/mvcc/database/mod.rs:7648-7651"
-    "core/mvcc/database/mod.rs:7668-7671")
+leaf walk (rust := "core/mvcc/database/mod.rs:7648" "core/mvcc/database/mod.rs:7652-7655"
+    "core/mvcc/database/mod.rs:7672-7675")
     (pos : Nat) (idx : Usize) : Nat :=
   if idx.val = 0 then 0 else pos
 
@@ -197,7 +197,7 @@ leaf walk (rust := "core/mvcc/database/mod.rs:7644" "core/mvcc/database/mod.rs:7
 core and the new local memory. `l` is the order in which the shell takes the
 set, `n` is its size and `ab` is the `aborted` field of the core. An effect in
 the wrong loop panics. -/
-leaf drainEffect (rust := "core/mvcc/database/mod.rs:7614-7682")
+leaf drainEffect (rust := "core/mvcc/database/mod.rs:7618-7686")
     (s : Sys) (x : U64) (ab : Bool) (m : DrainMem) (l : List U64) (n : Usize) :
     mvcc_txn.DrainEffect → Out (Sys × mvcc_txn.DrainInput × DrainMem)
   | .LockDepSet => match m with
@@ -242,7 +242,7 @@ leaf drainEffect (rust := "core/mvcc/database/mod.rs:7614-7682")
 /-- One effect of `remove_tx`. `b` is the flag that the shell reads from memory
 outside the model, and `n` is the size of the set. An effect that reads the
 entry of `x` panics when `x` is not in the map. -/
-leaf removeEffect (rust := "core/mvcc/database/mod.rs:7014-7095")
+leaf removeEffect (rust := "core/mvcc/database/mod.rs:7018-7099")
     (s : Sys) (x : U64) (b : Bool) (n : Usize) :
     mvcc_txn.RemoveEffect → Out (Sys × mvcc_txn.RemoveInput)
   | .RemoveSequenceAllocations => .go (s, .Ok)
@@ -293,8 +293,8 @@ def afterWait (s : Sys) (x : U64) (c : mvcc_txn.WaitCore) : mvcc_txn.WaitStep �
 /-- The next place after a drain step. At the end, the rollback stores
 `Terminated` and the commit removes the transaction. `Impossible`, and `Done`
 before the take, panic. -/
-@[rust "core/mvcc/database/mod.rs:7420" "core/mvcc/database/mod.rs:7606-7608"
-  "core/mvcc/database/mod.rs:7627-7635" "core/mvcc/database/mod.rs:7678-7679"]
+@[rust "core/mvcc/database/mod.rs:7424" "core/mvcc/database/mod.rs:7610-7612"
+  "core/mvcc/database/mod.rs:7631-7639" "core/mvcc/database/mod.rs:7682-7683"]
 def drainNext (c : mvcc_txn.DrainCore) (m : DrainMem) : mvcc_txn.DrainStep → Pc
   | .Emit e => .drain c m e
   | .Done => match m with
@@ -303,7 +303,7 @@ def drainNext (c : mvcc_txn.DrainCore) (m : DrainMem) : mvcc_txn.DrainStep → P
   | .Impossible _ => .panicked
 
 /-- The next place after a step of `remove_tx`. `Impossible` panics. -/
-@[rust "core/mvcc/database/mod.rs:7082-7092"]
+@[rust "core/mvcc/database/mod.rs:7086-7096"]
 def removeNext (c : mvcc_txn.RemoveCore) : mvcc_txn.RemoveStep → Pc
   | .Emit e => .remove c e
   | .Done => .gone
@@ -315,7 +315,7 @@ def removeNext (c : mvcc_txn.RemoveCore) : mvcc_txn.RemoveStep → Pc
 `= ok` premise is a call of a core function, and each `Fails` premise is a call
 that fails. -/
 @[rust "core/mvcc/database/mod.rs:3682" "core/mvcc/database/mod.rs:4001"
-  "core/mvcc/database/mod.rs:7219-7222" "core/mvcc/database/mod.rs:7401-7478"]
+  "core/mvcc/database/mod.rs:7223-7226" "core/mvcc/database/mod.rs:7405-7482"]
 inductive Step (ids : List U64) : Sys → Sys → Prop where
   /-- A transaction with an ID of `ids` begins. -/
   | begin (s : Sys) (x : U64) :

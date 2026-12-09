@@ -322,8 +322,26 @@ inductive mvcc_versions.BeginCheck where
 | Conflict : mvcc_versions.BeginCheck
 | Ok : mvcc_versions.BeginCheck
 
+/-- [turso_protocols::mvcc_versions::Walk]
+    Source: 'protocols/src/mvcc_versions.rs', lines 189:0-192:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_versions.Walk where
+| Read : mvcc_versions.Walk
+| Delete : mvcc_versions.Walk
+
+/-- [turso_protocols::mvcc_versions::WalkStep]
+    Source: 'protocols/src/mvcc_versions.rs', lines 196:0-206:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mvcc_versions.WalkStep where
+| CheckEnd : mvcc_versions.WalkStep
+| Found : mvcc_versions.WalkStep
+| Next : mvcc_versions.WalkStep
+| Decide : Bool → mvcc_versions.WalkStep
+
 /-- [turso_protocols::mvcc_versions::DeleteStep]
-    Source: 'protocols/src/mvcc_versions.rs', lines 187:0-195:1
+    Source: 'protocols/src/mvcc_versions.rs', lines 231:0-239:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_versions.DeleteStep where
@@ -332,7 +350,7 @@ inductive mvcc_versions.DeleteStep where
 | Next : mvcc_versions.DeleteStep
 
 /-- [turso_protocols::mvcc_versions::RollbackAction]
-    Source: 'protocols/src/mvcc_versions.rs', lines 220:0-228:1
+    Source: 'protocols/src/mvcc_versions.rs', lines 264:0-272:1
     Visibility: public -/
 structure mvcc_versions.RollbackAction where
   keep : Bool
@@ -340,7 +358,7 @@ structure mvcc_versions.RollbackAction where
   restores_rowid : Bool
 
 /-- [turso_protocols::mvcc_versions::InsertScan]
-    Source: 'protocols/src/mvcc_versions.rs', lines 264:0-271:1
+    Source: 'protocols/src/mvcc_versions.rs', lines 308:0-315:1
     Visibility: public -/
 @[discriminant isize]
 inductive mvcc_versions.InsertScan where

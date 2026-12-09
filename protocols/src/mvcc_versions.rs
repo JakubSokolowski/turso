@@ -182,6 +182,50 @@ pub fn check_begin(c: Committer, begin: Mark) -> BeginCheck {
     }
 }
 
+/// The scan that walks a version chain from the newest version to the oldest:
+/// the read of a row (core/mvcc/database/mod.rs:6202-6205, 6237-6240) or the
+/// delete of a row (core/mvcc/database/mod.rs:6107-6127).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Walk {
+    Read,
+    Delete,
+}
+
+/// What the shell does next with the current version of a walk.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WalkStep {
+    /// Check if the end field of the current version is visible.
+    CheckEnd,
+    /// The read gives the current version.
+    Found,
+    /// Go to the next older version.
+    Next,
+    /// Give the current version to `delete_step`. The value tells if the
+    /// version is visible.
+    Decide(bool),
+}
+
+/// The step of `walk` after the check of the begin field of the current
+/// version. A version with a begin field that is not visible is not visible, so
+/// the walk does not check its end field.
+pub fn walk_begin(walk: Walk, begin_visible: bool) -> WalkStep {
+    match (walk, begin_visible) {
+        (_, true) => WalkStep::CheckEnd,
+        (Walk::Read, false) => WalkStep::Next,
+        (Walk::Delete, false) => WalkStep::Decide(false),
+    }
+}
+
+/// The step of `walk` after the check of the end field of the current version.
+/// Only a version with a visible begin field gets this check.
+pub fn walk_end(walk: Walk, end_visible: bool) -> WalkStep {
+    match (walk, end_visible) {
+        (Walk::Read, true) => WalkStep::Found,
+        (Walk::Read, false) => WalkStep::Next,
+        (Walk::Delete, visible) => WalkStep::Decide(visible),
+    }
+}
+
 /// What the shell does with one version when a transaction deletes a row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeleteStep {
@@ -519,6 +563,18 @@ mod tests {
         assert_eq!(check_begin(C, Mark::Ts(5)), BeginCheck::Conflict);
         assert_eq!(check_begin(C, Mark::Ts(15)), BeginCheck::Conflict);
         assert_eq!(check_begin(C, Mark::Unset), BeginCheck::Ok);
+    }
+
+    #[test]
+    fn walk_steps() {
+        assert_eq!(walk_begin(Walk::Read, true), WalkStep::CheckEnd);
+        assert_eq!(walk_begin(Walk::Read, false), WalkStep::Next);
+        assert_eq!(walk_begin(Walk::Delete, true), WalkStep::CheckEnd);
+        assert_eq!(walk_begin(Walk::Delete, false), WalkStep::Decide(false));
+        assert_eq!(walk_end(Walk::Read, true), WalkStep::Found);
+        assert_eq!(walk_end(Walk::Read, false), WalkStep::Next);
+        assert_eq!(walk_end(Walk::Delete, true), WalkStep::Decide(true));
+        assert_eq!(walk_end(Walk::Delete, false), WalkStep::Decide(false));
     }
 
     #[test]

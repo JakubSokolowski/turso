@@ -66,9 +66,9 @@ pub fn register_dependency(dependent: u64, depended_on: u64, state: Option<TxSta
 /// An atomic load of the wait for commit dependencies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WaitEffect {
-    /// Load the abort flag of the transaction (Acquire).
+    /// Load the abort flag of the transaction (SeqCst).
     LoadAbortNow,
-    /// Load the dependency counter of the transaction (Acquire).
+    /// Load the dependency counter of the transaction (SeqCst).
     LoadCounter,
 }
 
@@ -150,8 +150,8 @@ impl WaitCore {
                     } else {
                         // Check abort_now AFTER counter reaches 0. Memory
                         // ordering: rollback_tx does abort_now.store(true,
-                        // Release) BEFORE counter.fetch_sub(1, AcqRel). Our
-                        // Acquire load of counter==0 synchronizes-with that
+                        // SeqCst) BEFORE counter.fetch_sub(1, SeqCst). Our
+                        // SeqCst load of counter==0 synchronizes-with that
                         // fetch_sub, making the abort_now store visible.
                         // Checking in the opposite order (abort_now first) has
                         // a TOCTOU race: an aborting dep can set abort_now and
@@ -196,7 +196,7 @@ pub enum DrainEffect {
     LockDepSet,
     /// Take all dependents out of the locked set. The result is their number.
     TakeDependents,
-    /// Set the abort flag of the dependent at `index` (Release).
+    /// Set the abort flag of the dependent at `index` (SeqCst).
     SetAbortNow { index: usize },
     /// Store the state Aborted of the transaction.
     StoreAborted,
@@ -204,7 +204,7 @@ pub enum DrainEffect {
     UnlockDepSet,
     /// Release the pager commit lock if the transaction holds it.
     ReleaseCommitLock,
-    /// Decrement the dependency counter of the dependent at `index` (AcqRel).
+    /// Decrement the dependency counter of the dependent at `index` (SeqCst).
     DecrementCounter { index: usize },
 }
 

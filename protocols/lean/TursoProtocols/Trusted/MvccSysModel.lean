@@ -58,13 +58,15 @@ shell, and each failure of a core function, is a step to `Pc.panicked`.
   repository checks the weak orderings of the Rust atomics. The clock is a
   mutex (core/mvcc/clock.rs:101), so the model applies to it. A manual audit
   of each atomic in core/mvcc (37 atomics) found three that the model uses and
-  that neither SeqCst nor a lock orders: the transaction state
+  that had weaker orderings: the transaction state
   (core/mvcc/database/mod.rs:1736), `commit_dep_counter` (mod.rs:1320) and
-  `abort_now` (mod.rs:1360). The audit found no reordering of them that gives
-  a result that no sequentially consistent run gives, but it did not prove
-  this. Prepare stores `Preparing` in the clock lock (mod.rs:3492), and each
-  begin timestamp comes from the clock lock too. The audit did not check the
-  orderings in the crossbeam skip maps. Other tools cover parts of this gap:
+  `abort_now` (mod.rs:1360). Now each access of these three uses SeqCst, so
+  the model applies to them. The transaction state loads and stores only in
+  `AtomicTransactionState` (mod.rs:1749, 1775, 1779). The counter changes at
+  mod.rs:7667 and 11484, and loads at mod.rs:7772 and 11450. The abort flag
+  stores at mod.rs:7647 and 11497, and loads at mod.rs:1407, 7773, 10976,
+  11447 and core/mvcc/cursor.rs:775. The audit did not check the orderings
+  in the crossbeam skip maps. Other tools cover parts of this gap:
   - Shuttle (testing/stress/tests/shuttle_mvcc.rs,
     core/mvcc/database/tests.rs:4549) explores the thread interleavings of the
     real code, but it runs each atomic operation as sequentially consistent.

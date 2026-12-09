@@ -1417,7 +1417,7 @@ fn test_snapshot_isolation_tx_visible1() {
     assert!(rv_visible(Some(TxTimestampOrID::TxID(8)), None));
     // Verify dependency was registered via register-and-report protocol
     assert_eq!(
-        current_tx.commit_dep_counter.load(Ordering::Acquire),
+        current_tx.commit_dep_counter.load(Ordering::SeqCst),
         1,
         "speculative read should register a commit dependency"
     );
@@ -1795,11 +1795,11 @@ fn test_commit_dependency_speculative_read() {
         materialized_at: crate::mvcc::database::WalPos::ORIGIN,
     };
 
-    assert_eq!(reader.commit_dep_counter.load(Ordering::Acquire), 0);
+    assert_eq!(reader.commit_dep_counter.load(Ordering::SeqCst), 0);
 
     // Speculative read: begin_ts(10) >= end_ts(5) → visible, dependency registered
     assert!(rv.is_visible_to(&reader, &txs, &finalized_tx_states));
-    assert_eq!(reader.commit_dep_counter.load(Ordering::Acquire), 1);
+    assert_eq!(reader.commit_dep_counter.load(Ordering::SeqCst), 1);
 
     // Verify tx 1's CommitDepSet contains reader's tx_id
     let dep_set = txs.get(&1).unwrap();
@@ -1830,8 +1830,8 @@ fn test_commit_dependency_cascade_abort() {
 
     // Speculative read registers dependency
     assert!(rv.is_visible_to(&reader, &txs, &finalized_tx_states));
-    assert_eq!(reader.commit_dep_counter.load(Ordering::Acquire), 1);
-    assert!(!reader.shared.abort_now.load(Ordering::Acquire));
+    assert_eq!(reader.commit_dep_counter.load(Ordering::SeqCst), 1);
+    assert!(!reader.shared.abort_now.load(Ordering::SeqCst));
 
     // Simulate tx 1 aborting and cascading to dependents
     let tx1 = txs.get(&1).unwrap();
@@ -1844,15 +1844,15 @@ fn test_commit_dependency_cascade_abort() {
     for dep_tx_id in tx1.commit_dep_set.lock().drain() {
         if let Some(dep_tx_entry) = txs.get(&dep_tx_id) {
             let dep_tx = dep_tx_entry.value();
-            dep_tx.shared.abort_now.store(true, Ordering::Release);
-            dep_tx.commit_dep_counter.fetch_sub(1, Ordering::AcqRel);
+            dep_tx.shared.abort_now.store(true, Ordering::SeqCst);
+            dep_tx.commit_dep_counter.fetch_sub(1, Ordering::SeqCst);
         }
     }
 
     let reader = txs.get(&2).unwrap();
     let reader = reader.value();
-    assert!(reader.shared.abort_now.load(Ordering::Acquire));
-    assert_eq!(reader.commit_dep_counter.load(Ordering::Acquire), 0);
+    assert!(reader.shared.abort_now.load(Ordering::SeqCst));
+    assert_eq!(reader.commit_dep_counter.load(Ordering::SeqCst), 0);
 }
 
 /// Test that registering a dependency on an already-committed tx is a no-op.
@@ -1865,8 +1865,8 @@ fn test_commit_dependency_already_committed() {
 
     register_commit_dependency(&txs, &reader, 1);
 
-    assert_eq!(reader.commit_dep_counter.load(Ordering::Acquire), 0);
-    assert!(!reader.shared.abort_now.load(Ordering::Acquire));
+    assert_eq!(reader.commit_dep_counter.load(Ordering::SeqCst), 0);
+    assert!(!reader.shared.abort_now.load(Ordering::SeqCst));
 }
 
 /// Test that registering a dependency on an already-aborted tx sets AbortNow.
@@ -1879,8 +1879,8 @@ fn test_commit_dependency_already_aborted() {
 
     register_commit_dependency(&txs, &reader, 1);
 
-    assert_eq!(reader.commit_dep_counter.load(Ordering::Acquire), 0);
-    assert!(reader.shared.abort_now.load(Ordering::Acquire));
+    assert_eq!(reader.commit_dep_counter.load(Ordering::SeqCst), 0);
+    assert!(reader.shared.abort_now.load(Ordering::SeqCst));
 }
 
 /// Test speculative ignore in is_end_visible registers dependency.
@@ -1909,7 +1909,7 @@ fn test_commit_dependency_speculative_ignore() {
     // Combined: true && false = false (row not visible because it was deleted)
     assert!(!rv.is_visible_to(&reader, &txs, &finalized_tx_states));
     assert_eq!(
-        reader.commit_dep_counter.load(Ordering::Acquire),
+        reader.commit_dep_counter.load(Ordering::SeqCst),
         1,
         "speculative ignore should register a commit dependency"
     );
@@ -2026,7 +2026,7 @@ fn test_index_shadow_scan_no_spurious_dep_on_stepped_over_key() {
 
     let reader = store.txs.get(&reader_id).unwrap();
     assert_eq!(
-        reader.value().commit_dep_counter.load(Ordering::Acquire),
+        reader.value().commit_dep_counter.load(Ordering::SeqCst),
         0,
         "scan registered a spurious commit dependency for a key it only stepped over"
     );
@@ -2061,7 +2061,7 @@ fn test_commit_dependency_multiple_reads_dedup() {
     assert!(make_rv(2).is_visible_to(&reader, &txs, &finalized_tx_states));
     assert!(make_rv(3).is_visible_to(&reader, &txs, &finalized_tx_states));
 
-    assert_eq!(reader.commit_dep_counter.load(Ordering::Acquire), 1);
+    assert_eq!(reader.commit_dep_counter.load(Ordering::SeqCst), 1);
 
     // tx 1's CommitDepSet has 1 entry for reader (deduplicated)
     let dep_set = txs.get(&1).unwrap();
@@ -2425,12 +2425,12 @@ fn test_commit_dependency_counter_no_underflow() {
 
     // Register dependency: counter should go 0 → 1
     register_commit_dependency(&txs, &reader, 1);
-    assert_eq!(reader.commit_dep_counter.load(Ordering::Acquire), 1);
+    assert_eq!(reader.commit_dep_counter.load(Ordering::SeqCst), 1);
 
     // Simulate drain (as in CommitEnd): fetch_sub should go 1 → 0, not wrap
-    reader.commit_dep_counter.fetch_sub(1, Ordering::AcqRel);
+    reader.commit_dep_counter.fetch_sub(1, Ordering::SeqCst);
     assert_eq!(
-        reader.commit_dep_counter.load(Ordering::Acquire),
+        reader.commit_dep_counter.load(Ordering::SeqCst),
         0,
         "counter should be exactly 0, not u64::MAX (underflow)"
     );
@@ -2449,11 +2449,11 @@ fn test_commit_dependency_terminated_tx_sets_abort() {
 
     // Terminated means the tx aborted — must set abort_now
     assert!(
-        reader.shared.abort_now.load(Ordering::Acquire),
+        reader.shared.abort_now.load(Ordering::SeqCst),
         "dependency on Terminated tx should set abort_now"
     );
     assert_eq!(
-        reader.commit_dep_counter.load(Ordering::Acquire),
+        reader.commit_dep_counter.load(Ordering::SeqCst),
         0,
         "no counter increment for aborted/terminated dependency"
     );
@@ -2471,10 +2471,10 @@ fn test_commit_dependency_missing_tx_assumes_committed() {
     register_commit_dependency(&txs, &reader, 99);
 
     assert!(
-        !reader.shared.abort_now.load(Ordering::Acquire),
+        !reader.shared.abort_now.load(Ordering::SeqCst),
         "missing tx (committed+removed) should not set abort_now"
     );
-    assert_eq!(reader.commit_dep_counter.load(Ordering::Acquire), 0);
+    assert_eq!(reader.commit_dep_counter.load(Ordering::SeqCst), 0);
 }
 
 /// `MvccCursor::insert` reads the row and then calls `update_to_table_or_index`
@@ -2830,7 +2830,7 @@ fn commit_dep_finish_writer_commit(mvcc_store: &Arc<crate::MvStore>, writer_tx_i
             dep_tx_entry
                 .value()
                 .commit_dep_counter
-                .fetch_sub(1, Ordering::AcqRel);
+                .fetch_sub(1, Ordering::SeqCst);
         }
     }
 }

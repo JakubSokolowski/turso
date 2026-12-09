@@ -1404,7 +1404,7 @@ impl<A: RowVersionAllocator> Transaction<A> {
     /// write, because the write set does not check for duplicates. See [`WriteSet`]
     /// for the duplicate that a transaction that must abort can add.
     #[spec(
-        requires: self.shared.abort_now.load(Ordering::Acquire)
+        requires: self.shared.abort_now.load(Ordering::SeqCst)
             || self.write_set.lock().spec_lacks_chain(&row_versions),
     )]
     fn add_to_write_set(&self, id: RowID, row_versions: RowVersions<A>) {
@@ -1746,7 +1746,7 @@ impl From<TransactionState> for AtomicTransactionState {
 
 impl From<AtomicTransactionState> for TransactionState {
     fn from(state: AtomicTransactionState) -> Self {
-        let encoded = state.state.load(Ordering::Acquire);
+        let encoded = state.state.load(Ordering::SeqCst);
         TransactionState::decode(encoded)
     }
 }
@@ -1772,11 +1772,11 @@ impl std::fmt::Display for TransactionState {
 impl AtomicTransactionState {
     #[spec(requires: transaction_state_transition_is_legal(self.load(), state))]
     fn store(&self, state: TransactionState) {
-        self.state.store(state.encode(), Ordering::Release);
+        self.state.store(state.encode(), Ordering::SeqCst);
     }
 
     fn load(&self) -> TransactionState {
-        TransactionState::decode(self.state.load(Ordering::Acquire))
+        TransactionState::decode(self.state.load(Ordering::SeqCst))
     }
 }
 
@@ -7676,7 +7676,7 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                     let dep_tx_id = walk.next().expect("the index is below the set size");
                     if let Some(dep_tx_entry) = self.txs.get(dep_tx_id) {
                         let dep_tx = dep_tx_entry.value();
-                        dep_tx.shared.abort_now.store(true, Ordering::Release);
+                        dep_tx.shared.abort_now.store(true, Ordering::SeqCst);
                     }
                 }
                 txn::DrainStep::Emit(txn::DrainEffect::StoreAborted) => {
@@ -7696,7 +7696,7 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
                     let dep_tx_id = walk.next().expect("the index is below the set size");
                     if let Some(dep_tx_entry) = self.txs.get(dep_tx_id) {
                         let dep_tx = dep_tx_entry.value();
-                        dep_tx.commit_dep_counter.fetch_sub(1, Ordering::AcqRel);
+                        dep_tx.commit_dep_counter.fetch_sub(1, Ordering::SeqCst);
                     }
                 }
                 txn::DrainStep::Done => return,
@@ -7801,8 +7801,8 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
         Some(TxSnapshot {
             state: tx.state.load(),
             begin_ts: tx.begin_ts,
-            commit_dep_count: tx.commit_dep_counter.load(Ordering::Acquire),
-            abort_now: tx.shared.abort_now.load(Ordering::Acquire),
+            commit_dep_count: tx.commit_dep_counter.load(Ordering::SeqCst),
+            abort_now: tx.shared.abort_now.load(Ordering::SeqCst),
             log_appended: tx.log_appended.load(Ordering::Acquire),
         })
     }
@@ -11017,7 +11017,7 @@ impl<Clock: LogicalClock, A: ConcurrentAllocator> MvStore<Clock, A> {
 
     pub fn tx_should_abort(&self, tx_id: u64) -> bool {
         if let Some(tx) = self.txs.get(&tx_id) {
-            tx.value().shared.abort_now.load(Ordering::Acquire)
+            tx.value().shared.abort_now.load(Ordering::SeqCst)
         } else {
             false
         }
@@ -11488,10 +11488,10 @@ fn wait_for_commit_dependencies<A: ConcurrentAllocator>(tx: &Transaction<A>) -> 
     loop {
         match core.step(input) {
             txn::WaitStep::Emit(txn::WaitEffect::LoadAbortNow) => {
-                input = txn::WaitInput::AbortNow(tx.shared.abort_now.load(Ordering::Acquire));
+                input = txn::WaitInput::AbortNow(tx.shared.abort_now.load(Ordering::SeqCst));
             }
             txn::WaitStep::Emit(txn::WaitEffect::LoadCounter) => {
-                input = txn::WaitInput::Counter(tx.commit_dep_counter.load(Ordering::Acquire));
+                input = txn::WaitInput::Counter(tx.commit_dep_counter.load(Ordering::SeqCst));
             }
             txn::WaitStep::Done(outcome) => return outcome,
         }
@@ -11525,7 +11525,7 @@ fn register_commit_dependency<A: ConcurrentAllocator>(
             if dep_set.insert(dependent_tx.tx_id) {
                 dependent_tx
                     .commit_dep_counter
-                    .fetch_add(1, Ordering::AcqRel);
+                    .fetch_add(1, Ordering::SeqCst);
                 #[cfg(debug_assertions)]
                 dependent_tx.shadow_deps.lock().push(depended_on_tx_id);
             }
@@ -11538,7 +11538,7 @@ fn register_commit_dependency<A: ConcurrentAllocator>(
         }
         txn::DepAction::CascadeAbort => {
             drop(dep_set);
-            dependent_tx.shared.abort_now.store(true, Ordering::Release);
+            dependent_tx.shared.abort_now.store(true, Ordering::SeqCst);
             tracing::trace!(
                 "register_commit_dependency: tx {} must abort (dep tx {} aborted)",
                 dependent_tx.tx_id,

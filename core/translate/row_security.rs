@@ -985,6 +985,14 @@ mod tests {
             None
         }
 
+        fn foreign_key_conversion(
+            &self,
+            _child: &str,
+            _parent: &str,
+        ) -> Option<crate::dialect::ForeignKeyConversion> {
+            None
+        }
+
         fn ident_rules(&self) -> &'static dyn crate::schema::ident::IdentRules {
             crate::schema::ident::SqliteIdentRules::get()
         }

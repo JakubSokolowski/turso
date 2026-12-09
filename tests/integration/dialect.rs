@@ -116,6 +116,14 @@ impl Dialect for TestDialect {
         None
     }
 
+    fn foreign_key_conversion(
+        &self,
+        _child: &str,
+        _parent: &str,
+    ) -> Option<turso_core::dialect::ForeignKeyConversion> {
+        None
+    }
+
     fn ident_rules(&self) -> &'static dyn turso_core::schema::ident::IdentRules {
         turso_core::schema::ident::SqliteIdentRules::get()
     }
@@ -485,6 +493,14 @@ impl Dialect for StrictTestDialect {
     }
 
     fn trigger_assign_function(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn foreign_key_conversion(
+        &self,
+        _child: &str,
+        _parent: &str,
+    ) -> Option<turso_core::dialect::ForeignKeyConversion> {
         None
     }
 
@@ -920,6 +936,14 @@ impl Dialect for NoFunctionsDialect {
         None
     }
 
+    fn foreign_key_conversion(
+        &self,
+        _child: &str,
+        _parent: &str,
+    ) -> Option<turso_core::dialect::ForeignKeyConversion> {
+        None
+    }
+
     fn ident_rules(&self) -> &'static dyn turso_core::schema::ident::IdentRules {
         turso_core::schema::ident::SqliteIdentRules::get()
     }
@@ -1028,6 +1052,14 @@ impl Dialect for ShoutingUpperDialect {
     }
 
     fn trigger_assign_function(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn foreign_key_conversion(
+        &self,
+        _child: &str,
+        _parent: &str,
+    ) -> Option<turso_core::dialect::ForeignKeyConversion> {
         None
     }
 
@@ -1173,6 +1205,14 @@ impl Dialect for NoMinusForTextDialect {
     }
 
     fn trigger_assign_function(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn foreign_key_conversion(
+        &self,
+        _child: &str,
+        _parent: &str,
+    ) -> Option<turso_core::dialect::ForeignKeyConversion> {
         None
     }
 
@@ -2443,6 +2483,14 @@ impl Dialect for NamespacesAndOwnBuilderDialect {
         None
     }
 
+    fn foreign_key_conversion(
+        &self,
+        _child: &str,
+        _parent: &str,
+    ) -> Option<turso_core::dialect::ForeignKeyConversion> {
+        None
+    }
+
     fn ident_rules(&self) -> &'static dyn turso_core::schema::ident::IdentRules {
         turso_core::schema::ident::SqliteIdentRules::get()
     }
@@ -2665,6 +2713,14 @@ impl<C: turso_core::Catalog + 'static> Dialect for DialectWithCatalog<C> {
     }
 
     fn trigger_assign_function(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn foreign_key_conversion(
+        &self,
+        _child: &str,
+        _parent: &str,
+    ) -> Option<turso_core::dialect::ForeignKeyConversion> {
         None
     }
 
@@ -3191,6 +3247,14 @@ impl Dialect for DialectThatKeepsNan {
         None
     }
 
+    fn foreign_key_conversion(
+        &self,
+        _child: &str,
+        _parent: &str,
+    ) -> Option<turso_core::dialect::ForeignKeyConversion> {
+        None
+    }
+
     fn ident_rules(&self) -> &'static dyn turso_core::schema::ident::IdentRules {
         turso_core::schema::ident::SqliteIdentRules::get()
     }
@@ -3418,6 +3482,14 @@ impl Dialect for LabelledDialect {
     }
 
     fn trigger_assign_function(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn foreign_key_conversion(
+        &self,
+        _child: &str,
+        _parent: &str,
+    ) -> Option<turso_core::dialect::ForeignKeyConversion> {
         None
     }
 

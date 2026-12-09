@@ -83,6 +83,14 @@ impl Dialect for AssignDialect {
         Some("test_assign")
     }
 
+    fn foreign_key_conversion(
+        &self,
+        _child: &str,
+        _parent: &str,
+    ) -> Option<turso_core::dialect::ForeignKeyConversion> {
+        None
+    }
+
     fn parse(&self, sql: &str) -> Result<(Option<Cmd>, usize)> {
         SqliteDialect.parse(sql)
     }

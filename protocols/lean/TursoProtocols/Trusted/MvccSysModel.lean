@@ -63,9 +63,9 @@ shell, and each failure of a core function, is a step to `Pc.panicked`.
   `abort_now` (mod.rs:1360). Now each access of these three uses SeqCst, so
   the model applies to them. The transaction state loads and stores only in
   `AtomicTransactionState` (mod.rs:1749, 1775, 1779). The counter changes at
-  mod.rs:7667 and 11484, and loads at mod.rs:7772 and 11450. The abort flag
-  stores at mod.rs:7647 and 11497, and loads at mod.rs:1407, 7773, 10976,
-  11447 and core/mvcc/cursor.rs:775. The audit did not check the orderings
+  mod.rs:7681 and 11507, and loads at mod.rs:7786 and 11473. The abort flag
+  stores at mod.rs:7661 and 11520, and loads at mod.rs:1407, 7787, 10999,
+  11470 and core/mvcc/cursor.rs:775. The audit did not check the orderings
   in the crossbeam skip maps. Other tools cover parts of this gap:
   - Shuttle (testing/stress/tests/shuttle_mvcc.rs,
     core/mvcc/database/tests.rs:4549) explores the thread interleavings of the

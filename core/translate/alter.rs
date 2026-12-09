@@ -2015,8 +2015,10 @@ fn translate_add_constraint(
                 dialect.foreign_key_column_count_check(),
             )?);
             // As for CREATE TABLE, the dialect decides what to do with a
-            // foreign key if its parent table or columns cannot be its key.
-            dialect.checks().check_foreign_key_target(&|| {
+            // foreign key if its parent table or columns cannot be its key,
+            // or if the types of the columns cannot be compared.
+            let checks = dialect.checks();
+            checks.check_foreign_key_target(&|| {
                 schema::foreign_key_target_problem(&fk, &btree, false, namespace, resolver)
             })?;
             // The check of the rows reads the parent table, so the role needs
@@ -2037,6 +2039,10 @@ fn translate_add_constraint(
                     || Object::Table(parent.name.as_str().to_string()),
                 )?;
             }
+            // PostgreSQL checks the privilege before the types.
+            checks.check_foreign_key_column_types(&fk, btree.name.as_str(), &|| {
+                schema::foreign_key_column_pairs(&fk, &btree, false, namespace, resolver)
+            })?;
             // The check uses a copy of the table with only the new foreign key,
             // so that it finds the parent rows of that key only. The statement
             // checks the rows also when writes do not check foreign keys. A row

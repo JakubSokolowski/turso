@@ -134,7 +134,9 @@ use crate::ast::{
     SortOrder, TypeOperator,
 };
 use crate::ast::{Cmd, CreateTableBody, Stmt};
-use crate::dialect::{identity_table_sql_marker, ForeignKeyColumnCountCheck, ForeignKeyOrder};
+use crate::dialect::{
+    identity_table_sql_marker, ForeignKeyColumnCountCheck, ForeignKeyOrder, TypeRef,
+};
 use crate::storage::btree::{BTreeCursor, CursorTrait};
 use crate::sync::Arc;
 use crate::sync::Mutex;
@@ -8577,6 +8579,29 @@ pub enum ForeignKeyTargetProblem<'a> {
     /// A unique key of the referenced table has the referenced columns, but
     /// only in another order, which foreign key enforcement cannot use.
     ColumnsInOtherOrder { table: &'a str },
+}
+
+/// A column of a foreign key and the column of the parent table that it
+/// references.
+#[derive(Debug, Clone)]
+pub struct ForeignKeyColumnPair {
+    /// The column of the table that has the foreign key.
+    pub referencing: ForeignKeyColumnType,
+    /// The column of the parent table.
+    pub referenced: ForeignKeyColumnType,
+}
+
+/// A column of a foreign key, or a column that a foreign key references,
+/// with its type.
+#[derive(Debug, Clone)]
+pub struct ForeignKeyColumnType {
+    /// The name of the column.
+    pub name: String,
+    /// The declared type of the column, which can be a domain.
+    pub declared: TypeRef,
+    /// The base type: the declared type without its domain. An array of a
+    /// domain keeps the domain of its elements.
+    pub base: TypeRef,
 }
 
 /// A single resolved foreign key where `parent_table == target`.

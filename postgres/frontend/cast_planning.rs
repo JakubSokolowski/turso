@@ -177,7 +177,7 @@ fn cannot_cast(source: String, target: String, context: CastContext) -> LimboErr
 }
 
 /// The enum type that `ty` is, when it is one and not an array of one.
-fn enum_type(ty: &TypeRef) -> Option<&Arc<TypeDef>> {
+pub(crate) fn enum_type(ty: &TypeRef) -> Option<&Arc<TypeDef>> {
     match &ty.identity {
         TypeIdentity::Registered(type_def)
             if ty.array_dimensions == 0
@@ -198,7 +198,7 @@ fn enum_type(ty: &TypeRef) -> Option<&Arc<TypeDef>> {
 /// read search_path, and this function leaves the schema out.
 /// `custom_type_name` of catalog.rs writes the schema when it has a
 /// connection.
-fn type_in_message(ty: &TypeRef) -> String {
+pub(crate) fn type_in_message(ty: &TypeRef) -> String {
     let element = match &ty.identity {
         TypeIdentity::Registered(type_def) if !type_def.is_builtin => {
             turso_pg_parser::quote_identifier(type_def.display_name())

@@ -6,7 +6,7 @@
 
 use crate::ast;
 use crate::dialect::{CastSource, Dialect, DialectChecks, DialectTyping, TypeRef};
-use crate::schema::{ForeignKeyTargetProblem, TypeDef};
+use crate::schema::{ForeignKey, ForeignKeyColumnPair, ForeignKeyTargetProblem, TypeDef};
 use crate::sync::Arc;
 use crate::{LimboError, Result};
 
@@ -166,6 +166,15 @@ impl DialectChecks for DialectThatCannotParse {
     fn check_foreign_key_target<'a>(
         &self,
         _problem: &dyn Fn() -> Option<ForeignKeyTargetProblem<'a>>,
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    fn check_foreign_key_column_types(
+        &self,
+        _fk: &ForeignKey,
+        _table: &str,
+        _columns: &dyn Fn() -> Vec<ForeignKeyColumnPair>,
     ) -> Result<()> {
         Ok(())
     }

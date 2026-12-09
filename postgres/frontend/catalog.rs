@@ -12,7 +12,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 use turso_core::ast::{self, NullsOrder, RefAct, SortOrder};
 use turso_core::schema::type_key::TypeKey;
-use turso_core::schema::{ForeignKeyTargetProblem, RelationKind, TypeDef};
+use turso_core::schema::{ForeignKeyColumnPair, ForeignKeyTargetProblem, RelationKind, TypeDef};
 use turso_core::{
     dialect::{
         call_builtin_scalar, identity_table_sql_marker, split_identity_table_sql_marker,
@@ -1025,6 +1025,15 @@ impl DialectChecks for PostgresDialect {
                 None,
             ),
         })
+    }
+
+    fn check_foreign_key_column_types(
+        &self,
+        fk: &ForeignKey,
+        table: &str,
+        columns: &dyn Fn() -> Vec<ForeignKeyColumnPair>,
+    ) -> Result<()> {
+        crate::foreign_keys::check_foreign_key_column_types(fk, table, columns)
     }
 
     fn check_condition_type(

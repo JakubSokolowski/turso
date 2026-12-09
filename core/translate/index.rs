@@ -1,6 +1,6 @@
 use crate::alloc::{TryClone, TursoIteratorExt, TursoVecExt};
 use crate::ast::{self, Expr, QualifiedName, SortOrder, SortedColumn, TableInternalId};
-use crate::dialect::{CastSource, CatalogCmd, CmdContext, CreateIndex, Dialect, DropIndex};
+use crate::dialect::{CatalogCmd, CmdContext, CreateIndex, Dialect, DropIndex};
 use crate::error::SQLITE_CONSTRAINT_UNIQUE;
 use crate::index_method::IndexMethodConfiguration;
 use crate::namespace::{is_reserved_object_name, NamespaceRef};
@@ -16,8 +16,7 @@ use crate::translate::{
     emitter::Resolver,
     expr::emit_constraint_values_output,
     expr::expr_type::{
-        column_modifiers, column_type, dialect_cast_source, type_of, type_ordering,
-        type_ref_of_name, ExprType, TypeEnv,
+        column_declared_and_base_types, column_type, type_of, type_ordering, ExprType, TypeEnv,
     },
     expr::{
         bind_self_reference, bound_to_table, emit_stored_column, emit_table_column,
@@ -455,19 +454,12 @@ pub(crate) fn check_index_key_column_type(
     table: &BTreeTable,
     catalog: &CatalogContext,
 ) -> crate::Result<()> {
-    let schema = catalog.schema();
     // A column without a declared type holds values of any type.
-    let CastSource::Typed(base_type, _) =
-        dialect_cast_source(column_type(column, table.is_strict, schema), schema)
+    let Some((column_type, base_type)) =
+        column_declared_and_base_types(column, table.is_strict, catalog.schema())
     else {
         return Ok(());
     };
-    let column_type = type_ref_of_name(
-        &column.ty_str,
-        column.array_dimensions(),
-        column_modifiers(column),
-        schema,
-    );
     catalog
         .dialect
         .checks()

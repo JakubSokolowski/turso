@@ -1,7 +1,7 @@
 //! The decisions of a dialect to accept or refuse a statement.
 
 use super::{CastSource, TypeRef};
-use crate::schema::{ForeignKeyTargetProblem, TypeDef};
+use crate::schema::{ForeignKey, ForeignKeyColumnPair, ForeignKeyTargetProblem, TypeDef};
 use crate::{ast, Result};
 
 /// Decisions of a dialect to accept or refuse a statement that the engine
@@ -83,6 +83,26 @@ pub trait DialectChecks {
     fn check_foreign_key_target<'a>(
         &self,
         problem: &dyn Fn() -> Option<ForeignKeyTargetProblem<'a>>,
+    ) -> Result<()>;
+
+    /// Refuses the foreign key `fk` of the table `table` when a column of the
+    /// key has a type that cannot be compared with the type of the column
+    /// that it references. PostgreSQL refuses such a foreign key. SQLite
+    /// accepts a foreign key whatever the types of its columns are.
+    ///
+    /// `columns` gives each column of the key with the column that it
+    /// references, in the order of the key. It leaves out a pair with a
+    /// column that has no declared type. `columns` looks the columns up in
+    /// the schema, so a dialect that accepts every type does not call it.
+    ///
+    /// Core calls this function after [Self::check_foreign_key_target]
+    /// accepts the target of the key. In ALTER TABLE, core calls it after it
+    /// checks the REFERENCES privilege. PostgreSQL uses the same order.
+    fn check_foreign_key_column_types(
+        &self,
+        fk: &ForeignKey,
+        table: &str,
+        columns: &dyn Fn() -> Vec<ForeignKeyColumnPair>,
     ) -> Result<()>;
 
     /// Fails when `condition` cannot be the condition of `construct`, such as

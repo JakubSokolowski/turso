@@ -1302,6 +1302,34 @@ pub(crate) fn type_ref_of_name(
     }
 }
 
+/// The declared type and the base type of the table column `column`. The
+/// base type is the declared type without its domain, as getBaseType of
+/// PostgreSQL gives it. It keeps the domain of the elements of an array: for
+/// a domain `d` over `int`, the base type of `d` is `int`, but the base type
+/// of `d[]` is `d[]`. Neither type has the modifiers of the column. None for
+/// a column without a declared type, which holds values of any type.
+pub(crate) fn column_declared_and_base_types(
+    column: &crate::schema::Column,
+    is_strict: bool,
+    schema: &Schema,
+) -> Option<(TypeRef, TypeRef)> {
+    let CastSource::Typed(base, _) =
+        dialect_cast_source(column_type(column, is_strict, schema), schema)
+    else {
+        return None;
+    };
+    let declared = type_ref_of_name(
+        &column.ty_str,
+        column.array_dimensions(),
+        Vec::new(),
+        schema,
+    );
+    if column.is_array() {
+        return Some((declared.clone(), declared));
+    }
+    Some((declared, base))
+}
+
 fn common_of_types(types: impl Iterator<Item = ExprType>, schema: &Schema) -> ExprType {
     let mut common: Option<ExprType> = None;
     for ty in types {

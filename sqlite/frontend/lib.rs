@@ -9,7 +9,7 @@ mod typing;
 
 use std::sync::Arc;
 use turso_core::dialect::{CastSource, TypeRef};
-use turso_core::schema::{ForeignKeyTargetProblem, TypeDef};
+use turso_core::schema::{ForeignKey, ForeignKeyColumnPair, ForeignKeyTargetProblem, TypeDef};
 use turso_core::{ast, Dialect, DialectChecks, DialectTyping, Result};
 use turso_parser::parser::Parser;
 
@@ -177,6 +177,17 @@ impl DialectChecks for SqliteDialect {
     fn check_foreign_key_target<'a>(
         &self,
         _problem: &dyn Fn() -> Option<ForeignKeyTargetProblem<'a>>,
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    /// SQLite accepts a foreign key whatever the types of its columns and of
+    /// the columns that it references are.
+    fn check_foreign_key_column_types(
+        &self,
+        _fk: &ForeignKey,
+        _table: &str,
+        _columns: &dyn Fn() -> Vec<ForeignKeyColumnPair>,
     ) -> Result<()> {
         Ok(())
     }

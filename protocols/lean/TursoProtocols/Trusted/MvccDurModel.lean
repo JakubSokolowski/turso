@@ -139,7 +139,7 @@ def preparingAt : TPc → Option U64
 /-- `f` is the minimum of the `Preparing` timestamps, or `u64::MAX` when no
 transaction prepares: the scan of `checkpoint_snapshot_ts`, under the clock
 lock. -/
-@[rust "core/mvcc/database/mod.rs:8225-8241"]
+@[rust "core/mvcc/database/mod.rs:8243-8259"]
 def floorOf (ids : List U64) (s : Sys) (f : U64) : Prop :=
   (∀ x ∈ ids, ∀ e, preparingAt (s.pc x) = some e → f ≤ e) ∧
   (f.val = U64.max ∨ ∃ x ∈ ids, preparingAt (s.pc x) = some f)
@@ -180,31 +180,31 @@ leaf syncLog (rust := "core/mvcc/database/mod.rs:3895-3903")
   { s with durable := s.log.length, olds := [] }
 
 /-- `unlock_commit_lock_if_held` after the log write. -/
-leaf unlockCommit (rust := "core/mvcc/database/mod.rs:3909-3916" "core/mvcc/database/mod.rs:7748-7754")
+leaf unlockCommit (rust := "core/mvcc/database/mod.rs:3909-3916" "core/mvcc/database/mod.rs:7766-7772")
     (s : Sys) (x e cm : U64) : Sys :=
   { s.setPc x (.logged e) with cmLock := cm }
 
 /-- The end of the commit stores `Committed` and raises
 `last_committed_tx_ts`. -/
-leaf commitEnd (rust := "core/mvcc/database/mod.rs:3982-3984" "core/mvcc/database/mod.rs:7627-7642")
+leaf commitEnd (rust := "core/mvcc/database/mod.rs:3982-3984" "core/mvcc/database/mod.rs:7645-7660")
     (s : Sys) (x e : U64) : Sys :=
   { s.setPc x (.committed e) with
     lastCommitted := if s.lastCommitted.val < e.val then e else s.lastCommitted }
 
 /-- The transaction gives back the read lock of the checkpoint lock. -/
-leaf finishTx (rust := "core/mvcc/database/mod.rs:7109-7112")
+leaf finishTx (rust := "core/mvcc/database/mod.rs:7117-7120")
     (s : Sys) (x e ck : U64) : Sys :=
   { s.setPc x (.done e) with ckLock := ck }
 
 /-- A rollback before the log write. It gives back the commit lock that an
 exclusive transaction holds and the read lock. -/
-leaf abortTx (rust := "core/mvcc/database/mod.rs:7433-7437" "core/mvcc/database/mod.rs:7490-7490" "core/mvcc/database/mod.rs:7702-7705")
+leaf abortTx (rust := "core/mvcc/database/mod.rs:7451-7455" "core/mvcc/database/mod.rs:7508-7508" "core/mvcc/database/mod.rs:7720-7723")
     (s : Sys) (x ck cm : U64) : Sys :=
   { s.setPc x .aborted with ckLock := ck, cmLock := cm }
 
 /-- The checkpoint takes the write lock, and then the snapshot under the clock
 lock. -/
-leaf ckStart (rust := "core/mvcc/database/checkpoint.rs:2500-2510" "core/mvcc/database/mod.rs:8225-8241")
+leaf ckStart (rust := "core/mvcc/database/checkpoint.rs:2500-2510" "core/mvcc/database/mod.rs:8243-8259")
     (s : Sys) (trunc : Bool) (snap ck : U64) : Sys :=
   { s with ck := .locked trunc snap, ckLock := ck }
 
@@ -226,7 +226,7 @@ leaf ckWrite (rust := "core/mvcc/database/checkpoint.rs:2394-2446" "core/mvcc/da
 /-- The truncate of the log, when the core allows it. The boundary is
 `u64::MAX` in the TRUNCATE mode and `persistent_tx_ts_max` otherwise. -/
 leaf ckTrunc (rust := "core/mvcc/database/checkpoint.rs:1843-1858"
-    "core/mvcc/persistent_storage/logical_log.rs:1116-1136" "core/mvcc/persistent_storage/logical_log.rs:1204-1208")
+    "core/mvcc/persistent_storage/logical_log.rs:1116-1136" "core/mvcc/persistent_storage/logical_log.rs:1205-1209")
     (s : Sys) (ok : Bool) : Sys :=
   if ok then
     { s with ck := .truncated, olds := s.log :: s.olds, log := [], durable := 0, maxAppended := 0#u64 }
@@ -267,7 +267,7 @@ def okTrue (r : Result Bool) : Bool :=
 
 /-- The recovery: it replays each record that the core accepts, in the order of
 the log. A replayed value replaces the value of the B-tree. -/
-leaf recovered (rust := "core/mvcc/database/mod.rs:9799-9803" "core/mvcc/database/mod.rs:10166-10174")
+leaf recovered (rust := "core/mvcc/database/mod.rs:9817-9821" "core/mvcc/database/mod.rs:10184-10192")
     (W : U64 → Nat → Option Nat) (s : Sys) (surv : List Rec) : Nat → Option Nat := fun k =>
   let replay := image W (surv.filter fun r => okTrue (mvcc_durability.replay_frame r.2 s.metaTs))
   match replay k with

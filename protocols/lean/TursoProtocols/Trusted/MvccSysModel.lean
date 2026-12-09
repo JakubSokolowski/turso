@@ -198,7 +198,7 @@ place of the garbage collection. `excl` is `exclusive_tx`, and
 `lastCommitted` is `last_committed_tx_ts`. `nextVid`, `deps`, `log`,
 `dropped` and `exclPrep` are ghost: `exclPrep x` is true when `x` held
 `exclusive_tx` at its prepare. -/
-@[rust "core/mvcc/clock.rs:92-107" "core/mvcc/database/mod.rs:7098-7106"]
+@[rust "core/mvcc/clock.rs:92-107" "core/mvcc/database/mod.rs:7098-7114"]
 structure Sys where
   clock : U64
   tx : U64 → Tx
@@ -232,7 +232,7 @@ def Sys.table (s : Sys) : Mvcc.Table :=
   ⟨fun id => if s.live id then some (s.tx id).state else none, s.fin⟩
 
 /-- The reader that `x` gives to the visibility core. -/
-@[rust "core/mvcc/database/mod.rs:11571-11576"]
+@[rust "core/mvcc/database/mod.rs:11592-11597"]
 def Sys.reader (s : Sys) (x : U64) : mvcc_visibility.Reader := ⟨x, (s.tx x).begin⟩
 
 /-! ## Locks -/
@@ -257,14 +257,14 @@ def lockFree (s : Sys) (k : Nat) : Prop :=
 /-! ## Leaves -/
 
 /-- `core_field`: a field as the version core reads it. -/
-leaf coreField (rust := "core/mvcc/database/mod.rs:11578-11584") :
+leaf coreField (rust := "core/mvcc/database/mod.rs:11599-11605") :
     Option Mvcc.Field → mvcc_versions.Field
   | none => .Unset
   | some (.ts t) => .Ts t
   | some (.tx id) => .Tx id
 
 /-- `shell_field`: a field of the version core as the shell stores it. -/
-leaf shellField (rust := "core/mvcc/database/mod.rs:11586-11592") :
+leaf shellField (rust := "core/mvcc/database/mod.rs:11607-11613") :
     mvcc_versions.Field → Option Mvcc.Field
   | .Unset => none
   | .Ts t => some (.ts t)
@@ -287,7 +287,7 @@ leaf skipTs (rust := "core/mvcc/database/mod.rs:6689-6694") (s : Sys) (next : U6
 
 /-- `run_verdict`: a verdict with a dependency on `a` registers the dependency.
 An impossible verdict panics. -/
-leaf runVerdict (rust := "core/mvcc/database/mod.rs:11539-11569")
+leaf runVerdict (rust := "core/mvcc/database/mod.rs:11560-11590")
     (s : Sys) (x : U64) : mvcc_visibility.Verdict → Out (Sys × Bool)
   | .Visible => .go (s, true)
   | .Hidden => .go (s, false)
@@ -298,14 +298,14 @@ leaf runVerdict (rust := "core/mvcc/database/mod.rs:11539-11569")
   | .Impossible _ => .panic
 
 /-- `is_begin_visible` on version `v`. -/
-leaf beginVisible (rust := "core/mvcc/database/mod.rs:11483-11497")
+leaf beginVisible (rust := "core/mvcc/database/mod.rs:11504-11518")
     (s : Sys) (x : U64) (v : Ver) : Out (Sys × Bool) :=
   match mvcc_visibility.begin_visible (s.reader x) (Mvcc.markOf s.table v.begin) v.end.isNone |>.match with
   | .ok vd => runVerdict s x vd
   | _ => .panic
 
 /-- `is_end_visible` on version `v`. -/
-leaf endVisible (rust := "core/mvcc/database/mod.rs:11499-11513")
+leaf endVisible (rust := "core/mvcc/database/mod.rs:11520-11534")
     (s : Sys) (x : U64) (v : Ver) : Out (Sys × Bool) :=
   match mvcc_visibility.end_visible (s.reader x) (Mvcc.markOf s.table v.end) |>.match with
   | .ok vd => runVerdict s x vd
@@ -326,7 +326,7 @@ leaf commitMark (rust := "core/mvcc/database/mod.rs:2576-2597")
 /-- `resolve_begin_timestamp`: a timestamp, the begin timestamp of a
 transaction in the map, or 0 for an unset field. The `expect` panics when the
 transaction is not in the map. -/
-leaf resolveBegin (rust := "core/mvcc/database/mod.rs:8989-9005")
+leaf resolveBegin (rust := "core/mvcc/database/mod.rs:9007-9023")
     (s : Sys) : Option Mvcc.Field → Option U64
   | some (.ts t) => some t
   | some (.tx id) => if s.live id then some (s.tx id).begin else none
@@ -334,7 +334,7 @@ leaf resolveBegin (rust := "core/mvcc/database/mod.rs:8989-9005")
 
 /-- The walk of `insert_version_raw` from the newest version, with `i`
 versions left. It gives the new chain. -/
-leaf insertWalk (rust := "core/mvcc/database/mod.rs:9171-9211")
+leaf insertWalk (rust := "core/mvcc/database/mod.rs:9189-9229")
     (s : Sys) (k : Nat) (nv : Ver) : Nat → Out (List Ver)
   | 0 => .go ((s.chain k).insertIdx 0 nv)
   | i + 1 =>
@@ -386,7 +386,7 @@ leaf prepareTx (rust := "core/mvcc/database/mod.rs:3401-3468" "core/mvcc/databas
   | _ => .panic
 
 /-- `rewrite_txid_to_timestamp` on one field. -/
-leaf rewriteField (rust := "core/mvcc/database/mod.rs:11264-11275")
+leaf rewriteField (rust := "core/mvcc/database/mod.rs:11285-11296")
     (x e : U64) (f : Option Mvcc.Field) : Out (Option Mvcc.Field) :=
   match mvcc_versions.rewrite_field x e (coreField f) |>.match with
   | .ok g => .go (shellField g)
@@ -404,7 +404,7 @@ leaf rewriteChain (rust := "core/mvcc/database/mod.rs:3334-3337")
 /-- `rollback_version_chain`: each version keeps or loses its end field, and
 stays or leaves the chain, as `rollback_action` decides. No version of the
 model is in the B-tree. -/
-leaf rollbackChain (rust := "core/mvcc/database/mod.rs:7440-7452" "core/mvcc/database/mod.rs:10938")
+leaf rollbackChain (rust := "core/mvcc/database/mod.rs:7458-7470" "core/mvcc/database/mod.rs:10959")
     (x : U64) : List Ver → Out (List Ver)
   | [] => .go []
   | v :: vs =>
@@ -417,7 +417,7 @@ leaf rollbackChain (rust := "core/mvcc/database/mod.rs:7440-7452" "core/mvcc/dat
 /-- The CAS of `exclusive_tx` from no holder to `x`, under the clock lock. The
 clock goes up. When the CAS fails, the acquire gives `Busy` and `x` stays idle.
 After a CAS that succeeds, the scan of the map starts with the entries `ids`. -/
-leaf casExcl (rust := "core/mvcc/database/mod.rs:8107-8115" "core/mvcc/database/mod.rs:8150-8154")
+leaf casExcl (rust := "core/mvcc/database/mod.rs:8125-8133" "core/mvcc/database/mod.rs:8168-8172")
     (ids : List U64) (s : Sys) (x : U64) (next : U64) : Sys :=
   if s.excl = mvcc_exclusive.NO_EXCLUSIVE_TX then
     { s with clock := next, excl := x }.setPc x (.exclScan ids)
@@ -425,13 +425,13 @@ leaf casExcl (rust := "core/mvcc/database/mod.rs:8107-8115" "core/mvcc/database/
 
 /-- `release_exclusive_tx`: `exclusive_tx` goes back to no holder. The
 assertion panics when `x` does not hold it. -/
-leaf releaseExcl (rust := "core/mvcc/database/mod.rs:8159-8163") (s : Sys) (x : U64) : Out Sys :=
+leaf releaseExcl (rust := "core/mvcc/database/mod.rs:8177-8181") (s : Sys) (x : U64) : Out Sys :=
   if s.excl = x then .go { s with excl := mvcc_exclusive.NO_EXCLUSIVE_TX } else .panic
 
 /-- The end of a commit or a rollback releases `exclusive_tx` when `x` holds
 it. -/
 leaf releaseIfHolder (rust := "core/mvcc/database/mod.rs:4023-4025" "core/mvcc/database/mod.rs:3698-3701"
-    "core/mvcc/database/mod.rs:7419-7421")
+    "core/mvcc/database/mod.rs:7437-7439")
     (s : Sys) (x : U64) : Out Sys :=
   match mvcc_exclusive.is_holder s.excl x |>.match with
   | .ok true => releaseExcl s x
@@ -441,7 +441,7 @@ leaf releaseIfHolder (rust := "core/mvcc/database/mod.rs:4023-4025" "core/mvcc/d
 /-- `publish_committed_tx`: `last_committed_tx_ts` goes up to the end timestamp
 `e`. The commit of a transaction with no writes does not call it
 (core/mvcc/database/mod.rs:3684-3706). -/
-leaf publishTx (rust := "core/mvcc/database/mod.rs:7599-7615" "core/mvcc/database/mod.rs:4006")
+leaf publishTx (rust := "core/mvcc/database/mod.rs:7617-7633" "core/mvcc/database/mod.rs:4006")
     (s : Sys) (x e : U64) : Sys :=
   if (s.tx x).ws = [] ∨ e ≤ s.lastCommitted then s else { s with lastCommitted := e }
 
@@ -457,7 +457,7 @@ leaf removeTx (rust := "core/mvcc/database/mod.rs:6966" "protocols/src/mvcc_txn.
 
 /-- `compute_lwm`: the smallest begin timestamp of the transactions in the map
 that are active or preparing, or `u64::MAX` when there is none. -/
-leaf lwmOf (rust := "core/mvcc/database/mod.rs:8245-8257") (s : Sys) (l : U64) : Prop :=
+leaf lwmOf (rust := "core/mvcc/database/mod.rs:8263-8275") (s : Sys) (l : U64) : Prop :=
   let inLwm : U64 → Prop := fun x => s.live x = true ∧
     ((s.tx x).state = .Active ∨ ∃ e, (s.tx x).state = .Preparing e)
   (∀ x, inLwm x → l ≤ (s.tx x).begin) ∧
@@ -465,23 +465,23 @@ leaf lwmOf (rust := "core/mvcc/database/mod.rs:8245-8257") (s : Sys) (l : U64) :
 
 /-- `sample_gc_lwm`: under the clock lock, the collection takes a timestamp and
 computes the low-water mark. It then scans the keys `ks`. -/
-leaf sampleLwm (rust := "core/mvcc/database/mod.rs:8453-8459" "core/mvcc/database/mod.rs:8702-8711")
+leaf sampleLwm (rust := "core/mvcc/database/mod.rs:8471-8477" "core/mvcc/database/mod.rs:8720-8729")
     (s : Sys) (next lwm : U64) (passive : Bool) (ks : List Nat) : Sys :=
   { s with clock := next, gc := .scan lwm passive ks [] }
 
 /-- `gc_chain_now`: a sampled mark of `u64::MAX` is computed again, under the
 lock of the chain. -/
-leaf chainLwm (rust := "core/mvcc/database/mod.rs:8476-8480") (s : Sys) (lwm l : U64) : Prop :=
+leaf chainLwm (rust := "core/mvcc/database/mod.rs:8494-8498") (s : Sys) (lwm l : U64) : Prop :=
   if lwm = core.num.U64.MAX then lwmOf s l else l = lwm
 
 /-- `has_current`: a version of the chain has a timestamp begin and no end. -/
-leaf hasCurrent (rust := "core/mvcc/database/mod.rs:8885-8887") (vs : List Ver) : Bool :=
+leaf hasCurrent (rust := "core/mvcc/database/mod.rs:8903-8905") (vs : List Ver) : Bool :=
   vs.any fun v => (match v.begin with | some (.ts _) => true | _ => false) && v.end.isNone
 
 /-- The `retain` of the rules 1 and 2 of `gc_version_chain`. No version of the
 model is in the B-tree or materialized, and `ckpt_max` is 0. It gives the
 versions that stay and the versions that leave. -/
-leaf gcRetain (rust := "core/mvcc/database/mod.rs:8895-8908")
+leaf gcRetain (rust := "core/mvcc/database/mod.rs:8913-8926")
     (lwm : U64) (passive hc : Bool) : List Ver → Out (List Ver × List Ver)
   | [] => .go ([], [])
   | v :: vs =>
@@ -493,7 +493,7 @@ leaf gcRetain (rust := "core/mvcc/database/mod.rs:8895-8908")
 
 /-- `gc_version_chain`: the rules 1 and 2, and then the rule 3 on a chain of
 one version. It gives the versions that stay and the versions that leave. -/
-leaf gcVersionChain (rust := "core/mvcc/database/mod.rs:8874-8926")
+leaf gcVersionChain (rust := "core/mvcc/database/mod.rs:8892-8944")
     (lwm : U64) (passive : Bool) (vs : List Ver) : Out (List Ver × List Ver) :=
   match gcRetain lwm passive (hasCurrent vs) vs with
   | .go ([v], gone) =>
@@ -506,7 +506,7 @@ leaf gcVersionChain (rust := "core/mvcc/database/mod.rs:8874-8926")
 
 /-- `collect_referenced_txids`: the transaction IDs in the begin and end fields
 of the chain. -/
-leaf txIds (rust := "core/mvcc/database/mod.rs:8817-8826") : List Ver → List U64
+leaf txIds (rust := "core/mvcc/database/mod.rs:8835-8844") : List Ver → List U64
   | [] => []
   | v :: vs =>
     let ids : Option Mvcc.Field → List U64 := fun
@@ -517,7 +517,7 @@ leaf txIds (rust := "core/mvcc/database/mod.rs:8817-8826") : List Ver → List U
 /-- `gc_table_row_versions` on the key `k`: under the write lock, the chain
 becomes `kept`, the versions `gone` leave it, and the IDs of `kept` go in the
 references. -/
-leaf gcKey (rust := "core/mvcc/database/mod.rs:8763-8765")
+leaf gcKey (rust := "core/mvcc/database/mod.rs:8781-8783")
     (s : Sys) (lwm : U64) (passive : Bool) (k : Nat) (ks : List Nat) (refs : List U64)
     (kept gone : List Ver) : Sys :=
   { s with
@@ -527,7 +527,7 @@ leaf gcKey (rust := "core/mvcc/database/mod.rs:8763-8765")
 
 /-- `prune_finalized_tx_states` drops the entry of `t` from the cache: no
 collected chain names `t`, and `t` is not in the map. -/
-leaf pruneDrops (rust := "core/mvcc/database/mod.rs:8828-8851")
+leaf pruneDrops (rust := "core/mvcc/database/mod.rs:8846-8869")
     (s : Sys) (refs : List U64) (t : U64) : Prop :=
   mvcc_versions.prune_keep (decide (t ∈ refs)) (s.live t) = .ok false
 
@@ -546,9 +546,9 @@ def committer (s : Sys) (x : U64) : mvcc_versions.Committer :=
 /-- One effect of the transaction `x` at a scan or at the end of a commit or a
 rollback. It gives the next system, waits for the lock, or panics. -/
 @[rust "core/mvcc/database/mod.rs:6111-6154" "core/mvcc/database/mod.rs:6039-6062"
-  "core/mvcc/database/mod.rs:11136-11160" "core/mvcc/database/mod.rs:2424-2442"
+  "core/mvcc/database/mod.rs:11157-11181" "core/mvcc/database/mod.rs:2424-2442"
   "core/mvcc/database/mod.rs:2516-2571" "core/mvcc/database/mod.rs:3315-3345"
-  "core/mvcc/database/mod.rs:7335-7412" "core/mvcc/database/mod.rs:8117-8148"]
+  "core/mvcc/database/mod.rs:7353-7430" "core/mvcc/database/mod.rs:8135-8166"]
 def tick (s : Sys) (x : U64) : Pc → Out Sys
   | .read k 0 => .go ((s.note (.read x k none (decide (k ∈ (s.tx x).ws)))).setPc x .idle)
   | .read k (i + 1) => match (s.chain k)[i]? with

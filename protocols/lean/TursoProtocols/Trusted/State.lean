@@ -112,7 +112,7 @@ structure Conn where
 
 /-- The read transaction of a reader connection (`WalFile::begin_read_tx` ..
 `end_read_tx`). -/
-@[rust "core/storage/wal.rs:3632-3766"]
+@[rust "core/storage/wal.rs:3631-3765"]
 inductive RSt
   /-- The reader has no read transaction. -/
   | idle
@@ -202,8 +202,8 @@ Either call is enough for `ckptMarks := true`. The field cites the call in
 `sync_wal_file` because that call also runs for the fsync of `truncate_log`
 (wal.rs:5525), which does not use `start_sync`. `Opts` cites both calls,
 `sync_wal_file` and the gate (wal.rs:1596-1619). -/
-@[rust "core/storage/wal.rs:5013-5036" "core/storage/wal.rs:5022" "core/storage/wal.rs:5558-5608"
-  "core/storage/wal.rs:1596-1619"]
+@[rust "core/storage/wal.rs:5002-5025" "core/storage/wal.rs:5011" "core/storage/wal.rs:5551-5601"
+  "core/storage/wal.rs:1589-1612"]
 structure Opts where
   /-- The completion of a failed checkpoint WAL fsync calls `mark_sync_failed`. -/
   ckptMarks : Bool := true

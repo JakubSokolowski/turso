@@ -190,9 +190,9 @@ until its WAL fsync ends (`Effect::SyncWal`, `submitted_sync`). A statement
 reset waits for its pending I/O before the rollback. The model does not include
 one Rust case: an fsync that the backend runs after `file.sync` returned an
 error (core/storage/wal.rs:5597-5605), which is a submit error. -/
-property TruncateNoFsyncInFlight (rust := "core/storage/wal.rs:1400-1419"
-    "core/storage/pager.rs:1460-1462" "core/storage/pager.rs:1495-1501"
-    "core/statement.rs:1771-1784")
+property TruncateNoFsyncInFlight (rust := "core/storage/wal.rs:1393-1412"
+    "core/storage/pager.rs:1510-1512" "core/storage/pager.rs:1545-1551"
+    "core/statement.rs:1751-1764")
     (scripts : List (List Tx)) (pages errs ckpts : Nat) (reads : List Nat)
     (s : Sys) (i : Nat) (c c' : wal_checkpoint.PagerCkptCore)
     (ret : Option (Tx × wal_commit.CommitCore)) (k : CkSh)

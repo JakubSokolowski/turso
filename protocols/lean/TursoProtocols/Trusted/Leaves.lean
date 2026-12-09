@@ -33,7 +33,7 @@ namespace TursoProtocols.System
 `wal_initialized` is always `true` because the model has no WAL header
 (Model.lean, "Not modeled"). `CommitEnv.inst` is a different model of the same
 methods, for the properties of the commit core alone. -/
-leaf inst (rust := "core/storage/pager.rs:1731-1783") : WalCommitShared Sys where
+leaf inst (rust := "core/storage/pager.rs:1781-1833") : WalCommitShared Sys where
   wal_initialized s := ok (true, s)
   mark_initialized s := ok s
   local_max_frame s := ok ((s.conn s.cur).localMax, s)
@@ -42,7 +42,7 @@ leaf inst (rust := "core/storage/pager.rs:1731-1783") : WalCommitShared Sys wher
   publish_frames s r := ok (s.updConn s.cur fun c => { c with localMax := r.last })
   publish_commit s := ok { s with maxFrame := (s.conn s.cur).localMax }
   release_locks s := ok { s with writer := none }
-  should_checkpoint s t := (rust := "core/storage/wal.rs:4376-4382")
+  should_checkpoint s t := (rust := "core/storage/wal.rs:4375-4381")
     ok (t.bv.toNat > 0 && s.maxFrame.bv.toNat > t.bv.toNat + s.nbackfill, s)
   sync_failed s := ok (s.syncFailed, s)
   mark_sync_failed s := ok { s with syncFailed := true }
@@ -54,7 +54,7 @@ The shell side of `protocols/src/wal_checkpoint.rs`: `WalCkptShell`,
 
 /-- The read marks after a WAL restart (`restart_wal_header`): slot 0 and
 slot 1 are 0, the others are not used. -/
-leaf restartMarks (rust := "core/storage/wal.rs:6253-6279") : List Std.U32 :=
+leaf restartMarks (rust := "core/storage/wal.rs:6246-6272") : List Std.U32 :=
   [u32 0, u32 0, wal_read.READMARK_NOT_USED, wal_read.READMARK_NOT_USED, wal_read.READMARK_NOT_USED]
 
 /-- Releases the exclusive locks of read slots 1..4 (`end_restart`). -/
@@ -73,7 +73,7 @@ guard. `snapshot_unchanged` is true here: the checkpoint cores use this instance
 and the read start uses `readSlotsInst`. `register_reader` is true in one
 process (core/storage/wal.rs:1378). -/
 leaf slotsInst (rust := "core/storage/wal.rs:301-331" "core/storage/wal.rs:545-716"
-    "core/storage/wal.rs:1400-1409" "core/storage/wal.rs:1369-1382") :
+    "core/storage/wal.rs:1393-1402" "core/storage/wal.rs:1362-1375") :
     wal_read.ReadSlotsShared CkSh where
   try_read_slot s i :=
     if s.slotW.getD i.val false || (i.val == 0 && s.ckptLock) then ok (false, s)
@@ -99,7 +99,7 @@ The reader loaded its snapshot in an earlier step, so it can be stale.
 (core/storage/wal.rs:1374), and `publish_commit` takes `shared.write()`
 (core/storage/wal.rs:1294-1295), so no commit changes the snapshot during the
 claim. The model runs the whole claim in one step. -/
-leaf readSlotsInst (rust := "core/storage/wal.rs:1369-1382") (u : Bool) :
+leaf readSlotsInst (rust := "core/storage/wal.rs:1362-1375") (u : Bool) :
     wal_read.ReadSlotsShared CkSh :=
   { slotsInst with snapshot_unchanged := fun s => ok (u, s) }
 
@@ -120,7 +120,7 @@ leaf walCkInst (rust := "core/storage/wal.rs:385-494") : wal_checkpoint.WalCkptS
   nbackfills s := ok (u64 s.nbackfill, s)
   -- `acquire_checkpoint_guard`: the checkpoint lock, the exclusive lock on read
   -- slot 0, then the WAL write lock when `writer`.
-  acquire_guard s w := (rust := "core/storage/wal.rs:1400-1420" "core/storage/wal.rs:1405")
+  acquire_guard s w := (rust := "core/storage/wal.rs:1393-1413" "core/storage/wal.rs:1398")
     if s.ckptLock || s.slotR.getD 0 0 != 0 || (w && s.writer.isSome) then ok (false, s)
     else ok (true, { s with ckptLock := true, ckW := w })
   release_guard s := ok (releaseGuard s)
@@ -131,7 +131,7 @@ leaf walCkInst (rust := "core/storage/wal.rs:385-494") : wal_checkpoint.WalCkptS
 /-- `apply_restart` and `restart_wal_header`: a new WAL generation in memory.
 The frames of the WAL file stay. The next commit writes from position 1 and
 starts a new checksum chain. -/
-leaf applyRestart (rust := "core/storage/wal.rs:1469" "core/storage/wal.rs:6253-6279")
+leaf applyRestart (rust := "core/storage/wal.rs:1462" "core/storage/wal.rs:6246-6272")
     (s : CkSh) : CkSh :=
   { s with maxFrame := u64 0, nbackfill := 0, marks := restartMarks }
 
@@ -142,11 +142,11 @@ leaf restartInst (rust := "core/storage/wal.rs:478-494") : wal_checkpoint.Restar
   end_restart s := ok (unlockRestart s)
 
 /-- `PagerCkptShared for PagerCkptShell`. -/
-leaf pagerCkInst (rust := "core/storage/pager.rs:1267-1285") : wal_checkpoint.PagerCkptShared CkSh where
+leaf pagerCkInst (rust := "core/storage/pager.rs:1317-1335") : wal_checkpoint.PagerCkptShared CkSh where
   finish_restart s := wal_checkpoint.finish_restart restartInst s
   end_restart s := ok (unlockRestart s)
   -- `WalFile::publish_backfill` asserts the range.
-  publish_backfill s m := (rust := "core/storage/wal.rs:4442-4454")
+  publish_backfill s m := (rust := "core/storage/wal.rs:4441-4453")
     if s.nbackfill ≤ m.bv.toNat && m.bv.toNat ≤ s.maxFrame.bv.toNat then
       ok { s with nbackfill := m.bv.toNat }
     else fail .panic
@@ -158,7 +158,7 @@ leaf pagerCkInst (rust := "core/storage/pager.rs:1267-1285") : wal_checkpoint.Pa
 
 /-- Writes `pages` (values `v`) as frames from position `first` (1-based). The
 last frame has the commit mark when `commit` (`prepare_frames`). -/
-leaf writeFrames (rust := "core/storage/wal.rs:4819")
+leaf writeFrames (rust := "core/storage/wal.rs:4813")
     (s : Sys) (first : Nat) (pages : List Nat) (v : Nat) (commit : Bool) : Sys :=
   let n := pages.length
   (List.range n).foldl (fun s j =>
@@ -179,7 +179,7 @@ def dropVolatile (w : List Frame) : List Frame :=
 /-- A successful fsync of the WAL file makes the frames below `upto` durable.
 The citation is `sync_wal_file`, which starts the fsync. Which frames become
 durable is a fact of the kernel, not of Turso code. -/
-leaf makeDurable (rust := "core/storage/wal.rs:5558") (w : List Frame) (upto : Nat) : List Frame :=
+leaf makeDurable (rust := "core/storage/wal.rs:5551") (w : List Frame) (upto : Nat) : List Frame :=
   w.mapIdx fun i f => if i < upto && f.st == .volatile then { f with st := .durable } else f
 
 /-- The frame decode and checksum leaf of recovery: the `FrameVerdict` that
@@ -217,7 +217,7 @@ def recover (s : Sys) : List Nat :=
 
 /-- Submits a WAL fsync for connection `i`. `none`: the shell refuses it
 because an earlier WAL fsync failed (`sync_wal_file`). -/
-leaf submitSync (rust := "core/storage/wal.rs:5570-5574") (s : Sys) (i : Nat) : Option Sys :=
+leaf submitSync (rust := "core/storage/wal.rs:5563-5567") (s : Sys) (i : Nat) : Option Sys :=
   if s.syncFailed then none
   else some { s with ops := s.ops ++ [⟨i, s.wal.length, none⟩] }
 

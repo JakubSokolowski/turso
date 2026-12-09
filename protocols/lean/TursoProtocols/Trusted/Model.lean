@@ -172,7 +172,7 @@ def ckptEnd (s : Sys) (i : Nat) (ret : Option (Tx × CommitCore)) (ok : Bool) : 
     | none => .idle)
 
 /-- A fresh WAL checkpoint core (`checkpoint_inner`). -/
-leaf newWck (rust := "core/storage/wal.rs:5192-5197") (m : CkptMode) : WalCkptCore :=
+leaf newWck (rust := "core/storage/wal.rs:5185-5190") (m : CkptMode) : WalCkptCore :=
   { phase := .Start, cfg := { mode := m, sync_off := false, held_lock := false },
     min_frame := u64 0, max_frame := u64 0, wal_max := u64 0, guard_held := false,
     restart_held := false, result := none }
@@ -198,7 +198,7 @@ def frameRange (s : Sys) (mn mx : Nat) : List Frame := (s.wal.take mx).drop (mn 
 
 /-- Handles effect `e` that the WAL checkpoint core of connection `i` emitted
 (`run_checkpoint_effect`). -/
-leaf wckEffect (rust := "core/storage/wal.rs:5261-5312")
+leaf wckEffect (rust := "core/storage/wal.rs:5254-5305")
     (s : Sys) (i : Nat) (c : WalCkptCore) (ret : Option (Tx × CommitCore))
     (e : wal_checkpoint.WalCkptEffect) : Sys :=
   let set (s : Sys) (c : WalCkptCore) (w : Bool) := setJob s i (.wck c w ret)
@@ -220,7 +220,7 @@ leaf wckEffect (rust := "core/storage/wal.rs:5261-5312")
     set { s with dbVol := db } (completeW c .Ok) false
 
 /-- A fresh pager checkpoint core (`Pager::checkpoint_inner`). -/
-leaf newPck (rust := "core/storage/pager.rs:5081-5087")
+leaf newPck (rust := "core/storage/pager.rs:5000-5006")
     (m : CkptMode) (r : wal_checkpoint.CkptResult) : PagerCkptCore :=
   { phase := .Start, cfg := { mode := m, sync_off := false }, wal := r, result := none }
 
@@ -270,7 +270,7 @@ def syncDbFail (s : Sys) (m : List Bool) : Sys :=
 /-- One `step_once` of the pager checkpoint core of connection `i`, with the
 effect leaves: `checkpoint_sync_db_file` (pager.rs:5297-5325) for `SyncDb` and
 `checkpoint_truncate_wal_file` (pager.rs:5409-5426) for `TruncateWal`. -/
-leaf pckStep (rust := "core/storage/pager.rs:5297-5426")
+leaf pckStep (rust := "core/storage/pager.rs:5216-5345")
     (s : Sys) (i : Nat) (c : PagerCkptCore) (ret : Option (Tx × CommitCore)) :
     List (Label × Sys) :=
   let set (s : Sys) (c : PagerCkptCore) := setJob s i (.pck c ret)
@@ -318,8 +318,8 @@ leaf pckStep (rust := "core/storage/pager.rs:5297-5426")
       -- a crash the file can have its old length and its old frames, or be
       -- empty. The two steps are the two cases, as for a new failure below.
       (.pck i "TruncateWal" ⟶
-        (rust := "core/storage/wal.rs:5570-5574" "core/storage/pager.rs:4995-5000"
-          "core/storage/pager.rs:4973-4977" "core/storage/wal.rs:97-101" "core/storage/wal.rs:3430-3441")
+        (rust := "core/storage/wal.rs:5563-5567" "core/storage/pager.rs:4914-4919"
+          "core/storage/pager.rs:4892-4896" "core/storage/wal.rs:97-101" "core/storage/wal.rs:3429-3440")
         ckptEnd (s.setCk (releaseGuard (unlockRestart k))) i ret false) ++
       (.pck i "TruncateWal" ⟶
         ckptEnd { s.setCk (releaseGuard (unlockRestart k)) with wal := [] } i ret false)
@@ -340,8 +340,8 @@ leaf pckStep (rust := "core/storage/pager.rs:5297-5426")
       (if s.errs > 0 then
         let sf := { s with syncFailed := true, errs := s.errs - 1 }
         (.pck i "TruncateWal sync failed" ⟶
-          (rust := "core/storage/wal.rs:5500-5548" "core/storage/wal.rs:5528-5531"
-            "core/storage/wal.rs:5585-5588")
+          (rust := "core/storage/wal.rs:5493-5541" "core/storage/wal.rs:5521-5524"
+            "core/storage/wal.rs:5578-5581")
           ckptEnd (sf.setCk (releaseGuard (unlockRestart k))) i ret false) ++
         (.pck i "TruncateWal sync failed" ⟶
           ckptEnd { sf.setCk (releaseGuard (unlockRestart k)) with wal := [] } i ret false)
@@ -418,7 +418,7 @@ def lastSeq (s : Sys) : Nat := ((s.wal.take s.maxFrame.val).getLast?.map (·.seq
 
 /-- Reader `r` loads the shared snapshot (`load_coordination_snapshot` in
 `WalFile::try_begin_read_tx`). It takes no lock. -/
-leaf rloadStep (rust := "core/storage/wal.rs:3657") (s : Sys) (r : Nat) : Sys :=
+leaf rloadStep (rust := "core/storage/wal.rs:3656") (s : Sys) (r : Nat) : Sys :=
   s.updRdr r fun d => { d with st := .loaded s.maxFrame.val s.nbackfill (lastSeq s) }
 
 /-- Reader `r` runs the extracted `claim_read_slot` on the snapshot `mf`, `nb`,
@@ -427,7 +427,7 @@ connections can take steps between the load and the claim, so the snapshot can
 be stale; `snapshot_unchanged` compares it with the shared snapshot now.
 `none` is a retry (`begin_read_tx`): the reader goes back to idle and loads
 the snapshot again. -/
-leaf rbeginStep (rust := "core/storage/wal.rs:3632-3714" "core/storage/wal.rs:3718-3740")
+leaf rbeginStep (rust := "core/storage/wal.rs:3631-3713" "core/storage/wal.rs:3717-3739")
     (s : Sys) (r mf nb ls : Nat) : Label × Sys :=
   let u := s.maxFrame.val == mf && s.nbackfill == nb && lastSeq s == ls
   match (wal_read.claim_read_slot (readSlotsInst u) s.ck (u64 mf) (u64 nb)).match with
@@ -443,7 +443,7 @@ leaf rbeginStep (rust := "core/storage/wal.rs:3632-3714" "core/storage/wal.rs:37
 which drops one shared holder. The `· - 1` does not stop at 0 in a reachable
 state: the reader holds the slot, and `RdP.cnt` (Proofs/System/EndToEnd/Rd.lean)
 makes the count equal to the number of readers that hold it. -/
-leaf rendStep (rust := "core/storage/wal.rs:3749-3766" "core/storage/wal.rs:1384-1390")
+leaf rendStep (rust := "core/storage/wal.rs:3748-3765" "core/storage/wal.rs:1377-1383")
     (s : Sys) (r slot : Nat) : Sys :=
   { s with slotR := s.slotR.modify slot (· - 1) }.updRdr r fun d => { left := d.left - 1, st := .idle }
 

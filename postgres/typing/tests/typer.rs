@@ -4,7 +4,7 @@
 use turso_ast::{
     self as ast, DialectType, FunctionId, TableInternalId, TypeId, TypeMod, TypingContext,
 };
-use turso_pg_typing::{type_expr, Builtins, Unsupported};
+use turso_pg_typing::{can_coerce, type_expr, Builtins, Coercion, Unsupported};
 
 const INT2: u32 = 21;
 const INT4: u32 = 23;
@@ -230,4 +230,33 @@ fn a_btree_comparison_records_the_comparison_it_makes() {
         ),
         "{expr:?}"
     );
+}
+
+const BOOL: u32 = 16;
+const TEXT: u32 = 25;
+const UUID: u32 = 2950;
+
+fn converts(from: u32, to: u32, context: Coercion) -> bool {
+    can_coerce(TypeId(from), TypeId(to), context, &Builtins)
+}
+
+#[test]
+fn a_pg_cast_row_converts_in_the_contexts_that_its_castcontext_allows() {
+    // int4 to int8 is implicit, int8 to int4 is an assignment cast, and
+    // int4 to bool is explicit.
+    assert!(converts(INT4, INT8, Coercion::Implicit));
+    assert!(!converts(INT8, INT4, Coercion::Implicit));
+    assert!(converts(INT8, INT4, Coercion::Assignment));
+    assert!(!converts(INT4, BOOL, Coercion::Assignment));
+    assert!(converts(INT4, BOOL, Coercion::Explicit));
+    assert!(converts(BOOL, BOOL, Coercion::Implicit));
+}
+
+#[test]
+fn a_value_converts_through_its_text_to_a_string_type_on_assignment() {
+    // pg_cast has no row between uuid and text.
+    assert!(!converts(UUID, TEXT, Coercion::Implicit));
+    assert!(converts(UUID, TEXT, Coercion::Assignment));
+    assert!(!converts(TEXT, UUID, Coercion::Assignment));
+    assert!(converts(TEXT, UUID, Coercion::Explicit));
 }

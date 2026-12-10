@@ -353,10 +353,16 @@ aggregate or window function.
 
 The body is checked when the function is created: a function, table or
 column that it names has to exist. The value that the body selects is cast
-to the return type, also where PostgreSQL would report that the types do
-not match. A length or scale in the return type or in the type of a
-parameter, as in `varchar(2)` or `numeric(5,1)`, has no effect, as in
-PostgreSQL.
+to the return type. If PostgreSQL does not convert the type of the value
+to the return type on assignment, `CREATE FUNCTION` fails with `42P13`, as
+in PostgreSQL: `SELECT true` cannot be the body of a function that returns
+`int`. A string literal or `NULL` that the body selects is of type `text`.
+tursopg knows the type of a literal, a cast, a parameter, and an operator
+on such values. It does not check the type of another value, such as a
+function call, and casts it to the return type also where PostgreSQL
+reports that the types do not match. A length or scale in the return type
+or in the type of a parameter, as in `varchar(2)` or `numeric(5,1)`, has no
+effect, as in PostgreSQL.
 
 An argument is cast to the type of its parameter, also where PostgreSQL
 finds no function for the types of the arguments: `add_one(1.5)` for

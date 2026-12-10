@@ -75,8 +75,8 @@ pub fn common_type(inputs: &[DialectType], catalog: &dyn Catalog) -> Option<Dial
             return None;
         }
         if !preferred
-            && can_coerce_implicitly(common, ty.id, catalog)
-            && !can_coerce_implicitly(ty.id, common, catalog)
+            && can_coerce(common, ty.id, Coercion::Implicit, catalog)
+            && !can_coerce(ty.id, common, Coercion::Implicit, catalog)
         {
             common = ty.id;
             category = next_category;
@@ -198,15 +198,35 @@ fn type_named(name: &str, catalog: &dyn Catalog) -> Option<DialectType> {
     catalog.type_oid(name).map(type_of_oid)
 }
 
-/// Whether PostgreSQL converts a value of type `from` to `to` without a
-/// written cast (can_coerce_type with COERCION_IMPLICIT).
-// FIXME(pg-catalog): for the base types that the typer gives, a pg_cast row
-// decides. Domains, arrays and polymorphic types need the other rules of
-// find_coercion_pathway.
-fn can_coerce_implicitly(from: TypeId, to: TypeId, catalog: &dyn Catalog) -> bool {
-    catalog
+/// Whether PostgreSQL converts a value of type `from` to `to` in `context`
+/// (can_coerce_type and find_coercion_pathway in parse_coerce.c): the types
+/// are the same, a pg_cast row that `context` allows converts them, or the
+/// value goes through its text. PostgreSQL converts a value through its
+/// text to a string type on assignment, and from a string type in a written
+/// cast.
+// FIXME(pg-catalog): for the base types that the typer gives, these rules
+// decide. Domains, arrays, records and polymorphic types need the other
+// rules of can_coerce_type and find_coercion_pathway.
+pub fn can_coerce(from: TypeId, to: TypeId, context: Coercion, catalog: &dyn Catalog) -> bool {
+    if from == to {
+        return true;
+    }
+    if catalog
         .cast(from.0, to.0)
-        .is_some_and(|row| row.context == 'i')
+        .is_some_and(|row| context.allowed_casts().contains(&row.context))
+    {
+        return true;
+    }
+    let is_string = |ty: TypeId| {
+        catalog
+            .type_category(ty.0)
+            .is_some_and(|(category, _)| category == 'S')
+    };
+    match context {
+        Coercion::Implicit => false,
+        Coercion::Assignment => is_string(to),
+        Coercion::Explicit => is_string(to) || is_string(from),
+    }
 }
 
 /// `expr`, of type `from`, converted to `to` as PostgreSQL does in `context`
@@ -235,14 +255,9 @@ pub fn coerce(
     if from.id == to.id {
         return Ok(expr);
     }
-    let allowed: &[char] = match context {
-        Coercion::Implicit => &['i'],
-        Coercion::Assignment => &['i', 'a'],
-        Coercion::Explicit => &['i', 'a', 'e'],
-    };
     let row = catalog
         .cast(from.id.0, to.id.0)
-        .filter(|row| allowed.contains(&row.context))
+        .filter(|row| context.allowed_casts().contains(&row.context))
         .filter(|row| row.method == 'f')
         .filter(|row| {
             catalog
@@ -272,6 +287,19 @@ fn call(
         result: TypeId(result),
         comparison,
     })
+}
+
+impl Coercion {
+    /// The values of `pg_cast.castcontext` that the context allows: `i`
+    /// only without a written cast, `a` too on assignment, and `e` too in
+    /// a written cast.
+    fn allowed_casts(self) -> &'static [char] {
+        match self {
+            Coercion::Implicit => &['i'],
+            Coercion::Assignment => &['i', 'a'],
+            Coercion::Explicit => &['i', 'a', 'e'],
+        }
+    }
 }
 
 /// The type of an integer constant (make_const in parse_node.c): int4 if it

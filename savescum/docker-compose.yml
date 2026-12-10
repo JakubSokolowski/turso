@@ -1,0 +1,82 @@
+name: turso-pg-mvcc-eval
+
+services:
+  turso:
+    build:
+      context: ..
+      dockerfile: savescum/server/Dockerfile
+    user: "0:0"
+    entrypoint: ["/usr/local/bin/tursopg"]
+    command:
+      - /var/lib/turso/app.db
+      - --server
+      - 0.0.0.0:5432
+      - --vfs
+      - syscall
+      - --quiet
+    environment:
+      RUST_BACKTRACE: "1"
+      RUST_LOG: "info"
+      TZ: "UTC"
+    volumes:
+      - turso_data:/var/lib/turso
+    ports:
+      - "5432:5432"
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+          cpus: "0.5"
+          pids: 192
+    labels:
+      savescum.oracles.log_patterns: "runtime"
+      savescum.oracles.log_pattern.custom: "database disk image is malformed,SQLITE_CORRUPT,assertion failed,fatal runtime error,internal error:,unreachable"
+      savescum.oracles.interval_ms: "250"
+      savescum.resources: "true"
+      savescum.resources.interval_ms: "500"
+      savescum.resources.max_fd_growth: "96"
+      savescum.resources.max_thread_growth: "64"
+      savescum.resources.max_rss_growth_mib: "160"
+
+  driver:
+    build:
+      context: ./driver
+      dockerfile: Dockerfile
+    environment:
+      PGHOST: "turso"
+      PGPORT: "5432"
+      PGUSER: "postgres"
+      PGDATABASE: "postgres"
+      TZ: "UTC"
+    depends_on:
+      turso:
+        condition: service_started
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.5"
+          pids: 128
+    labels:
+      savescum.role: driver
+      savescum.setup_complete: manual
+      savescum.faults.target: "false"
+      savescum.faults.initial_delay_ms: "200"
+      savescum.faults.min_interval_ms: "300"
+      savescum.faults.max_interval_ms: "900"
+      savescum.faults.restart_delay_ms: "150"
+      savescum.faults.sigterm_grace_ms: "3000"
+      savescum.faults.clock_jump_min_ms: "2000"
+      savescum.faults.clock_jump_max_ms: "15000"
+      savescum.faults.power_loss_mode: "mixed"
+      savescum.faults.power_loss_volume_mib: "48"
+      savescum.faults.power_loss_sync_on_setup_complete: "true"
+      savescum.faults.fail_stop_policy: "restart"
+      savescum.faults.max_concurrent_net_faults: "2"
+      savescum.faults.swarm: "true"
+      savescum.oracles.log_patterns: "js"
+
+volumes:
+  turso_data:
+    labels:
+      savescum.volume_mib: "48"

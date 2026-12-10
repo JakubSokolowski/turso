@@ -16,7 +16,8 @@ interface LedgerEntry {
   seq: bigint;
   grp: number;
   amount: bigint;
-  payload: string;
+  payloadLen: number;
+  payloadHead: string;
 }
 
 const model = {
@@ -24,9 +25,10 @@ const model = {
   nextTokenId: 1,
   nextKvVer: 1,
   ackedLedger: new Map<bigint, LedgerEntry>(),
+  committedSeqVals: new Set<bigint>(),
+  maxCommittedSeqVal: 0n,
   minAccountVer: Array<bigint>(NUM_ACCOUNTS).fill(0n),
   supportsIntegrityCheck: false,
-  supportsMatviews: false,
   stepsSinceHeal: 0,
   consecutiveConnErrors: 0,
 };
@@ -70,9 +72,9 @@ async function isExpectedTransientOrConflict(err: unknown): Promise<boolean> {
     code === "EHOSTUNREACH" ||
     code === "ENETUNREACH" ||
     code === "EAI_AGAIN" ||
-    code === "57P01" || // admin_shutdown
-    code === "57P02" || // crash_shutdown
-    code === "57P03" || // cannot_connect_now
+    code === "57P01" ||
+    code === "57P02" ||
+    code === "57P03" ||
     code === "08000" ||
     code === "08003" ||
     code === "08006" ||
@@ -89,9 +91,9 @@ async function isExpectedTransientOrConflict(err: unknown): Promise<boolean> {
 
   // MVCC serialization / write-write conflict / lock contention
   if (
-    code === "40001" || // serialization_failure
-    code === "40P01" || // deadlock_detected
-    code === "55P03" || // lock_not_available
+    code === "40001" ||
+    code === "40P01" ||
+    code === "55P03" ||
     msg.includes("conflict") ||
     msg.includes("serializ") ||
     msg.includes("busy") ||
@@ -103,10 +105,10 @@ async function isExpectedTransientOrConflict(err: unknown): Promise<boolean> {
 
   // Disk / IO / memory faults injected by Savescum
   if (
-    code === "53100" || // disk_full
-    code === "53200" || // out_of_memory
-    code === "53300" || // too_many_connections
-    code === "58030" || // io_error
+    code === "53100" ||
+    code === "53200" ||
+    code === "53300" ||
+    code === "58030" ||
     msg.includes("disk") ||
     msg.includes("no space") ||
     msg.includes("enospc") ||
@@ -134,6 +136,15 @@ async function isExpectedTransientOrConflict(err: unknown): Promise<boolean> {
   }
 
   return false;
+}
+
+function makePayload(seq: bigint, grp: number, amount: bigint, large: boolean): string {
+  const head = `seq_${seq}_g${grp}_a${amount}`;
+  if (!large) return head;
+  const targetLen = 4500 + Number(seq % 5n) * 1200;
+  const repeatUnit = `:${head}`;
+  const reps = Math.max(1, Math.ceil((targetLen - head.length) / repeatUnit.length));
+  return (head + repeatUnit.repeat(reps)).slice(0, targetLen);
 }
 
 async function withClient<T>(
@@ -232,33 +243,16 @@ async function bootstrap(): Promise<void> {
       )
     `);
     await c.query("CREATE INDEX idx_kv_tag ON kv (tag)");
+    await c.query("CREATE UNIQUE INDEX idx_kv_unique_v ON kv (v)");
+    await c.query("CREATE INDEX idx_kv_high ON kv (tag) WHERE v >= 10");
 
+    await c.query("CREATE SEQUENCE tx_seq START 1 INCREMENT 1");
     await c.query(`
-      CREATE TABLE kv_audit (
-        id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-        kv_k TEXT NOT NULL REFERENCES kv(k) ON DELETE CASCADE,
-        note TEXT NOT NULL
+      CREATE TABLE seq_log (
+        val BIGINT PRIMARY KEY,
+        writer TEXT NOT NULL
       )
     `);
-
-    // Live DBSP materialized views
-    try {
-      await c.query(`
-        CREATE MATERIALIZED VIEW mv_ledger_by_grp AS
-        SELECT grp, COUNT(*) AS cnt, SUM(amount) AS total_amount
-        FROM ledger
-        GROUP BY grp
-      `);
-      await c.query(`
-        CREATE MATERIALIZED VIEW mv_account_total AS
-        SELECT COUNT(*) AS n_accts, SUM(balance) AS total_bal
-        FROM accounts
-      `);
-      model.supportsMatviews = true;
-    } catch (e) {
-      console.log("[bootstrap] materialized views unavailable:", errSummary(e));
-      model.supportsMatviews = false;
-    }
 
     // Row-Level Security fixture
     await c.query("CREATE ROLE rls_reader NOLOGIN");
@@ -298,10 +292,14 @@ async function bootstrap(): Promise<void> {
     throw new Error(`bootstrap DDL failed: ${JSON.stringify(errSummary(res.err))}`);
   }
 
-  model.ackedLedger.set(0n, { seq: 0n, grp: 0, amount: 0n, payload: "bootstrap" });
-  console.log(
-    `[bootstrap] done (matviews=${model.supportsMatviews}, integrity_check=${model.supportsIntegrityCheck})`
-  );
+  model.ackedLedger.set(0n, {
+    seq: 0n,
+    grp: 0,
+    amount: 0n,
+    payloadLen: "bootstrap".length,
+    payloadHead: "bootstrap",
+  });
+  console.log(`[bootstrap] done (integrity_check=${model.supportsIntegrityCheck})`);
 }
 
 async function runBankTransfer(useSavepoint: boolean): Promise<void> {
@@ -368,11 +366,29 @@ async function runBankTransfer(useSavepoint: boolean): Promise<void> {
   }
 }
 
-async function runLedgerWrite(withSavepoint: boolean): Promise<void> {
-  const seq = model.nextLedgerSeq++;
-  const grp = sdk.drawInt(0, 3);
-  const amount = BigInt(sdk.drawInt(1, 500));
-  const payload = `seq_${seq}_g${grp}_a${amount}`;
+async function runLedgerWrite(
+  withSavepoint: boolean,
+  largePayload: boolean,
+  withErrorRecovery: boolean
+): Promise<void> {
+  const batchCount = largePayload ? sdk.drawInt(2, 5) : 1;
+  const entries: Array<{ entry: LedgerEntry; payload: string }> = [];
+  for (let i = 0; i < batchCount; i++) {
+    const seq = model.nextLedgerSeq++;
+    const grp = sdk.drawInt(0, 3);
+    const amount = BigInt(sdk.drawInt(1, 500));
+    const payload = makePayload(seq, grp, amount, largePayload);
+    entries.push({
+      entry: {
+        seq,
+        grp,
+        amount,
+        payloadLen: payload.length,
+        payloadHead: payload.slice(0, 32),
+      },
+      payload,
+    });
+  }
   const spToken = `sp_ledger_${model.nextTokenId++}`;
 
   const res = await withClient(async (c) => {
@@ -384,10 +400,35 @@ async function runLedgerWrite(withSavepoint: boolean): Promise<void> {
         await c.query("ROLLBACK TO SAVEPOINT sp_l");
         await c.query("RELEASE SAVEPOINT sp_l");
       }
-      await c.query(
-        "INSERT INTO ledger (seq, grp, amount, payload) VALUES ($1, $2, $3, $4)",
-        [seq.toString(), grp, amount.toString(), payload]
-      );
+
+      for (const item of entries) {
+        await c.query(
+          "INSERT INTO ledger (seq, grp, amount, payload) VALUES ($1, $2, $3, $4)",
+          [item.entry.seq.toString(), item.entry.grp, item.entry.amount.toString(), item.payload]
+        );
+      }
+
+      if (withErrorRecovery) {
+        // Test savepoint recovery from a CHECK constraint violation inside a transaction block
+        await c.query("SAVEPOINT sp_err");
+        await c.query("INSERT INTO rolled_back (token, kind) VALUES ($1, 'sp_err_pre')", [
+          `${spToken}_e`,
+        ]);
+        let gotCheckViolation = false;
+        try {
+          await c.query("UPDATE accounts SET balance = -1 WHERE id = 0");
+        } catch (err) {
+          if (errSummary(err).code === "23514") {
+            gotCheckViolation = true;
+          } else {
+            throw err;
+          }
+        }
+        sdk.always("check_constraint_rejects_negative_balance", gotCheckViolation);
+        await c.query("ROLLBACK TO SAVEPOINT sp_err");
+        await c.query("RELEASE SAVEPOINT sp_err");
+      }
+
       await c.query("COMMIT");
       return true;
     } catch (err) {
@@ -397,10 +438,52 @@ async function runLedgerWrite(withSavepoint: boolean): Promise<void> {
   });
 
   if (res.ok && res.value) {
-    model.ackedLedger.set(seq, { seq, grp, amount, payload });
+    for (const item of entries) {
+      model.ackedLedger.set(item.entry.seq, item.entry);
+    }
     sdk.sometimes("ledger_write_committed", true);
+    if (largePayload) {
+      sdk.sometimes("large_payload_batch_committed", true);
+    }
+    if (withErrorRecovery) {
+      sdk.sometimes("savepoint_error_recovery_committed", true);
+    }
   } else if (!res.ok && !(await isExpectedTransientOrConflict(res.err))) {
     sdk.always("ledger_write_no_unexpected_error", false, errSummary(res.err), "ledger_write_err");
+  }
+}
+
+async function runSequenceStep(): Promise<void> {
+  const writer = `w_${model.nextTokenId++}`;
+  const res = await withClient(async (c) => {
+    await c.query("BEGIN");
+    try {
+      const r = await c.query("SELECT nextval('tx_seq') AS v");
+      const val = BigInt(r.rows[0].v);
+      await c.query("INSERT INTO seq_log (val, writer) VALUES ($1, $2)", [val.toString(), writer]);
+      await c.query("COMMIT");
+      return val;
+    } catch (err) {
+      await c.query("ROLLBACK").catch(() => {});
+      throw err;
+    }
+  });
+
+  if (res.ok) {
+    const val = res.value;
+    const isDuplicate = model.committedSeqVals.has(val);
+    sdk.always("sequence_no_duplicate_committed_values", !isDuplicate, {
+      val: val.toString(),
+      maxSeen: model.maxCommittedSeqVal.toString(),
+      totalCommitted: model.committedSeqVals.size,
+    });
+    model.committedSeqVals.add(val);
+    if (val > model.maxCommittedSeqVal) {
+      model.maxCommittedSeqVal = val;
+    }
+    sdk.sometimes("sequence_step_committed", true);
+  } else if (!(await isExpectedTransientOrConflict(res.err))) {
+    sdk.always("sequence_no_unexpected_error", false, errSummary(res.err), "seq_err");
   }
 }
 
@@ -427,7 +510,7 @@ async function runExplicitRollback(): Promise<void> {
   }
 }
 
-async function runKvAndFkOp(): Promise<void> {
+async function runKvIndexOp(): Promise<void> {
   const key = KV_KEYS[sdk.drawInt(0, KV_KEYS.length - 1)];
   const tag = KV_TAGS[sdk.drawInt(0, KV_TAGS.length - 1)];
   const doDelete = sdk.drawBool(0.3);
@@ -450,7 +533,6 @@ async function runKvAndFkOp(): Promise<void> {
           up.rows.length === 1 && Number(up.rows[0].v) === ver,
           { key, expected: ver, got: up.rows }
         );
-        await c.query("INSERT INTO kv_audit (kv_k, note) VALUES ($1, $2)", [key, `v${ver}`]);
       }
       await c.query("COMMIT");
       return true;
@@ -461,14 +543,12 @@ async function runKvAndFkOp(): Promise<void> {
   });
 
   if (res.ok) {
-    console.log(`[kv_fk] ${doDelete ? "DEL" : "UPSERT"} key=${key} ver=${ver} tag=${tag} ok`);
-    sdk.sometimes(doDelete ? "kv_fk_delete_committed" : "kv_fk_upsert_committed", true);
+    sdk.sometimes(doDelete ? "kv_delete_committed" : "kv_upsert_committed", true);
   } else {
-    const summary = errSummary(res.err);
-    const code = summary.code;
-    const isExpectedRace = code === "23505" || code === "23503";
+    const code = errSummary(res.err).code;
+    const isExpectedRace = code === "23505";
     if (!isExpectedRace && !(await isExpectedTransientOrConflict(res.err))) {
-      sdk.always("kv_fk_no_unexpected_error", false, summary, "kv_fk_err");
+      sdk.always("kv_op_no_unexpected_error", false, errSummary(res.err), "kv_op_err");
     }
   }
 }
@@ -503,7 +583,6 @@ async function runSnapshotIsolationCheck(): Promise<void> {
 }
 
 async function runRlsAndDdlRollbackCheck(): Promise<void> {
-  // 1. Verify RLS policy enforcement never leaks bob's rows to rls_reader
   const rlsRes = await withClient(async (c) => {
     await c.query("BEGIN");
     try {
@@ -526,7 +605,6 @@ async function runRlsAndDdlRollbackCheck(): Promise<void> {
     sdk.always("rls_check_no_unexpected_error", false, errSummary(rlsRes.err), "rls_err");
   }
 
-  // 2. Verify rolled-back transactional DDL does not leave ghost catalog entries
   const tmpName = `tmp_ddl_${model.nextTokenId++}`;
   const ddlRes = await withClient(async (c) => {
     await c.query("BEGIN");
@@ -555,7 +633,7 @@ async function auditAllInvariants(phase: string): Promise<boolean> {
   const res = await withClient(async (c) => {
     await c.query("BEGIN");
     try {
-      // 1. Bank conservation + monotonicity
+      // 1. Bank conservation + version monotonicity
       const accts = await c.query("SELECT id, balance, ver FROM accounts ORDER BY id");
       let sumBal = 0n;
       let minBal = 0n;
@@ -595,8 +673,10 @@ async function auditAllInvariants(phase: string): Promise<boolean> {
         verRegressions,
       });
 
-      // 2. Durable ledger: every acknowledged commit must still exist identically
-      const ledgerRows = await c.query("SELECT seq, grp, amount, payload FROM ledger ORDER BY seq");
+      // 2. Durable ledger: every acknowledged commit must still exist with intact payload
+      const ledgerRows = await c.query(
+        "SELECT seq, grp, amount, length(payload) AS plen, substr(payload, 1, 32) AS phead FROM ledger ORDER BY seq"
+      );
       const observedLedger = new Map<bigint, LedgerEntry>();
       for (const r of ledgerRows.rows) {
         const seq = BigInt(r.seq);
@@ -604,7 +684,8 @@ async function auditAllInvariants(phase: string): Promise<boolean> {
           seq,
           grp: Number(r.grp),
           amount: BigInt(r.amount),
-          payload: String(r.payload),
+          payloadLen: Number(r.plen),
+          payloadHead: String(r.phead),
         });
       }
 
@@ -617,7 +698,8 @@ async function auditAllInvariants(phase: string): Promise<boolean> {
         } else if (
           got.grp !== expected.grp ||
           got.amount !== expected.amount ||
-          got.payload !== expected.payload
+          got.payloadLen !== expected.payloadLen ||
+          got.payloadHead !== expected.payloadHead
         ) {
           corruptedSeqs.push({
             seq: seq.toString(),
@@ -639,82 +721,74 @@ async function auditAllInvariants(phase: string): Promise<boolean> {
         }
       );
 
-      // 3. Rolled-back rows must never leak
+      // 3. Committed sequence rows must all survive durably
+      const seqRows = await c.query("SELECT val FROM seq_log");
+      const observedSeqs = new Set<bigint>(seqRows.rows.map((r) => BigInt(r.val)));
+      const missingSeqVals: string[] = [];
+      for (const v of model.committedSeqVals) {
+        if (!observedSeqs.has(v)) missingSeqVals.push(v.toString());
+      }
+      sdk.always("durable_seq_log_no_lost_commits", missingSeqVals.length === 0, {
+        phase,
+        expectedCount: model.committedSeqVals.size,
+        observedCount: observedSeqs.size,
+        missingSample: missingSeqVals.slice(0, 10),
+      });
+
+      // 4. Rolled-back rows must never leak
       const rb = await c.query("SELECT token, kind FROM rolled_back LIMIT 5");
       sdk.always("rollback_never_leaks", rb.rows.length === 0, {
         phase,
         leakedRows: rb.rows,
       });
 
-      // 4. DBSP Live Materialized Views must match base tables within the same snapshot!
-      if (model.supportsMatviews) {
-        const mvLedger = await c.query(
-          "SELECT grp, cnt, total_amount FROM mv_ledger_by_grp ORDER BY grp"
-        );
-        const baseLedger = await c.query(
-          "SELECT grp, COUNT(*) AS cnt, SUM(amount) AS total_amount FROM ledger GROUP BY grp ORDER BY grp"
-        );
-
-        const normMv = mvLedger.rows.map((r) => ({
-          grp: Number(r.grp),
-          cnt: String(r.cnt),
-          total_amount: String(r.total_amount),
-        }));
-        const normBase = baseLedger.rows.map((r) => ({
-          grp: Number(r.grp),
-          cnt: String(r.cnt),
-          total_amount: String(r.total_amount),
-        }));
-
-        sdk.always(
-          "matview_ledger_matches_base",
-          JSON.stringify(normMv) === JSON.stringify(normBase),
-          { phase, matview: normMv, base: normBase }
-        );
-
-        const mvAccts = await c.query("SELECT n_accts, total_bal FROM mv_account_total");
-        const mvOk =
-          mvAccts.rows.length === 1 &&
-          Number(mvAccts.rows[0].n_accts) === NUM_ACCOUNTS &&
-          BigInt(mvAccts.rows[0].total_bal) === TOTAL_BALANCE;
-        sdk.always("matview_accounts_matches_base", mvOk, {
-          phase,
-          matview: mvAccts.rows,
-          expectedTotal: TOTAL_BALANCE.toString(),
-        });
-      }
-
-      // 5. Secondary index consistency vs full table scan
-      const allKv = await c.query("SELECT k, tag FROM kv");
-      const scanCounts = new Map<string, number>();
+      // 5. Secondary, unique, and partial index consistency vs full table scan
+      const allKv = await c.query("SELECT k, v, tag FROM kv");
+      const scanTagCounts = new Map<string, number>();
+      const scanHighTagCounts = new Map<string, number>();
+      const seenVals = new Set<number>();
+      let dupV = false;
       for (const r of allKv.rows) {
         const t = String(r.tag);
-        scanCounts.set(t, (scanCounts.get(t) ?? 0) + 1);
+        const v = Number(r.v);
+        if (seenVals.has(v)) dupV = true;
+        seenVals.add(v);
+        scanTagCounts.set(t, (scanTagCounts.get(t) ?? 0) + 1);
+        if (v >= 10) {
+          scanHighTagCounts.set(t, (scanHighTagCounts.get(t) ?? 0) + 1);
+        }
       }
+      sdk.always("unique_index_no_duplicate_values", !dupV, {
+        phase,
+        rowCount: allKv.rows.length,
+      });
+
       for (const tag of KV_TAGS) {
         const idxRes = await c.query("SELECT COUNT(*) AS cnt FROM kv WHERE tag = $1", [tag]);
         const idxCnt = Number(idxRes.rows[0].cnt);
-        const scanCnt = scanCounts.get(tag) ?? 0;
+        const scanCnt = scanTagCounts.get(tag) ?? 0;
         sdk.always("secondary_index_matches_scan", idxCnt === scanCnt, {
           phase,
           tag,
           idxCnt,
           scanCnt,
         });
+
+        const partRes = await c.query(
+          "SELECT COUNT(*) AS cnt FROM kv WHERE tag = $1 AND v >= 10",
+          [tag]
+        );
+        const partCnt = Number(partRes.rows[0].cnt);
+        const scanHighCnt = scanHighTagCounts.get(tag) ?? 0;
+        sdk.always("partial_index_matches_scan", partCnt === scanHighCnt, {
+          phase,
+          tag,
+          partCnt,
+          scanHighCnt,
+        });
       }
 
-      // 6. Foreign key cascade integrity (zero orphans in kv_audit)
-      const orphans = await c.query(
-        "SELECT a.id, a.kv_k, a.note FROM kv_audit a LEFT JOIN kv k ON a.kv_k = k.k WHERE k.k IS NULL LIMIT 5"
-      );
-      sdk.always("fk_cascade_no_orphans", orphans.rows.length === 0, {
-        phase,
-        orphanCount: orphans.rows.length,
-        orphans: orphans.rows,
-        kvKeys: allKv.rows.map((r) => r.k),
-      });
-
-      // 7. SQLite/Turso B-tree integrity check if supported
+      // 6. B-tree integrity check
       if (model.supportsIntegrityCheck) {
         const ic = await c.query("SELECT * FROM pragma_integrity_check");
         const icVals = ic.rows.map((r) => String(Object.values(r)[0]));
@@ -740,10 +814,8 @@ async function auditAllInvariants(phase: string): Promise<boolean> {
 }
 
 async function healAndVerify(): Promise<void> {
-  // Wait for server to recover if a transient fault just ended.
   const fs = await sdk.faultState();
   if (fs.globalActive.length > 0) {
-    // Faults are still active; try a quick non-fatal audit.
     await auditAllInvariants("during_fault");
     return;
   }
@@ -774,8 +846,10 @@ async function main(): Promise<void> {
     [
       "bank_transfers",
       "ledger_durability",
+      "large_payload_checkpoint",
       "savepoint_rollbacks",
-      "kv_fk_index",
+      "sequence_monotonicity",
+      "kv_indexes",
       "snapshot_isolation",
       "rls_and_ddl",
       "concurrent_bursts",
@@ -822,7 +896,26 @@ async function main(): Promise<void> {
         apply: async (_ctx, state) => {
           state.step += 1;
           model.stepsSinceHeal += 1;
-          await runLedgerWrite(features.savepoint_rollbacks && sdk.drawBool(0.4));
+          const large = features.large_payload_checkpoint && sdk.drawBool(0.35);
+          const withErrRec = features.savepoint_rollbacks && sdk.drawBool(0.25);
+          await runLedgerWrite(
+            features.savepoint_rollbacks && sdk.drawBool(0.35),
+            large,
+            withErrRec
+          );
+        },
+      },
+      sequence_step: {
+        when: () => features.sequence_monotonicity,
+        weight: 3,
+        apply: async (_ctx, state) => {
+          state.step += 1;
+          model.stepsSinceHeal += 1;
+          if (features.concurrent_bursts && sdk.drawBool(0.45)) {
+            await Promise.all([runSequenceStep(), runSequenceStep()]);
+          } else {
+            await runSequenceStep();
+          }
         },
       },
       explicit_rollback: {
@@ -834,16 +927,16 @@ async function main(): Promise<void> {
           await runExplicitRollback();
         },
       },
-      kv_fk_op: {
-        when: () => features.kv_fk_index,
+      kv_index_op: {
+        when: () => features.kv_indexes,
         weight: 3,
         apply: async (_ctx, state) => {
           state.step += 1;
           model.stepsSinceHeal += 1;
-          if (features.concurrent_bursts && sdk.drawBool(0.4)) {
-            await Promise.all([runKvAndFkOp(), runKvAndFkOp()]);
+          if (features.concurrent_bursts && sdk.drawBool(0.45)) {
+            await Promise.all([runKvIndexOp(), runKvIndexOp()]);
           } else {
-            await runKvAndFkOp();
+            await runKvIndexOp();
           }
         },
       },

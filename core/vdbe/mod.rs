@@ -71,7 +71,6 @@ use smallvec::SmallVec;
 use crate::ast::{EqpFormat, ResolveType};
 #[cfg(feature = "json")]
 use crate::json::JsonCacheCell;
-use crate::sync::RwLock;
 use crate::{
     storage::pager::Pager,
     translate::plan::ResultSetColumn,
@@ -1246,7 +1245,9 @@ pub struct ProgramState {
     /// Marker which tells about auto transaction cleanup necessary for that connection in case of reset
     /// This is used when statement in auto-commit mode reseted after previous uncomplete execution - in which case we may need to rollback transaction started on previous attempt
     pub(crate) auto_txn_cleanup: TxnCleanup,
-    pub explain_state: RwLock<ExplainState>,
+    /// The state of an EXPLAIN statement. Only EXPLAIN steps make it, so the
+    /// other statements do not keep its memory.
+    explain_state: Option<Box<ExplainState>>,
     /// Scratch buffer for [Insn::HashDistinct] to avoid per-row allocations.
     distinct_key_values: Vec<Value>,
     hash_tables: FxHashMap<usize, HashTable>,
@@ -1434,7 +1435,7 @@ impl ProgramState {
             attached_savepoint_pagers: Vec::new(),
             n_change: AtomicI64::new(0),
             n_total_change: AtomicI64::new(0),
-            explain_state: RwLock::new(ExplainState::default()),
+            explain_state: None,
             pending_fail_error: None,
             halt_in_progress: false,
             pending_cdc_info: None,
@@ -1658,10 +1659,12 @@ impl ProgramState {
         self.has_stmt_transaction = false;
         self.distinct_key_values.clear();
         self.attached_savepoint_pagers.clear();
+        // reset has exclusive access, so no atomic store is needed.
         *self.n_change.get_mut() = 0;
         *self.n_total_change.get_mut() = 0;
-        // reset has exclusive access, so no lock or atomic store is needed.
-        self.explain_state.get_mut().clear();
+        if let Some(explain_state) = &mut self.explain_state {
+            explain_state.clear();
+        }
         self.pending_fail_error = None;
         self.halt_in_progress = false;
         self.pending_cdc_info = None;
@@ -2724,7 +2727,7 @@ impl Program {
 
         state.metrics.vm_steps = state.metrics.vm_steps.wrapping_add(1);
 
-        let mut explain_state = state.explain_state.write();
+        let explain_state = state.explain_state.get_or_insert_default();
 
         // Advance to the next subprogram if the current one is finished
         loop {

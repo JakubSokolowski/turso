@@ -56,7 +56,7 @@ function isCorruptionError(err: unknown): boolean {
   );
 }
 
-function isExpectedTransientOrConflict(err: unknown): boolean {
+async function isExpectedTransientOrConflict(err: unknown): Promise<boolean> {
   const { code, message } = errSummary(err);
   const msg = message.toLowerCase();
   if (isCorruptionError(err)) return false;
@@ -121,7 +121,7 @@ function isExpectedTransientOrConflict(err: unknown): boolean {
   }
 
   // Under active disk/memory/pids faults, Turso may surface an internal SQLSTATE XX000
-  const fs = sdk.faultState();
+  const fs = await sdk.faultState();
   if (
     code === "XX000" &&
     (fs.isActive("turso", "disk_io_error") ||
@@ -363,7 +363,7 @@ async function runBankTransfer(useSavepoint: boolean): Promise<void> {
     if (useSavepoint) {
       sdk.sometimes("bank_transfer_with_savepoint_committed", true);
     }
-  } else if (!res.ok && !isExpectedTransientOrConflict(res.err)) {
+  } else if (!res.ok && !(await isExpectedTransientOrConflict(res.err))) {
     sdk.always("bank_transfer_no_unexpected_error", false, errSummary(res.err), "bank_transfer_err");
   }
 }
@@ -399,7 +399,7 @@ async function runLedgerWrite(withSavepoint: boolean): Promise<void> {
   if (res.ok && res.value) {
     model.ackedLedger.set(seq, { seq, grp, amount, payload });
     sdk.sometimes("ledger_write_committed", true);
-  } else if (!res.ok && !isExpectedTransientOrConflict(res.err)) {
+  } else if (!res.ok && !(await isExpectedTransientOrConflict(res.err))) {
     sdk.always("ledger_write_no_unexpected_error", false, errSummary(res.err), "ledger_write_err");
   }
 }
@@ -422,7 +422,7 @@ async function runExplicitRollback(): Promise<void> {
 
   if (res.ok) {
     sdk.sometimes("explicit_rollback_completed", true);
-  } else if (!isExpectedTransientOrConflict(res.err)) {
+  } else if (!(await isExpectedTransientOrConflict(res.err))) {
     sdk.always("explicit_rollback_no_unexpected_error", false, errSummary(res.err), "rollback_err");
   }
 }
@@ -461,12 +461,14 @@ async function runKvAndFkOp(): Promise<void> {
   });
 
   if (res.ok) {
+    console.log(`[kv_fk] ${doDelete ? "DEL" : "UPSERT"} key=${key} ver=${ver} tag=${tag} ok`);
     sdk.sometimes(doDelete ? "kv_fk_delete_committed" : "kv_fk_upsert_committed", true);
   } else {
-    const code = errSummary(res.err).code;
+    const summary = errSummary(res.err);
+    const code = summary.code;
     const isExpectedRace = code === "23505" || code === "23503";
-    if (!isExpectedRace && !isExpectedTransientOrConflict(res.err)) {
-      sdk.always("kv_fk_no_unexpected_error", false, errSummary(res.err), "kv_fk_err");
+    if (!isExpectedRace && !(await isExpectedTransientOrConflict(res.err))) {
+      sdk.always("kv_fk_no_unexpected_error", false, summary, "kv_fk_err");
     }
   }
 }
@@ -495,7 +497,7 @@ async function runSnapshotIsolationCheck(): Promise<void> {
     }
   });
 
-  if (!res.ok && !isExpectedTransientOrConflict(res.err)) {
+  if (!res.ok && !(await isExpectedTransientOrConflict(res.err))) {
     sdk.always("snapshot_check_no_unexpected_error", false, errSummary(res.err), "snapshot_err");
   }
 }
@@ -520,7 +522,7 @@ async function runRlsAndDdlRollbackCheck(): Promise<void> {
       throw err;
     }
   });
-  if (!rlsRes.ok && !isExpectedTransientOrConflict(rlsRes.err)) {
+  if (!rlsRes.ok && !(await isExpectedTransientOrConflict(rlsRes.err))) {
     sdk.always("rls_check_no_unexpected_error", false, errSummary(rlsRes.err), "rls_err");
   }
 
@@ -544,7 +546,7 @@ async function runRlsAndDdlRollbackCheck(): Promise<void> {
       throw err;
     }
   });
-  if (!ddlRes.ok && !isExpectedTransientOrConflict(ddlRes.err)) {
+  if (!ddlRes.ok && !(await isExpectedTransientOrConflict(ddlRes.err))) {
     sdk.always("ddl_rollback_no_unexpected_error", false, errSummary(ddlRes.err), "ddl_rollback_err");
   }
 }
@@ -703,11 +705,13 @@ async function auditAllInvariants(phase: string): Promise<boolean> {
 
       // 6. Foreign key cascade integrity (zero orphans in kv_audit)
       const orphans = await c.query(
-        "SELECT COUNT(*) AS cnt FROM kv_audit a LEFT JOIN kv k ON a.kv_k = k.k WHERE k.k IS NULL"
+        "SELECT a.id, a.kv_k, a.note FROM kv_audit a LEFT JOIN kv k ON a.kv_k = k.k WHERE k.k IS NULL LIMIT 5"
       );
-      sdk.always("fk_cascade_no_orphans", Number(orphans.rows[0].cnt) === 0, {
+      sdk.always("fk_cascade_no_orphans", orphans.rows.length === 0, {
         phase,
-        orphanCount: Number(orphans.rows[0].cnt),
+        orphanCount: orphans.rows.length,
+        orphans: orphans.rows,
+        kvKeys: allKv.rows.map((r) => r.k),
       });
 
       // 7. SQLite/Turso B-tree integrity check if supported
@@ -729,7 +733,7 @@ async function auditAllInvariants(phase: string): Promise<boolean> {
     }
   }, 4000);
 
-  if (!res.ok && !isExpectedTransientOrConflict(res.err)) {
+  if (!res.ok && !(await isExpectedTransientOrConflict(res.err))) {
     sdk.always("audit_no_unexpected_error", false, errSummary(res.err), "audit_err");
   }
   return res.ok;
@@ -737,7 +741,7 @@ async function auditAllInvariants(phase: string): Promise<boolean> {
 
 async function healAndVerify(): Promise<void> {
   // Wait for server to recover if a transient fault just ended.
-  const fs = sdk.faultState();
+  const fs = await sdk.faultState();
   if (fs.globalActive.length > 0) {
     // Faults are still active; try a quick non-fatal audit.
     await auditAllInvariants("during_fault");
@@ -748,7 +752,7 @@ async function healAndVerify(): Promise<void> {
     "server_recovers_after_faults",
     10_000,
     async () => {
-      if (sdk.faultState().globalActive.length > 0) return true;
+      if ((await sdk.faultState()).globalActive.length > 0) return true;
       return await auditAllInvariants("post_heal");
     },
     { pollIntervalMs: 150 }

@@ -2083,19 +2083,22 @@ fn class_name_is_taken(conn: &Arc<Connection>, namespace: &Qualifier, name: &str
 
 /// Whether `name`, called with no arguments, resolves to a function that is
 /// neither an aggregate nor a window function. The lookup order is core's:
-/// the dialect's functions, then the registered ones.
+/// the dialect's functions, then the functions that users defined, then the
+/// registered ones.
 fn is_scalar_function(conn: &Arc<Connection>, name: &str) -> bool {
     match PostgresDialect::default().resolve_function(name, 0) {
         Ok(Some(Func::Agg(_) | Func::Window(_))) => false,
         Ok(Some(_)) => true,
         Ok(None) => {
-            conn.get_syms_functions()
-                .iter()
-                .any(|(function, is_aggregate, arg_count, _)| {
-                    !is_aggregate
-                        && matches!(arg_count, 0 | -1)
-                        && function.eq_ignore_ascii_case(name)
-                })
+            crate::sql_functions::is_function_without_arguments(conn, name)
+                || conn
+                    .get_syms_functions()
+                    .iter()
+                    .any(|(function, is_aggregate, arg_count, _)| {
+                        !is_aggregate
+                            && matches!(arg_count, 0 | -1)
+                            && function.eq_ignore_ascii_case(name)
+                    })
         }
         Err(_) => false,
     }

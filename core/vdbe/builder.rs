@@ -2910,6 +2910,15 @@ impl ProgramBuilder {
             && self.flags.is_multi_write()
             && self.may_abort();
 
+        // At run time, only the metadata of the result columns (their names,
+        // types and origins) reads the table references. A program with no
+        // result column, such as an INSERT, UPDATE or DELETE without
+        // RETURNING, does not keep them.
+        let table_references = if self.result_columns.is_empty() {
+            TableReferences::default()
+        } else {
+            self.table_references
+        };
         let prepared = PreparedProgram {
             max_registers: self.next_free_register,
             insns: self.insns,
@@ -2922,7 +2931,7 @@ impl ProgramBuilder {
             result_columns: self.result_columns,
             result_column_types: self.result_column_types,
             result_array_decode: self.result_array_decode,
-            table_references: self.table_references,
+            table_references,
             sql: sql.to_string(),
             refreshes_analyze_stats: sql
                 .trim_start()

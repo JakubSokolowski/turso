@@ -1282,7 +1282,7 @@ fn ensure_index_method_context(
     // Arc, not a deep clone: an opcode that yields on IO re-enters and calls
     // this again — a cold FTS open does that hundreds of times per megabyte,
     // and cloning the context's four heap strings each time adds up.
-    if let Some(context) = state.index_method_contexts[cursor_id].as_ref() {
+    if let Some(Some(context)) = state.index_method_contexts.get(cursor_id) {
         return Ok(Arc::clone(context));
     }
     let context = Arc::new(crate::index_method::IndexMethodContext::new(
@@ -1290,6 +1290,12 @@ fn ensure_index_method_context(
         database_id,
         &attachment.definition(),
     )?);
+    // The first index-method cursor of the statement makes the list.
+    if state.index_method_contexts.is_empty() {
+        state
+            .index_method_contexts
+            .resize(state.cursors.len(), None);
+    }
     state.index_method_contexts[cursor_id] = Some(Arc::clone(&context));
     Ok(context)
 }
@@ -4175,7 +4181,8 @@ pub(crate) fn index_method_stage_statement_all(state: &mut ProgramState) -> IORe
                 state.cursors[cursor_id].as_ref(),
                 Some(Cursor::IndexMethod(_))
             ) {
-                let Some(context) = state.index_method_contexts[cursor_id].clone() else {
+                let Some(Some(context)) = state.index_method_contexts.get(cursor_id).cloned()
+                else {
                     return Err(LimboError::InternalError(format!(
                         "index-method cursor {cursor_id} has no execution context"
                     ))
@@ -4238,7 +4245,7 @@ pub(crate) fn index_method_abort_statement_all(state: &mut ProgramState) {
         let Some(Cursor::IndexMethod(cursor)) = cursor_opt else {
             continue;
         };
-        let Some(context) = state.index_method_contexts[cursor_id].as_ref() else {
+        let Some(Some(context)) = state.index_method_contexts.get(cursor_id) else {
             // Every opcode that installs an index-method cursor builds its
             // context first, so this cursor cannot have pending work.
             debug_assert!(
@@ -4284,7 +4291,7 @@ pub(crate) fn index_method_on_transaction_committed_all(
         let Some(Cursor::IndexMethod(cursor)) = cursor_opt else {
             continue;
         };
-        let Some(context) = state.index_method_contexts[cursor_id].as_ref() else {
+        let Some(Some(context)) = state.index_method_contexts.get(cursor_id) else {
             // Every opcode that installs an index-method cursor builds its
             // context first, so this cursor cannot have pending work.
             debug_assert!(
@@ -4332,8 +4339,10 @@ fn register_index_method_transactions(
         let Some(Cursor::IndexMethod(cursor)) = state.cursors[cursor_id].take() else {
             unreachable!("cursor kind checked above")
         };
-        let context = state.index_method_contexts[cursor_id]
-            .take()
+        let context = state
+            .index_method_contexts
+            .get_mut(cursor_id)
+            .and_then(Option::take)
             .ok_or_else(|| {
                 LimboError::InternalError(format!(
                     "index-method cursor {cursor_id} has no execution context"
@@ -15118,8 +15127,10 @@ pub fn op_close(
 ) -> InsnResult {
     load_insn!(Close { cursor_id }, insn);
     if let Some(Cursor::IndexMethod(cursor)) = state.cursors[*cursor_id].as_mut() {
-        let context = state.index_method_contexts[*cursor_id]
-            .as_ref()
+        let context = state
+            .index_method_contexts
+            .get(*cursor_id)
+            .and_then(Option::as_ref)
             .ok_or_else(|| {
                 LimboError::InternalError(format!(
                     "index-method cursor {cursor_id} closed without an execution context"
@@ -15130,8 +15141,10 @@ pub fn op_close(
         let Some(Cursor::IndexMethod(cursor)) = state.cursors[*cursor_id].take() else {
             unreachable!("cursor variant checked above");
         };
-        let context = state.index_method_contexts[*cursor_id]
-            .take()
+        let context = state
+            .index_method_contexts
+            .get_mut(*cursor_id)
+            .and_then(Option::take)
             .expect("index-method context checked above");
         state.closed_index_method_cursors.push((cursor, context));
     }

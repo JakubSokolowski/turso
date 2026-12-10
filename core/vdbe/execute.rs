@@ -1909,7 +1909,7 @@ pub fn op_rewind(
     );
     assert!(pc_if_empty.is_offset());
     // Like SQLite, positioning the cursor cancels a DeferredSeek still pending on it.
-    state.deferred_seeks[*cursor_id] = None;
+    state.cancel_deferred_seek(*cursor_id);
     // Clear any bloom filter associated with this cursor so stale filter data
     // does not incorrectly reject valid matches in subsequent iterations.
     if let Some(filter) = state.get_bloom_filter_mut(*cursor_id) {
@@ -1953,7 +1953,7 @@ pub fn op_last(
     );
     assert!(pc_if_empty.is_offset());
     // Like SQLite, positioning the cursor cancels a DeferredSeek still pending on it.
-    state.deferred_seeks[*cursor_id] = None;
+    state.cancel_deferred_seek(*cursor_id);
     let is_empty = {
         let cursor = must_be_btree_cursor!(*cursor_id, program.cursor_ref, state, "Last");
         let cursor = cursor.as_btree_mut();
@@ -1994,7 +1994,12 @@ pub fn op_column(
         },
         insn
     );
-    let result = if state.active_op_state.is_idle() && state.deferred_seeks[*cursor_id].is_none() {
+    let result = if state.active_op_state.is_idle()
+        && state
+            .deferred_seeks
+            .get(*cursor_id)
+            .is_none_or(Option::is_none)
+    {
         let result = op_column_fetch(program, state, *cursor_id, *column, *dest, default)?;
         if matches!(result, InsnFunctionStepResult::Step) {
             state.pc += 1;
@@ -2035,7 +2040,12 @@ pub fn op_column_range(
         },
         insn
     );
-    let result = if state.active_op_state.is_idle() && state.deferred_seeks[*cursor_id].is_none() {
+    let result = if state.active_op_state.is_idle()
+        && state
+            .deferred_seeks
+            .get(*cursor_id)
+            .is_none_or(Option::is_none)
+    {
         let result =
             op_column_range_fetch(program, state, *cursor_id, *start_column, *dest, defaults)?;
         if matches!(result, InsnFunctionStepResult::Step) {
@@ -2119,7 +2129,11 @@ fn op_column_deferred(
                 if state.get_cursor(cursor_id).get_null_flag() {
                     fetch.write_null_regs(state);
                     break 'outer;
-                } else if let Some(deferred) = state.deferred_seeks[cursor_id].take() {
+                } else if let Some(deferred) = state
+                    .deferred_seeks
+                    .get_mut(cursor_id)
+                    .and_then(Option::take)
+                {
                     *state.active_op_state.column() = OpColumnState::Seek {
                         rowid: deferred.rowid,
                         table_cursor_id: deferred.table_cursor_id,
@@ -6548,7 +6562,7 @@ pub fn op_row_id(
     _pager: &Arc<Pager>,
 ) -> InsnResult {
     load_insn!(RowId { cursor_id, dest }, insn);
-    if let Some(deferred) = &state.deferred_seeks[*cursor_id] {
+    if let Some(Some(deferred)) = state.deferred_seeks.get(*cursor_id) {
         let rowid = deferred.rowid;
         // SQLite gives a null row priority over a pending deferred seek.
         // A later outer join can leave both states set on one cursor.
@@ -6737,7 +6751,7 @@ pub fn op_deferred_seek(
     // SQLite clears the table's null row when the index identifies a row.
     // The table read stays deferred until a later instruction needs it.
     state.get_cursor(*table_cursor_id).set_null_flag(false);
-    state.deferred_seeks[*table_cursor_id] = Some(DeferredSeekState {
+    *state.deferred_seek_mut(*table_cursor_id) = Some(DeferredSeekState {
         index_cursor_id: *index_cursor_id,
         table_cursor_id: *table_cursor_id,
         rowid,
@@ -6758,15 +6772,17 @@ pub fn op_finish_seek(
     _pager: &Arc<Pager>,
 ) -> InsnResult {
     load_insn!(FinishSeek { cursor_id }, insn);
-    let Some(rowid) = state.deferred_seeks[*cursor_id]
-        .as_ref()
+    let Some(rowid) = state
+        .deferred_seeks
+        .get(*cursor_id)
+        .and_then(Option::as_ref)
         .map(|deferred| deferred.rowid)
     else {
         state.pc += 1;
         return Ok(InsnFunctionStepResult::Step);
     };
     return_if_io!(state, seek_deferred_row(state, *cursor_id, rowid));
-    state.deferred_seeks[*cursor_id] = None;
+    state.cancel_deferred_seek(*cursor_id);
     count_deferred_seek(state);
     state.pc += 1;
     Ok(InsnFunctionStepResult::Step)
@@ -6863,7 +6879,7 @@ pub fn op_seek(
     );
     // Like SQLite, positioning the cursor cancels a DeferredSeek still pending on it.
     // Otherwise RowId and Column would keep reading the row that seek saved.
-    state.deferred_seeks[*cursor_id] = None;
+    state.cancel_deferred_seek(*cursor_id);
     let has_null_that_cannot_match = match insn {
         Insn::SeekGE {
             eq_only: true,

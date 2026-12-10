@@ -40,11 +40,9 @@ def get_user_email(username):
     if username in user_mapping:
         return f"{user_mapping[username]['name']} <{user_mapping[username]['email']}>"
 
-    # Try to get user info from gh CLI
-    output, _, returncode = run_command(f"gh api users/{username}")
-    if returncode == 0:
-        user_data = json.loads(output)
-        name = user_data.get("name", username)
+    user_data = get_user_data(username)
+    if user_data is not None:
+        name = user_data.get("name") or username
         email = user_data.get("email")
         if email:
             return f"{name} <{email}>"
@@ -55,32 +53,84 @@ def get_user_email(username):
 
 
 def get_pr_info(pr_number):
-    output, error, returncode = run_command(
-        f"gh pr view {pr_number} --json number,title,author,headRefName,body,reviews"
-    )
-    if returncode != 0:
-        print(f"Error fetching PR #{pr_number}: {error}")
+    pr_data = gh_api_json(f"repos/{{owner}}/{{repo}}/pulls/{pr_number}")
+    if pr_data is None:
+        print(f"Error fetching PR #{pr_number}")
         sys.exit(1)
 
-    pr_data = json.loads(output)
-
     reviewed_by = []
-    for review in pr_data.get("reviews", []):
-        if review["state"] == "APPROVED":
-            reviewed_by.append(get_user_email(review["author"]["login"]))
+    for review in gh_api_list(f"repos/{{owner}}/{{repo}}/pulls/{pr_number}/reviews"):
+        # The user of a review is None when the GitHub account was deleted.
+        if review["state"] == "APPROVED" and review.get("user"):
+            reviewed_by.append(get_user_email(review["user"]["login"]))
 
     # Remove duplicates while preserving order
     reviewed_by = list(dict.fromkeys(reviewed_by))
 
+    author = pr_data["user"]["login"]
+    if pr_data["user"]["type"] == "Bot":
+        # Older merge commits name a GitHub App as "app/<name>", as `gh pr view` does.
+        author_name = "app/" + author.removesuffix("[bot]")
+    else:
+        author_name = get_user_name(author)
     return {
         "number": pr_data["number"],
         "title": pr_data["title"],
-        "author": pr_data["author"]["login"],
-        "author_name": pr_data["author"].get("name", pr_data["author"]["login"]),
-        "head": pr_data["headRefName"],
+        "author": author,
+        "author_name": author_name,
+        "head": pr_data["head"]["ref"],
+        "head_sha": pr_data["head"]["sha"],
         "body": (pr_data.get("body") or "").strip(),
         "reviewed_by": reviewed_by,
     }
+
+
+def get_user_name(username):
+    user_data = get_user_data(username)
+    if user_data and user_data.get("name"):
+        return user_data["name"]
+    return username
+
+
+def get_user_data(username):
+    """Return the GitHub profile of the user, or a dict with only the name, or None."""
+    user_data = gh_api_json(f"users/{username}")
+    if user_data is not None:
+        return user_data
+    # A Claude Code session can only use the API paths of its repositories, so `users/` fails
+    # there. The author name of the latest commit of the user in the repository is then the name.
+    commits = gh_api_json(f"repos/{{owner}}/{{repo}}/commits?author={username}&per_page=1")
+    if commits:
+        return {"name": commits[0]["commit"]["author"]["name"]}
+    return None
+
+
+def gh_api_json(path):
+    """Return the JSON of a GET request to the GitHub REST API, or None if the request fails."""
+    output, _, returncode = run_command(f"gh api {shlex.quote(path)}")
+    if returncode != 0:
+        return None
+    return json.loads(output)
+
+
+def gh_api_list(path, key=None):
+    """Return all the items of a paginated GitHub REST API list.
+
+    `gh api --paginate` can stop after the first page, so this function requests each page.
+    If `key` is given, the items are in this field of each page.
+    """
+    items = []
+    page = 1
+    separator = "&" if "?" in path else "?"
+    while True:
+        data = gh_api_json(f"{path}{separator}per_page=100&page={page}")
+        if data is None:
+            raise RuntimeError(f"GitHub API request failed: {path}")
+        page_items = data[key] if key else data
+        items.extend(page_items)
+        if len(page_items) < 100:
+            return items
+        page += 1
 
 
 def wrap_text(text, width=72):
@@ -136,25 +186,27 @@ def is_issue_closing_line(line):
     return re.match(keyword + r"\s+" + issue, line, re.IGNORECASE) is not None
 
 
-def check_pr_status(pr_number):
-    """Check the status of all checks for a PR
+def check_pr_status(head_sha):
+    """Check the status of all checks for the head commit of a PR
 
     Returns a tuple of (has_failing, has_pending) indicating if there are
     any failing or pending checks respectively.
     """
-    output, error, returncode = run_command(f"gh pr checks {pr_number} --json state,name,startedAt,completedAt")
-    if returncode != 0:
-        print(f"Warning: Unable to get PR check status: {error}")
+    try:
+        check_runs = gh_api_list(f"repos/{{owner}}/{{repo}}/commits/{head_sha}/check-runs", key="check_runs")
+        statuses = gh_api_list(f"repos/{{owner}}/{{repo}}/commits/{head_sha}/status", key="statuses")
+    except RuntimeError as e:
+        print(f"Warning: Unable to get PR check status: {e}")
         return False, False
 
-    checks_data = json.loads(output)
-    if not checks_data:
-        return False, False
-
-    has_failing = any(check.get("state") == "FAILURE" for check in checks_data)
-    has_pending = any(
-        check.get("startedAt") and not check.get("completedAt") or check.get("state") == "IN_PROGRESS"
-        for check in checks_data
+    # A check run that did not succeed, for example a cancelled run, is failing.
+    # Only "success", "neutral" and "skipped" let the merge continue without a prompt.
+    passing_conclusions = {"success", "neutral", "skipped"}
+    has_failing = any(
+        run["status"] == "completed" and run["conclusion"] not in passing_conclusions for run in check_runs
+    ) or any(status["state"] in ("failure", "error") for status in statuses)
+    has_pending = any(run["status"] != "completed" for run in check_runs) or any(
+        status["state"] == "pending" for status in statuses
     )
     return has_failing, has_pending
 
@@ -209,8 +261,8 @@ def wait_for_async_merge(pr_number: int, result: dict, timeout_seconds: int) -> 
     return result
 
 
-def merge_remote(pr_number: int, commit_message: str, commit_title: str, timeout_seconds: int = 300):
-    has_failing, has_pending = check_pr_status(pr_number)
+def merge_remote(pr_number: int, head_sha: str, commit_message: str, commit_title: str, timeout_seconds: int = 300):
+    has_failing, has_pending = check_pr_status(head_sha)
 
     prompt_needed = False
     warning_msg = ""
@@ -249,8 +301,8 @@ def merge_remote(pr_number: int, commit_message: str, commit_title: str, timeout
     sys.exit(1)
 
 
-def merge_local(pr_number: int, commit_message: str):
-    has_failing, has_pending = check_pr_status(pr_number)
+def merge_local(pr_number: int, head_sha: str, commit_message: str):
+    has_failing, has_pending = check_pr_status(head_sha)
 
     prompt_needed = False
     warning_msg = ""
@@ -270,13 +322,16 @@ def merge_local(pr_number: int, commit_message: str):
     current_branch, _, _ = run_command("git branch --show-current")
 
     print(f"Fetching PR #{pr_number}...")
-    cmd = f"gh pr checkout {pr_number}"
+    repo_data = gh_api_json("repos/{owner}/{repo}")
+    if repo_data is None:
+        print("Error fetching the repository URL")
+        sys.exit(1)
+    # GitHub keeps the head of each PR, also of a PR from a fork, at refs/pull/<number>/head.
+    cmd = f"git fetch {shlex.quote(repo_data['clone_url'])} refs/pull/{pr_number}/head"
     _, error, returncode = run_command(cmd)
     if returncode != 0:
-        print(f"Error checking out PR: {error}")
+        print(f"Error fetching PR: {error}")
         sys.exit(1)
-
-    pr_branch, _, _ = run_command("git branch --show-current")
 
     cmd = "git checkout main"
     _, error, returncode = run_command(cmd)
@@ -291,7 +346,7 @@ def merge_local(pr_number: int, commit_message: str):
     try:
         # Merge the PR branch with the custom message
         # Using -F with the full message (title + body)
-        cmd = f"git merge --no-ff {pr_branch} -F {temp_file_path}"
+        cmd = f"git merge --no-ff {head_sha} -F {temp_file_path}"
         _, error, returncode = run_command(cmd)
         if returncode != 0:
             print(f"Error merging PR: {error}")
@@ -334,9 +389,9 @@ def merge_pr(pr_number, use_api=True):
     if use_api:
         # For remote merge, we need to separate title from body
         commit_body_for_api = "\n".join(commit_message_parts[2:])
-        merge_remote(pr_number, commit_body_for_api, commit_title)
+        merge_remote(pr_number, pr_info["head_sha"], commit_body_for_api, commit_title)
     else:
-        merge_local(pr_number, commit_message)
+        merge_local(pr_number, pr_info["head_sha"], commit_message)
 
 
 def remove_pr_template(body, template_path=".github/pull_request_template.md"):
@@ -375,7 +430,9 @@ def remove_first_copy(body, text):
 
 def check_gh_auth():
     """Check if gh CLI is authenticated"""
-    _, _, returncode = run_command("gh auth status")
+    # `gh auth status` can report a valid token as invalid, for example when a proxy
+    # adds the credentials. A request to the API shows if the token works.
+    _, _, returncode = run_command("gh api user")
     if returncode != 0:
         print("Error: GitHub CLI is not authenticated. Run 'gh auth login' first.")
         sys.exit(1)

@@ -25,7 +25,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 384M
+          memory: 512M
           cpus: "0.5"
           pids: 192
     labels:
@@ -36,7 +36,7 @@ services:
       savescum.resources.interval_ms: "500"
       savescum.resources.max_fd_growth: "96"
       savescum.resources.max_thread_growth: "64"
-      savescum.resources.max_rss_growth_mib: "160"
+      savescum.resources.max_rss_growth_mib: "224"
 
   driver:
     build:
@@ -69,7 +69,7 @@ services:
       savescum.faults.clock_jump_min_ms: "2000"
       savescum.faults.clock_jump_max_ms: "15000"
       savescum.faults.power_loss_mode: "mixed"
-      savescum.faults.power_loss_volume_mib: "48"
+      savescum.faults.power_loss_volume_mib: "96"
       savescum.faults.power_loss_sync_on_setup_complete: "true"
       savescum.faults.fail_stop_policy: "restart"
       savescum.faults.max_concurrent_net_faults: "2"
@@ -79,4 +79,4 @@ services:
 volumes:
   turso_data:
     labels:
-      savescum.volume_mib: "48"
+      savescum.volume_mib: "96"

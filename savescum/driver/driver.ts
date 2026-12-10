@@ -11,6 +11,9 @@ const INITIAL_BALANCE = 1000n;
 const TOTAL_BALANCE = BigInt(NUM_ACCOUNTS) * INITIAL_BALANCE;
 const KV_KEYS = ["k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7"] as const;
 const KV_TAGS = ["t0", "t1", "t2", "t3"] as const;
+const CHURN_SLOTS = 12;
+const CHURN_TAGS = ["c0", "c1", "c2", "c3"] as const;
+const MAX_DYN_TABLES = 5;
 
 interface LedgerEntry {
   seq: bigint;
@@ -20,15 +23,29 @@ interface LedgerEntry {
   payloadHead: string;
 }
 
+interface DynTableModel {
+  name: string;
+  idxName: string;
+  ackedCols: string[];
+  ackedRows: Map<number, { k: string; v: number }>;
+  nextRowId: number;
+  nextColId: number;
+}
+
 const model = {
   nextLedgerSeq: 1n,
   nextTokenId: 1,
   nextKvVer: 1,
+  nextChurnGen: 1,
+  nextDynTableId: 1,
   ackedLedger: new Map<bigint, LedgerEntry>(),
   committedSeqVals: new Set<bigint>(),
   maxCommittedSeqVal: 0n,
   minAccountVer: Array<bigint>(NUM_ACCOUNTS).fill(0n),
+  ackedDynTables: [] as DynTableModel[],
   supportsIntegrityCheck: false,
+  supportsPageCount: false,
+  bootstrapPageCount: 0,
   stepsSinceHeal: 0,
   consecutiveConnErrors: 0,
 };
@@ -80,6 +97,8 @@ async function isExpectedTransientOrConflict(err: unknown): Promise<boolean> {
     code === "08006" ||
     msg.includes("connection terminated") ||
     msg.includes("connection closed") ||
+    msg.includes("connection error") ||
+    msg.includes("not queryable") ||
     msg.includes("query read timeout") ||
     msg.includes("timeout expired") ||
     msg.includes("socket") ||
@@ -246,6 +265,19 @@ async function bootstrap(): Promise<void> {
     await c.query("CREATE UNIQUE INDEX idx_kv_unique_v ON kv (v)");
     await c.query("CREATE INDEX idx_kv_high ON kv (tag) WHERE v >= 10");
 
+    // Large-payload churn table to drive MVCC auto-checkpoints (>4.12 MB log)
+    // and exercise B-tree-resident updates/deletes + overflow pages.
+    await c.query(`
+      CREATE TABLE churn (
+        id INT PRIMARY KEY,
+        gen INT NOT NULL,
+        tag TEXT NOT NULL,
+        expected_len INT NOT NULL,
+        blob TEXT NOT NULL
+      )
+    `);
+    await c.query("CREATE INDEX idx_churn_tag ON churn (tag)");
+
     await c.query("CREATE SEQUENCE tx_seq START 1 INCREMENT 1");
     await c.query(`
       CREATE TABLE seq_log (
@@ -276,7 +308,7 @@ async function bootstrap(): Promise<void> {
       "CREATE POLICY p_alice ON secrets FOR SELECT TO rls_reader USING (owner = 'alice')"
     );
 
-    // Probe table-valued pragma_integrity_check
+    // Probe table-valued pragma_integrity_check & pragma_page_count
     try {
       const ic = await c.query("SELECT * FROM pragma_integrity_check");
       if (ic.rows.length === 1 && Object.values(ic.rows[0])[0] === "ok") {
@@ -284,6 +316,18 @@ async function bootstrap(): Promise<void> {
       }
     } catch {
       model.supportsIntegrityCheck = false;
+    }
+    try {
+      const pc = await c.query("SELECT * FROM pragma_page_count");
+      if (pc.rows.length === 1) {
+        const val = Number(Object.values(pc.rows[0])[0]);
+        if (Number.isFinite(val) && val > 0) {
+          model.supportsPageCount = true;
+          model.bootstrapPageCount = val;
+        }
+      }
+    } catch {
+      model.supportsPageCount = false;
     }
   }, 10_000);
 
@@ -299,7 +343,9 @@ async function bootstrap(): Promise<void> {
     payloadLen: "bootstrap".length,
     payloadHead: "bootstrap",
   });
-  console.log(`[bootstrap] done (integrity_check=${model.supportsIntegrityCheck})`);
+  console.log(
+    `[bootstrap] done (integrity_check=${model.supportsIntegrityCheck}, page_count=${model.bootstrapPageCount})`
+  );
 }
 
 async function runBankTransfer(useSavepoint: boolean): Promise<void> {
@@ -629,6 +675,210 @@ async function runRlsAndDdlRollbackCheck(): Promise<void> {
   }
 }
 
+async function runCheckpointChurn(useSavepoint: boolean): Promise<void> {
+  // Each call writes ~1.0–1.8 MB of payload via repeat(), pushing app.db-log
+  // past DEFAULT_LOG_CHECKPOINT_THRESHOLD (~4.12 MB) within 3-4 calls and
+  // triggering real MVCC auto-checkpoints + B-tree-resident updates/deletes.
+  const batchCount = sdk.drawInt(5, 8);
+  const delSlot = sdk.drawInt(0, CHURN_SLOTS - 1);
+  const doDelete = sdk.drawBool(0.6);
+  const spToken = `sp_churn_${model.nextTokenId++}`;
+
+  const ops: Array<{ id: number; gen: number; tag: string; padLen: number; prefix: string }> = [];
+  for (let i = 0; i < batchCount; i++) {
+    const id = sdk.drawInt(0, CHURN_SLOTS - 1);
+    const gen = model.nextChurnGen++;
+    const tag = CHURN_TAGS[sdk.drawInt(0, CHURN_TAGS.length - 1)];
+    const padLen = 160_000 + sdk.drawInt(0, 60_000);
+    const prefix = `ch_${id}_g${gen}_${tag}_`;
+    ops.push({ id, gen, tag, padLen, prefix });
+  }
+
+  const res = await withClient(async (c) => {
+    await c.query("BEGIN");
+    try {
+      for (const op of ops) {
+        const expectedLen = op.prefix.length + op.padLen;
+        await c.query(
+          `INSERT INTO churn (id, gen, tag, expected_len, blob)
+           VALUES ($1::int, $2::int, $3::text, $4::int, $5::text || repeat('z', $6::int))
+           ON CONFLICT (id) DO UPDATE SET
+             gen = EXCLUDED.gen,
+             tag = EXCLUDED.tag,
+             expected_len = EXCLUDED.expected_len,
+             blob = EXCLUDED.blob`,
+          [op.id, op.gen, op.tag, expectedLen, op.prefix, op.padLen]
+        );
+      }
+      if (doDelete) {
+        await c.query("DELETE FROM churn WHERE id = $1", [delSlot]);
+      }
+      if (useSavepoint) {
+        await c.query("SAVEPOINT sp_churn");
+        await c.query("INSERT INTO rolled_back (token, kind) VALUES ($1, 'churn_sp')", [spToken]);
+        await c.query(
+          `INSERT INTO churn (id, gen, tag, expected_len, blob)
+           VALUES (999, 999, 'c0', 50000, repeat('q', 50000))
+           ON CONFLICT (id) DO UPDATE SET blob = EXCLUDED.blob`
+        );
+        await c.query("ROLLBACK TO SAVEPOINT sp_churn");
+        await c.query("RELEASE SAVEPOINT sp_churn");
+      }
+      await c.query("COMMIT");
+      sdk.sometimes("checkpoint_churn_committed", true);
+    } catch (err) {
+      await c.query("ROLLBACK").catch(() => {});
+      throw err;
+    }
+  }, 6000);
+
+  if (!res.ok && !(await isExpectedTransientOrConflict(res.err))) {
+    sdk.always("checkpoint_churn_no_unexpected_error", false, errSummary(res.err), "churn_err");
+  }
+}
+
+async function runCommittedDdlLifecycle(): Promise<void> {
+  // Exercises committed DDL + negative-rootpage materialization across MVCC
+  // checkpoints and power_loss recovery: CREATE TABLE + CREATE INDEX + INSERT,
+  // ALTER TABLE ADD COLUMN, and atomic DROP INDEX / CREATE INDEX.
+  const canCreate = model.ackedDynTables.length < MAX_DYN_TABLES;
+  const doCreate = canCreate && (model.ackedDynTables.length === 0 || sdk.drawBool(0.45));
+
+  if (doCreate) {
+    const tid = model.nextDynTableId++;
+    const name = `dyn_t_${tid}`;
+    const idxName = `idx_${name}_k`;
+    const rowCount = sdk.drawInt(2, 4);
+    const rows: Array<{ id: number; k: string; v: number }> = [];
+    for (let i = 1; i <= rowCount; i++) {
+      rows.push({ id: i, k: KV_TAGS[sdk.drawInt(0, KV_TAGS.length - 1)], v: tid * 100 + i });
+    }
+
+    const res = await withClient(async (c) => {
+      await c.query("BEGIN");
+      try {
+        await c.query(`CREATE TABLE ${name} (id INT PRIMARY KEY, k TEXT NOT NULL, v INT NOT NULL)`);
+        await c.query(`CREATE INDEX ${idxName} ON ${name} (k)`);
+        for (const r of rows) {
+          await c.query(`INSERT INTO ${name} (id, k, v) VALUES ($1, $2, $3)`, [r.id, r.k, r.v]);
+        }
+        await c.query("COMMIT");
+        return true;
+      } catch (err) {
+        await c.query("ROLLBACK").catch(() => {});
+        throw err;
+      }
+    }, 4000);
+
+    if (res.ok) {
+      const ackedRows = new Map<number, { k: string; v: number }>();
+      for (const r of rows) ackedRows.set(r.id, { k: r.k, v: r.v });
+      model.ackedDynTables.push({
+        name,
+        idxName,
+        ackedCols: [],
+        ackedRows,
+        nextRowId: rowCount + 1,
+        nextColId: 1,
+      });
+      sdk.sometimes("committed_ddl_table_created", true);
+    } else if (!(await isExpectedTransientOrConflict(res.err))) {
+      sdk.always("committed_ddl_no_unexpected_error", false, errSummary(res.err), "ddl_create_err");
+    }
+    return;
+  }
+
+  const tbl = model.ackedDynTables[sdk.drawInt(0, model.ackedDynTables.length - 1)];
+  const op = sdk.drawInt(0, 2);
+  if (op === 0 && tbl.ackedCols.length < 3) {
+    const colName = `extra_${tbl.nextColId++}`;
+    const newId = tbl.nextRowId++;
+    const newK = KV_TAGS[sdk.drawInt(0, KV_TAGS.length - 1)];
+    const newV = newId * 10;
+
+    const res = await withClient(async (c) => {
+      await c.query("BEGIN");
+      try {
+        await c.query(`ALTER TABLE ${tbl.name} ADD COLUMN ${colName} TEXT DEFAULT 'def'`);
+        await c.query(`INSERT INTO ${tbl.name} (id, k, v, ${colName}) VALUES ($1, $2, $3, $4)`, [
+          newId,
+          newK,
+          newV,
+          `val_${newId}`,
+        ]);
+        await c.query("COMMIT");
+        return true;
+      } catch (err) {
+        await c.query("ROLLBACK").catch(() => {});
+        throw err;
+      }
+    }, 4000);
+
+    if (res.ok) {
+      tbl.ackedCols.push(colName);
+      tbl.ackedRows.set(newId, { k: newK, v: newV });
+      sdk.sometimes("committed_ddl_alter_succeeded", true);
+    } else if (!(await isExpectedTransientOrConflict(res.err))) {
+      sdk.always("committed_ddl_no_unexpected_error", false, errSummary(res.err), "ddl_alter_err");
+    }
+  } else if (op === 1) {
+    // Atomic DROP INDEX + CREATE INDEX + INSERT in one transaction
+    const newId = tbl.nextRowId++;
+    const newK = KV_TAGS[sdk.drawInt(0, KV_TAGS.length - 1)];
+    const newV = newId * 10;
+    const res = await withClient(async (c) => {
+      await c.query("BEGIN");
+      try {
+        await c.query(`DROP INDEX ${tbl.idxName}`);
+        await c.query(`CREATE INDEX ${tbl.idxName} ON ${tbl.name} (k)`);
+        await c.query(`INSERT INTO ${tbl.name} (id, k, v) VALUES ($1, $2, $3)`, [
+          newId,
+          newK,
+          newV,
+        ]);
+        await c.query("COMMIT");
+        return true;
+      } catch (err) {
+        await c.query("ROLLBACK").catch(() => {});
+        throw err;
+      }
+    }, 4000);
+
+    if (res.ok) {
+      tbl.ackedRows.set(newId, { k: newK, v: newV });
+      sdk.sometimes("committed_ddl_reindex_succeeded", true);
+    } else if (!(await isExpectedTransientOrConflict(res.err))) {
+      sdk.always("committed_ddl_no_unexpected_error", false, errSummary(res.err), "ddl_reindex_err");
+    }
+  } else {
+    // Plain INSERT into dynamic table
+    const newId = tbl.nextRowId++;
+    const newK = KV_TAGS[sdk.drawInt(0, KV_TAGS.length - 1)];
+    const newV = newId * 10;
+    const res = await withClient(async (c) => {
+      await c.query("BEGIN");
+      try {
+        await c.query(`INSERT INTO ${tbl.name} (id, k, v) VALUES ($1, $2, $3)`, [
+          newId,
+          newK,
+          newV,
+        ]);
+        await c.query("COMMIT");
+        return true;
+      } catch (err) {
+        await c.query("ROLLBACK").catch(() => {});
+        throw err;
+      }
+    }, 4000);
+
+    if (res.ok) {
+      tbl.ackedRows.set(newId, { k: newK, v: newV });
+    } else if (!(await isExpectedTransientOrConflict(res.err))) {
+      sdk.always("committed_ddl_no_unexpected_error", false, errSummary(res.err), "ddl_insert_err");
+    }
+  }
+}
+
 async function auditAllInvariants(phase: string): Promise<boolean> {
   const res = await withClient(async (c) => {
     await c.query("BEGIN");
@@ -788,7 +1038,107 @@ async function auditAllInvariants(phase: string): Promise<boolean> {
         });
       }
 
-      // 6. B-tree integrity check
+      // 6. Churn table blob integrity, rollback isolation, & secondary index consistency
+      const churnScan = await c.query(
+        "SELECT id, gen, tag, expected_len, length(blob) AS actual_len, substr(blob, 1, 32) AS bhead FROM churn"
+      );
+      const churnTagCounts = new Map<string, number>();
+      const churnCorrupted: Array<Record<string, unknown>> = [];
+      let leakedChurnSavepoint = false;
+      for (const r of churnScan.rows) {
+        const id = Number(r.id);
+        const gen = Number(r.gen);
+        const tag = String(r.tag);
+        const expLen = Number(r.expected_len);
+        const actLen = Number(r.actual_len);
+        const bhead = String(r.bhead);
+        if (id === 999) {
+          leakedChurnSavepoint = true;
+          continue;
+        }
+        const expectedPrefix = `ch_${id}_g${gen}_${tag}_`;
+        if (actLen !== expLen || !bhead.startsWith(expectedPrefix)) {
+          churnCorrupted.push({ id, gen, tag, expLen, actLen, bhead });
+        }
+        churnTagCounts.set(tag, (churnTagCounts.get(tag) ?? 0) + 1);
+      }
+      sdk.always("churn_savepoint_never_leaks", !leakedChurnSavepoint, { phase });
+      sdk.always("churn_blobs_intact", churnCorrupted.length === 0, {
+        phase,
+        corruptedSample: churnCorrupted.slice(0, 5),
+      });
+      for (const tag of CHURN_TAGS) {
+        const idxRes = await c.query("SELECT COUNT(*) AS cnt FROM churn WHERE tag = $1", [tag]);
+        const idxCnt = Number(idxRes.rows[0].cnt);
+        const scanCnt = churnTagCounts.get(tag) ?? 0;
+        sdk.always("churn_index_matches_scan", idxCnt === scanCnt, {
+          phase,
+          tag,
+          idxCnt,
+          scanCnt,
+        });
+      }
+
+      // 7. Committed DDL tables, added columns, rows, and indexes survive durably
+      for (const tbl of model.ackedDynTables) {
+        const extraSelect =
+          tbl.ackedCols.length > 0 ? ", " + tbl.ackedCols.join(", ") : "";
+        const dynRows = await c.query(`SELECT id, k, v${extraSelect} FROM ${tbl.name}`);
+        const observed = new Map<number, { k: string; v: number }>();
+        const dynTagCounts = new Map<string, number>();
+        for (const r of dynRows.rows) {
+          const id = Number(r.id);
+          const k = String(r.k);
+          const v = Number(r.v);
+          observed.set(id, { k, v });
+          dynTagCounts.set(k, (dynTagCounts.get(k) ?? 0) + 1);
+        }
+        const missing: number[] = [];
+        const mismatched: Array<Record<string, unknown>> = [];
+        for (const [id, exp] of tbl.ackedRows.entries()) {
+          const got = observed.get(id);
+          if (!got) missing.push(id);
+          else if (got.k !== exp.k || got.v !== exp.v) {
+            mismatched.push({ id, exp, got });
+          }
+        }
+        sdk.always(
+          "committed_ddl_rows_durable",
+          missing.length === 0 && mismatched.length === 0,
+          { phase, table: tbl.name, missing, mismatched }
+        );
+        for (const tag of KV_TAGS) {
+          const idxRes = await c.query(
+            `SELECT COUNT(*) AS cnt FROM ${tbl.name} WHERE k = $1`,
+            [tag]
+          );
+          const idxCnt = Number(idxRes.rows[0].cnt);
+          const scanCnt = dynTagCounts.get(tag) ?? 0;
+          sdk.always("committed_ddl_index_matches_scan", idxCnt === scanCnt, {
+            phase,
+            table: tbl.name,
+            tag,
+            idxCnt,
+            scanCnt,
+          });
+        }
+      }
+
+      // 8. Track page_count growth (proves real MVCC auto-checkpoints happened)
+      if (model.supportsPageCount) {
+        const pc = await c.query("SELECT * FROM pragma_page_count");
+        if (pc.rows.length === 1) {
+          const pageCount = Number(Object.values(pc.rows[0])[0]);
+          if (Number.isFinite(pageCount)) {
+            sdk.maximize("db_page_count", pageCount);
+            if (pageCount > model.bootstrapPageCount) {
+              sdk.sometimes("mvcc_auto_checkpoint_triggered", true);
+            }
+          }
+        }
+      }
+
+      // 9. B-tree integrity check
       if (model.supportsIntegrityCheck) {
         const ic = await c.query("SELECT * FROM pragma_integrity_check");
         const icVals = ic.rows.map((r) => String(Object.values(r)[0]));
@@ -847,6 +1197,8 @@ async function main(): Promise<void> {
       "bank_transfers",
       "ledger_durability",
       "large_payload_checkpoint",
+      "checkpoint_churn",
+      "committed_ddl",
       "savepoint_rollbacks",
       "sequence_monotonicity",
       "kv_indexes",
@@ -854,7 +1206,7 @@ async function main(): Promise<void> {
       "rls_and_ddl",
       "concurrent_bursts",
     ] as const,
-    { minActive: 3, allOnProbability: 0.35 }
+    { minActive: 4, allOnProbability: 0.4 }
   );
 
   interface EpisodeState {
@@ -956,6 +1308,31 @@ async function main(): Promise<void> {
           state.step += 1;
           model.stepsSinceHeal += 1;
           await runRlsAndDdlRollbackCheck();
+        },
+      },
+      checkpoint_churn: {
+        when: () => features.checkpoint_churn,
+        weight: 4,
+        apply: async (_ctx, state) => {
+          state.step += 1;
+          model.stepsSinceHeal += 1;
+          if (features.concurrent_bursts && sdk.drawBool(0.35)) {
+            await Promise.all([
+              runCheckpointChurn(features.savepoint_rollbacks && sdk.drawBool(0.3)),
+              runBankTransfer(false),
+            ]);
+          } else {
+            await runCheckpointChurn(features.savepoint_rollbacks && sdk.drawBool(0.3));
+          }
+        },
+      },
+      committed_ddl: {
+        when: () => features.committed_ddl,
+        weight: 3,
+        apply: async (_ctx, state) => {
+          state.step += 1;
+          model.stepsSinceHeal += 1;
+          await runCommittedDdlLifecycle();
         },
       },
       audit_invariants: {

@@ -89,6 +89,10 @@ async function isExpectedTransientOrConflict(err: unknown): Promise<boolean> {
     code === "EHOSTUNREACH" ||
     code === "ENETUNREACH" ||
     code === "EAI_AGAIN" ||
+    code === "ENOTFOUND" ||
+    code === "EAI_FAIL" ||
+    code === "EAI_NODATA" ||
+    code === "EAI_NONAME" ||
     code === "57P01" ||
     code === "57P02" ||
     code === "57P03" ||

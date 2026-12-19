@@ -1,5 +1,5 @@
 import { Client } from "pg";
-import * as sdk from "./savescum.ts";
+import * as sdk from "@jakubsokolowski/savescum";
 
 const PGHOST = process.env.PGHOST ?? "turso";
 const PGPORT = Number(process.env.PGPORT ?? "5432");
@@ -194,7 +194,7 @@ async function withClient<T>(
   } catch (err) {
     model.consecutiveConnErrors += 1;
     if (isCorruptionError(err)) {
-      sdk.always("no_corruption_or_panic_error", false, errSummary(err), "corruption_error");
+      sdk.always("no_corruption_or_panic_error", false, errSummary(err), { signature: "corruption_error" });
     }
     return { ok: false, err };
   } finally {
@@ -412,7 +412,7 @@ async function runBankTransfer(useSavepoint: boolean): Promise<void> {
       sdk.sometimes("bank_transfer_with_savepoint_committed", true);
     }
   } else if (!res.ok && !(await isExpectedTransientOrConflict(res.err))) {
-    sdk.always("bank_transfer_no_unexpected_error", false, errSummary(res.err), "bank_transfer_err");
+    sdk.always("bank_transfer_no_unexpected_error", false, errSummary(res.err), { signature: "bank_transfer_err" });
   }
 }
 
@@ -499,7 +499,7 @@ async function runLedgerWrite(
       sdk.sometimes("savepoint_error_recovery_committed", true);
     }
   } else if (!res.ok && !(await isExpectedTransientOrConflict(res.err))) {
-    sdk.always("ledger_write_no_unexpected_error", false, errSummary(res.err), "ledger_write_err");
+    sdk.always("ledger_write_no_unexpected_error", false, errSummary(res.err), { signature: "ledger_write_err" });
   }
 }
 
@@ -533,7 +533,7 @@ async function runSequenceStep(): Promise<void> {
     }
     sdk.sometimes("sequence_step_committed", true);
   } else if (!(await isExpectedTransientOrConflict(res.err))) {
-    sdk.always("sequence_no_unexpected_error", false, errSummary(res.err), "seq_err");
+    sdk.always("sequence_no_unexpected_error", false, errSummary(res.err), { signature: "seq_err" });
   }
 }
 
@@ -556,7 +556,7 @@ async function runExplicitRollback(): Promise<void> {
   if (res.ok) {
     sdk.sometimes("explicit_rollback_completed", true);
   } else if (!(await isExpectedTransientOrConflict(res.err))) {
-    sdk.always("explicit_rollback_no_unexpected_error", false, errSummary(res.err), "rollback_err");
+    sdk.always("explicit_rollback_no_unexpected_error", false, errSummary(res.err), { signature: "rollback_err" });
   }
 }
 
@@ -598,7 +598,7 @@ async function runKvIndexOp(): Promise<void> {
     const code = errSummary(res.err).code;
     const isExpectedRace = code === "23505";
     if (!isExpectedRace && !(await isExpectedTransientOrConflict(res.err))) {
-      sdk.always("kv_op_no_unexpected_error", false, errSummary(res.err), "kv_op_err");
+      sdk.always("kv_op_no_unexpected_error", false, errSummary(res.err), { signature: "kv_op_err" });
     }
   }
 }
@@ -628,7 +628,7 @@ async function runSnapshotIsolationCheck(): Promise<void> {
   });
 
   if (!res.ok && !(await isExpectedTransientOrConflict(res.err))) {
-    sdk.always("snapshot_check_no_unexpected_error", false, errSummary(res.err), "snapshot_err");
+    sdk.always("snapshot_check_no_unexpected_error", false, errSummary(res.err), { signature: "snapshot_err" });
   }
 }
 
@@ -652,7 +652,7 @@ async function runRlsAndDdlRollbackCheck(): Promise<void> {
     }
   });
   if (!rlsRes.ok && !(await isExpectedTransientOrConflict(rlsRes.err))) {
-    sdk.always("rls_check_no_unexpected_error", false, errSummary(rlsRes.err), "rls_err");
+    sdk.always("rls_check_no_unexpected_error", false, errSummary(rlsRes.err), { signature: "rls_err" });
   }
 
   const tmpName = `tmp_ddl_${model.nextTokenId++}`;
@@ -675,7 +675,7 @@ async function runRlsAndDdlRollbackCheck(): Promise<void> {
     }
   });
   if (!ddlRes.ok && !(await isExpectedTransientOrConflict(ddlRes.err))) {
-    sdk.always("ddl_rollback_no_unexpected_error", false, errSummary(ddlRes.err), "ddl_rollback_err");
+    sdk.always("ddl_rollback_no_unexpected_error", false, errSummary(ddlRes.err), { signature: "ddl_rollback_err" });
   }
 }
 
@@ -737,7 +737,7 @@ async function runCheckpointChurn(useSavepoint: boolean): Promise<void> {
   }, 6000);
 
   if (!res.ok && !(await isExpectedTransientOrConflict(res.err))) {
-    sdk.always("checkpoint_churn_no_unexpected_error", false, errSummary(res.err), "churn_err");
+    sdk.always("checkpoint_churn_no_unexpected_error", false, errSummary(res.err), { signature: "churn_err" });
   }
 }
 
@@ -787,7 +787,7 @@ async function runCommittedDdlLifecycle(): Promise<void> {
       });
       sdk.sometimes("committed_ddl_table_created", true);
     } else if (!(await isExpectedTransientOrConflict(res.err))) {
-      sdk.always("committed_ddl_no_unexpected_error", false, errSummary(res.err), "ddl_create_err");
+      sdk.always("committed_ddl_no_unexpected_error", false, errSummary(res.err), { signature: "ddl_create_err" });
     }
     return;
   }
@@ -823,7 +823,7 @@ async function runCommittedDdlLifecycle(): Promise<void> {
       tbl.ackedRows.set(newId, { k: newK, v: newV });
       sdk.sometimes("committed_ddl_alter_succeeded", true);
     } else if (!(await isExpectedTransientOrConflict(res.err))) {
-      sdk.always("committed_ddl_no_unexpected_error", false, errSummary(res.err), "ddl_alter_err");
+      sdk.always("committed_ddl_no_unexpected_error", false, errSummary(res.err), { signature: "ddl_alter_err" });
     }
   } else if (op === 1) {
     // Atomic DROP INDEX + CREATE INDEX + INSERT in one transaction
@@ -852,7 +852,7 @@ async function runCommittedDdlLifecycle(): Promise<void> {
       tbl.ackedRows.set(newId, { k: newK, v: newV });
       sdk.sometimes("committed_ddl_reindex_succeeded", true);
     } else if (!(await isExpectedTransientOrConflict(res.err))) {
-      sdk.always("committed_ddl_no_unexpected_error", false, errSummary(res.err), "ddl_reindex_err");
+      sdk.always("committed_ddl_no_unexpected_error", false, errSummary(res.err), { signature: "ddl_reindex_err" });
     }
   } else {
     // Plain INSERT into dynamic table
@@ -878,7 +878,7 @@ async function runCommittedDdlLifecycle(): Promise<void> {
     if (res.ok) {
       tbl.ackedRows.set(newId, { k: newK, v: newV });
     } else if (!(await isExpectedTransientOrConflict(res.err))) {
-      sdk.always("committed_ddl_no_unexpected_error", false, errSummary(res.err), "ddl_insert_err");
+      sdk.always("committed_ddl_no_unexpected_error", false, errSummary(res.err), { signature: "ddl_insert_err" });
     }
   }
 }
@@ -1162,7 +1162,7 @@ async function auditAllInvariants(phase: string): Promise<boolean> {
   }, 4000);
 
   if (!res.ok && !(await isExpectedTransientOrConflict(res.err))) {
-    sdk.always("audit_no_unexpected_error", false, errSummary(res.err), "audit_err");
+    sdk.always("audit_no_unexpected_error", false, errSummary(res.err), { signature: "audit_err" });
   }
   return res.ok;
 }
